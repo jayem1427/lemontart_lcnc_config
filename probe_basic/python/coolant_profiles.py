@@ -1,29 +1,27 @@
-"""Parse probe_basic/coolant_tools.ini: tool-agnostic presets + tool assignments.
+"""Parse probe_basic/coolant_tools.ini: named presets, one recipe for all tools.
 
 No LinuxCNC imports, so it's unit-testable on any Python 3.
 
 File layout (comments are kept when the tab edits it):
 
-    [DEFAULT]               fallback for tools with no entry, and for keys a
-    FREQ = 10               preset or tool leaves out
-    DUTY = 1
+    [DEFAULT]               what M202 gives EVERY tool
+    PRESET = Heavy          optional: use this preset for all tools
+    FREQ = 10               numbers used when no PRESET is named here, and
+    DUTY = 1                for keys a preset leaves out
     PRESSURE = 0
 
-    [PRESET Heavy]          a named recipe; any preset can go on any tool
+    [PRESET Heavy]          a named recipe (a formula, not tied to any tool)
     FREQ = 10
     DUTY = 2
 
-    [T12]                   tool 12 uses the Heavy preset
-    PRESET = Heavy
+    [T99]                   exception for one tool (here: the probe stays dry).
+    PRESET = Dry            A tool section may also carry its own FREQ / DUTY /
+                            PRESSURE, which override its preset key by key.
 
-    [T7]                    a tool may still carry its own numbers (older
-    DUTY = 3                files did only this). Keys written in a tool
-                            section override its preset, key by key.
-
-Resolution for a tool: [DEFAULT] <- [PRESET <name>] <- the tool's own keys.
-A tool that names a preset that doesn't exist falls back to [DEFAULT] plus
-its own keys and is flagged ``missing_preset`` (M202 warns once). T0 (empty
-spindle) is always dry.
+Resolution: numbers in [DEFAULT] <- [DEFAULT]'s PRESET = what all tools get.
+A tool with its own section: that all-tools recipe's numbers <- its PRESET <-
+its own keys. Naming a preset that doesn't exist falls back one level and is
+flagged ``missing_preset`` (M202 warns once). T0 (empty spindle) is always dry.
 """
 
 from __future__ import annotations
@@ -55,9 +53,11 @@ class ToolEntry:
 
 @dataclass
 class CoolantLibrary:
-    default: CoolantRecipe
+    default: CoolantRecipe         # what every tool without its own section gets
     presets: Dict[str, CoolantRecipe] = field(default_factory=dict)  # file order
-    tools: Dict[int, ToolEntry] = field(default_factory=dict)
+    tools: Dict[int, ToolEntry] = field(default_factory=dict)        # exceptions
+    default_preset: Optional[str] = None   # [DEFAULT] PRESET = <name>, as stored
+    default_missing: bool = False          # ...names a preset that isn't there
 
     def preset_named(self, name) -> Optional[str]:
         """Exact stored spelling of a preset name, matched case-insensitively."""
@@ -121,13 +121,24 @@ def load_library(path) -> CoolantLibrary:
         if name.strip().upper() == "DEFAULT":
             dflt = dict(parser[name])
     zero = CoolantRecipe(0.0, 0.0, 0.0)
-    default = _recipe(zero, dflt)
+    numbers = _recipe(zero, dflt)   # [DEFAULT]'s own FREQ/DUTY/PRESSURE
 
-    lib = CoolantLibrary(default=default)
+    lib = CoolantLibrary(default=numbers)
     for name in parser.sections():
         pname = _parse_preset_section(name)
         if pname is not None:
-            lib.presets[pname] = _recipe(default, dict(parser[name]))
+            lib.presets[pname] = _recipe(numbers, dict(parser[name]))
+
+    # [DEFAULT] PRESET = <name>: every tool uses that preset.
+    want = (dflt.get("PRESET") or "").strip() or None
+    if want is not None:
+        stored = lib.preset_named(want)
+        if stored is None:
+            lib.default_preset, lib.default_missing = want, True
+        else:
+            lib.default_preset = stored
+            lib.default = lib.presets[stored]
+    default = lib.default
 
     for name in parser.sections():
         tool = _parse_tool_section(name)
@@ -303,21 +314,47 @@ def save_preset(path, name, values):
 
 
 def delete_preset(path, name):
-    """Remove [PRESET <name>] and the PRESET line from every tool using it.
+    """Remove [PRESET <name>] and every reference to it.
 
-    Those tools fall back to [DEFAULT] (plus any numbers of their own).
-    Returns the tools that were using it.
+    Tool sections using it lose their PRESET line (they fall back to the
+    all-tools recipe), and so does [DEFAULT] if it named this preset (M202
+    then uses [DEFAULT]'s numbers). Returns the tools that were using it.
     """
     name = check_preset_name(name)
-    users = load_library(path).tools_using(name)
+    lib = load_library(path)
+    users = lib.tools_using(name)
     lines, found = _drop_section(_read_lines(path), _preset_match(name))
     if not found:
         raise KeyError("no preset named %r" % name)
     for tool in users:
         lines = _edit_section(lines, _tool_match(tool), "T%d" % tool,
                               remove_keys=("PRESET",))
+    if lib.default_preset is not None and lib.default_preset.lower() == name.lower():
+        lines = _edit_section(lines, _default_match, "DEFAULT", remove_keys=("PRESET",))
     _write_lines(path, lines)
     return users
+
+
+def _default_match(name):
+    return name.strip().upper() == "DEFAULT"
+
+
+def set_default_preset(path, name):
+    """Make every tool use a preset: writes PRESET = <name> in [DEFAULT].
+
+    ``name=None`` removes it, so M202 uses [DEFAULT]'s own numbers again.
+    Editing the preset later changes what all tools get.
+    """
+    lines = _read_lines(path)
+    if name is None:
+        lines = _edit_section(lines, _default_match, "DEFAULT", remove_keys=("PRESET",))
+    else:
+        name = check_preset_name(name)
+        stored = load_library(path).preset_named(name)
+        if stored is None:
+            raise KeyError("no preset named %r" % name)
+        lines = _edit_section(lines, _default_match, "DEFAULT", {"PRESET": stored})
+    _write_lines(path, lines)
 
 
 def assign_preset(path, tool_number, name):

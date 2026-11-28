@@ -1,0 +1,991 @@
+diff --git a/tests/sim/mill-ui.py b/tests/sim/mill-ui.py
+new file mode 100755
+index 0000000..e2ee86e
+--- /dev/null
++++ b/tests/sim/mill-ui.py
+@@ -0,0 +1,268 @@
++#!/usr/bin/env python3
++"""Mixed machine: Z homes first on a switch, then X and Y on their drives.
++
++Replays the field failure this fix is for: Home All on such a machine, an
++E-stop while it runs, then re-enabling.  At no point may a drive-homed joint
++that is enabled and idle have its command rewritten from its feedback.
++"""
++
++import sys
++import time
++
++import hal
++import linuxcnc
++
++h = hal.component("cia402-mill-test-ui")
++h.ready()
++c = linuxcnc.command()
++s = linuxcnc.stat()
++e = linuxcnc.error_channel()
++failures = []
++messages = []
++OFFSET = 0.05
++HOLD_S = 0.3
++CUSTOM = (0, 1)   # X, Y drive-homed
++Z = 2             # switch-homed, first in the sequence
++
++
++def check(condition, message):
++    if not condition:
++        failures.append(message)
++        print("FAIL: " + message, flush=True)
++    return condition
++
++
++def value(name):
++    return hal.get_value(name)
++
++
++def setp(name, val):
++    hal.set_p(name, str(val))
++
++
++def starts(joint):
++    return int(value("cia402-drive.%d.homing-starts" % joint))
++
++
++def poll():
++    s.poll()
++    while True:
++        item = e.poll()
++        if not item:
++            break
++        messages.append(item[1])
++        print("linuxcnc error %d: %s" % (item[0], item[1].strip()), flush=True)
++
++
++def wait_for(condition, timeout=8.0):
++    deadline = time.time() + timeout
++    while time.time() < deadline:
++        poll()
++        if condition():
++            return True
++        time.sleep(0.002)
++    poll()
++    return condition()
++
++
++def wait_for_homing_end(timeout=25.0):
++    deadline = time.time() + timeout
++    quiet_since = None
++    while time.time() < deadline:
++        poll()
++        if any(j["homing"] for j in s.joint[:3]):
++            quiet_since = None
++        else:
++            if quiet_since is None:
++                quiet_since = time.time()
++            if time.time() - quiet_since >= 0.3:
++                return True
++        time.sleep(0.002)
++    return False
++
++
++def machine_on():
++    time.sleep(0.2)
++    c.state(linuxcnc.STATE_ESTOP_RESET)
++    c.wait_complete()
++    wait_for(lambda: s.task_state == linuxcnc.STATE_ESTOP_RESET, 2.0)
++    c.state(linuxcnc.STATE_ON)
++    c.wait_complete()
++    c.mode(linuxcnc.MODE_MANUAL)
++    c.wait_complete()
++    if not wait_for(lambda: s.task_state == linuxcnc.STATE_ON):
++        check(False, "machine did not reach STATE_ON")
++        sys.exit(1)
++    wait_for(lambda: all(bool(value("joint.%d.cia-stat-op-enabled" % j)) for j in CUSTOM), 3.0)
++    time.sleep(0.1)
++
++
++def begin_home(joint):
++    c.teleop_enable(0)
++    c.wait_complete()
++    c.home(joint)
++    c.wait_complete()
++
++
++def unhome_all():
++    c.teleop_enable(0)
++    c.wait_complete()
++    for joint in range(3):
++        c.unhome(joint)
++        c.wait_complete()
++    check(wait_for(lambda: not any(s.homed[:3])), "joints did not unhome")
++
++
++def disturb(joint, label):
++    poll()
++    check(s.task_state == linuxcnc.STATE_ON, label + ": machine is not on")
++    check(bool(value("joint.%d.cia-enable-out" % joint)),
++          "%s: joint %d drive is not enabled" % (label, joint))
++    check(int(value("joint.%d.cia-opmode-display" % joint)) == 8,
++          "%s: joint %d drive is not in CSP" % (label, joint))
++    cmd0 = value("joint.%d.motor-pos-cmd" % joint)
++    act0 = int(value("cia402-drive.%d.actual-position" % joint))
++    setp("sum2.%d.in1" % joint, OFFSET)
++    time.sleep(HOLD_S)
++    cmd1 = value("joint.%d.motor-pos-cmd" % joint)
++    act1 = int(value("cia402-drive.%d.actual-position" % joint))
++    setp("sum2.%d.in1" % joint, 0)
++    time.sleep(0.05)
++    ok = check(abs(cmd1 - cmd0) < 1e-6 and act1 == act0,
++               "%s: joint %d command followed its feedback: command moved "
++               "%.4f mm, drive %d counts in %.1f s" %
++               (label, joint, abs(cmd1 - cmd0), act1 - act0, HOLD_S))
++    print("%s: joint %d command moved %.6f mm, drive %d counts -> %s" %
++          (label, joint, abs(cmd1 - cmd0), act1 - act0, "ok" if ok else "BUG"),
++          flush=True)
++
++
++def waiting_joints_hold(label):
++    for joint in CUSTOM:
++        check(int(value("joint.%d.cia-state" % joint)) == 0,
++              "%s: joint %d is not idle" % (label, joint))
++        check(not bool(value("joint.%d.cia-peer-abort" % joint)),
++              "%s: joint %d was put into abort recovery" % (label, joint))
++        disturb(joint, label)
++
++
++def finish_home_all(label, before):
++    check(wait_for_homing_end(), label + ": Home All did not finish")
++    time.sleep(0.1)
++    poll()
++    check(all(s.homed[:3]), "%s: homed = %s" % (label, [bool(x) for x in s.homed[:3]]))
++    for joint in CUSTOM:
++        check(starts(joint) == before[joint] + 1,
++              "%s: joint %d drive homing starts %d -> %d, expected one" %
++              (label, joint, before[joint], starts(joint)))
++    print("%s: homed=%s drive starts=%s" %
++          (label, [bool(x) for x in s.homed[:3]], [starts(j) for j in CUSTOM]), flush=True)
++
++
++machine_on()
++
++# 1. Fresh Home All. While Z searches for its switch, X and Y wait.
++before = [starts(j) for j in CUSTOM]
++begin_home(-1)
++check(wait_for(lambda: s.joint[Z]["homing"]), "1: Z did not start homing")
++time.sleep(0.2)
++waiting_joints_hold("1 (Z homing, X/Y waiting)")
++finish_home_all("1 fresh Home All", before)
++
++# 2. The incident: Home All, E-stop while Z is homing, then enable again.
++unhome_all()
++begin_home(-1)
++check(wait_for(lambda: s.joint[Z]["homing"]), "2: Z did not start homing")
++time.sleep(0.3)
++c.state(linuxcnc.STATE_ESTOP)
++c.wait_complete()
++check(wait_for(lambda: s.task_state == linuxcnc.STATE_ESTOP), "2: no E-stop")
++time.sleep(0.3)
++machine_on()
++waiting_joints_hold("2 (re-enabled after E-stop during Z homing)")
++before = [starts(j) for j in CUSTOM]
++begin_home(-1)
++finish_home_all("2 Home All after that E-stop", before)
++
++# 3. E-stop while X is in drive homing (stalled), then enable again.
++unhome_all()
++setp("cia402-drive.0.scenario", 3)
++setp("joint.0.cia-timeout-ms", 30000)
++begin_home(-1)
++check(wait_for(lambda: int(value("joint.0.cia-state")) == 2, 20.0),
++      "3: X did not reach drive homing")
++time.sleep(0.1)
++check(not bool(value("joint.1.cia-peer-abort")), "3: waiting Y was put into recovery")
++disturb(1, "3 (X in drive homing, Y waiting)")
++c.state(linuxcnc.STATE_ESTOP)
++c.wait_complete()
++check(wait_for(lambda: s.task_state == linuxcnc.STATE_ESTOP), "3: no E-stop")
++time.sleep(0.3)
++setp("cia402-drive.0.scenario", 0)
++machine_on()
++check(wait_for(lambda: int(value("joint.0.cia-opmode-display")) == 8, 3.0),
++      "3: X drive did not return to CSP")
++time.sleep(0.2)
++for joint in CUSTOM:
++    disturb(joint, "3 (re-enabled after E-stop during X drive homing)")
++before = [starts(j) for j in CUSTOM]
++begin_home(-1)
++finish_home_all("3 Home All after that E-stop", before)
++
++# 4. Machine OFF (not E-stop) while Y is in drive homing, then on again.
++unhome_all()
++setp("cia402-drive.1.scenario", 3)
++setp("joint.1.cia-timeout-ms", 30000)
++begin_home(-1)
++check(wait_for(lambda: int(value("joint.1.cia-state")) == 2, 25.0),
++      "4: Y did not reach drive homing")
++time.sleep(0.1)
++c.state(linuxcnc.STATE_OFF)
++c.wait_complete()
++check(wait_for(lambda: s.task_state != linuxcnc.STATE_ON), "4: machine did not turn off")
++time.sleep(0.3)
++setp("cia402-drive.1.scenario", 0)
++machine_on()
++check(wait_for(lambda: int(value("joint.1.cia-opmode-display")) == 8, 3.0),
++      "4: Y drive did not return to CSP")
++time.sleep(0.2)
++for joint in CUSTOM:
++    disturb(joint, "4 (machine on again after OFF during Y drive homing)")
++before = [starts(j) for j in CUSTOM]
++begin_home(1)
++check(wait_for_homing_end(), "4: Y re-home did not finish")
++time.sleep(0.1)
++poll()
++check(s.homed[1], "4: Y did not home after the interrupted home")
++
++# 5. Timeout abort with the machine left on (drive never finishes).
++c.teleop_enable(0)
++c.wait_complete()
++c.unhome(0)
++c.wait_complete()
++setp("cia402-drive.0.scenario", 3)
++setp("joint.0.cia-timeout-ms", 300)
++begin_home(0)
++check(wait_for_homing_end(), "5: timeout did not end homing")
++check(wait_for(lambda: int(value("joint.0.cia-opmode-display")) == 8, 3.0),
++      "5: X drive did not return to CSP after the timeout")
++time.sleep(0.2)
++poll()
++check(not s.homed[0], "5: X is homed after a homing timeout")
++if s.task_state == linuxcnc.STATE_ON:
++    disturb(0, "5 (after a homing timeout, machine still on)")
++else:
++    print("5: machine turned off on the timeout (state %d)" % s.task_state, flush=True)
++
++check(not any("following error" in m.lower() for m in messages),
++      "a LinuxCNC following error was reported")
++
++c.state(linuxcnc.STATE_OFF)
++c.wait_complete()
++c.state(linuxcnc.STATE_ESTOP)
++c.wait_complete()
++if failures:
++    print("%d failure(s)" % len(failures), flush=True)
++    sys.exit(1)
++print("success: mixed switch/drive Home All, E-stop, OFF and timeout paths held command", flush=True)
++sys.exit(0)
+diff --git a/tests/sim/mill.hal b/tests/sim/mill.hal
+new file mode 100644
+index 0000000..8fa3993
+--- /dev/null
++++ b/tests/sim/mill.hal
+@@ -0,0 +1,137 @@
++loadrt [KINS]KINEMATICS
++loadrt [EMCMOT]EMCMOT servo_period_nsec=[EMCMOT]SERVO_PERIOD num_joints=[KINS]JOINTS
++loadrt cia402 count=3
++loadrt cia402_drive count=3
++loadrt sum2 count=3
++loadrt comp names=z_home_cmp
++
++addf cia402.0.read-all servo-thread
++addf cia402.1.read-all servo-thread
++addf cia402.2.read-all servo-thread
++addf sum2.0 servo-thread
++addf sum2.1 servo-thread
++addf sum2.2 servo-thread
++addf motion-command-handler servo-thread
++addf motion-controller servo-thread
++addf cia402.0.write-all servo-thread
++addf cia402.1.write-all servo-thread
++addf cia402.2.write-all servo-thread
++addf cia402-drive.0 servo-thread
++addf cia402-drive.1 servo-thread
++addf cia402-drive.2 servo-thread
++addf z_home_cmp servo-thread
++
++net drive0-statusword cia402-drive.0.statusword => cia402.0.statusword
++net drive0-opmode-display cia402-drive.0.opmode-display => cia402.0.opmode-display joint.0.cia-opmode-display
++net drive0-actual-position cia402-drive.0.actual-position => cia402.0.drv-actual-position
++net drive0-actual-velocity cia402-drive.0.actual-velocity => cia402.0.drv-actual-velocity
++net drive0-controlword cia402.0.controlword => cia402-drive.0.controlword
++net drive0-opmode cia402.0.opmode => cia402-drive.0.opmode
++net drive0-target-position cia402.0.drv-target-position => cia402-drive.0.target-position
++net drive0-target-velocity cia402.0.drv-target-velocity => cia402-drive.0.target-velocity
++
++net drive1-statusword cia402-drive.1.statusword => cia402.1.statusword
++net drive1-opmode-display cia402-drive.1.opmode-display => cia402.1.opmode-display joint.1.cia-opmode-display
++net drive1-actual-position cia402-drive.1.actual-position => cia402.1.drv-actual-position
++net drive1-actual-velocity cia402-drive.1.actual-velocity => cia402.1.drv-actual-velocity
++net drive1-controlword cia402.1.controlword => cia402-drive.1.controlword
++net drive1-opmode cia402.1.opmode => cia402-drive.1.opmode
++net drive1-target-position cia402.1.drv-target-position => cia402-drive.1.target-position
++net drive1-target-velocity cia402.1.drv-target-velocity => cia402-drive.1.target-velocity
++
++net drive2-statusword cia402-drive.2.statusword => cia402.2.statusword
++net drive2-opmode-display cia402-drive.2.opmode-display => cia402.2.opmode-display joint.2.cia-opmode-display
++net drive2-actual-position cia402-drive.2.actual-position => cia402.2.drv-actual-position
++net drive2-actual-velocity cia402-drive.2.actual-velocity => cia402.2.drv-actual-velocity
++net drive2-controlword cia402.2.controlword => cia402-drive.2.controlword
++net drive2-opmode cia402.2.opmode => cia402-drive.2.opmode
++net drive2-target-position cia402.2.drv-target-position => cia402-drive.2.target-position
++net drive2-target-velocity cia402.2.drv-target-velocity => cia402-drive.2.target-velocity
++
++net j0-command joint.0.motor-pos-cmd => cia402.0.pos-cmd joint.0.cia-pos-cmd
++net j0-velocity-command joint.0.vel-cmd => cia402.0.velocity-cmd joint.0.cia-velocity-cmd
++net j0-enable-command joint.0.amp-enable-out => joint.0.cia-enable-in
++net j0-enable joint.0.cia-enable-out => cia402.0.enable
++net j0-drive-position cia402.0.pos-fb => sum2.0.in0
++net j0-actual-position sum2.0.out => joint.0.cia-pos-fb-in
++net j0-actual-velocity cia402.0.velocity-fb => joint.0.cia-velocity-fb-in
++net j0-feedback joint.0.cia-pos-fb-out => joint.0.motor-pos-fb
++net j0-home joint.0.cia-home => cia402.0.home
++net j0-homed cia402.0.stat-homed => joint.0.cia-stat-homed
++net j0-homing cia402.0.stat-homing => joint.0.cia-stat-homing
++net j0-homing-error cia402.0.stat-homing-error => joint.0.cia-stat-homing-error
++net j0-drive-fault cia402.0.stat-fault => joint.0.cia-stat-fault
++net j0-op-enabled cia402.0.stat-op-enabled => joint.0.cia-stat-op-enabled
++
++net j1-command joint.1.motor-pos-cmd => cia402.1.pos-cmd joint.1.cia-pos-cmd
++net j1-velocity-command joint.1.vel-cmd => cia402.1.velocity-cmd joint.1.cia-velocity-cmd
++net j1-enable-command joint.1.amp-enable-out => joint.1.cia-enable-in
++net j1-enable joint.1.cia-enable-out => cia402.1.enable
++net j1-drive-position cia402.1.pos-fb => sum2.1.in0
++net j1-actual-position sum2.1.out => joint.1.cia-pos-fb-in
++net j1-actual-velocity cia402.1.velocity-fb => joint.1.cia-velocity-fb-in
++net j1-feedback joint.1.cia-pos-fb-out => joint.1.motor-pos-fb
++net j1-home joint.1.cia-home => cia402.1.home
++net j1-homed cia402.1.stat-homed => joint.1.cia-stat-homed
++net j1-homing cia402.1.stat-homing => joint.1.cia-stat-homing
++net j1-homing-error cia402.1.stat-homing-error => joint.1.cia-stat-homing-error
++net j1-drive-fault cia402.1.stat-fault => joint.1.cia-stat-fault
++net j1-op-enabled cia402.1.stat-op-enabled => joint.1.cia-stat-op-enabled
++
++net j2-command joint.2.motor-pos-cmd => cia402.2.pos-cmd joint.2.cia-pos-cmd
++net j2-velocity-command joint.2.vel-cmd => cia402.2.velocity-cmd joint.2.cia-velocity-cmd
++net j2-enable-command joint.2.amp-enable-out => joint.2.cia-enable-in
++net j2-enable joint.2.cia-enable-out => cia402.2.enable
++net j2-drive-position cia402.2.pos-fb => sum2.2.in0
++net j2-actual-position sum2.2.out => joint.2.cia-pos-fb-in
++net j2-actual-velocity cia402.2.velocity-fb => joint.2.cia-velocity-fb-in
++net j2-feedback joint.2.cia-pos-fb-out => joint.2.motor-pos-fb z_home_cmp.in1
++net j2-home joint.2.cia-home => cia402.2.home
++net j2-homed cia402.2.stat-homed => joint.2.cia-stat-homed
++net j2-homing cia402.2.stat-homing => joint.2.cia-stat-homing
++net j2-homing-error cia402.2.stat-homing-error => joint.2.cia-stat-homing-error
++net j2-drive-fault cia402.2.stat-fault => joint.2.cia-stat-fault
++net j2-op-enabled cia402.2.stat-op-enabled => joint.2.cia-stat-op-enabled
++
++setp joint.0.request-custom-homing 1
++setp joint.1.request-custom-homing 1
++# Joint 2 (Z) is a standard switch-homed joint, first in the sequence.
++setp joint.2.request-custom-homing 0
++# Home switch at the + end: closed when the motor is past 125 mm (25 mm of search).
++setp z_home_cmp.in0 125
++setp z_home_cmp.hyst 0.1
++net z-home-switch z_home_cmp.out => joint.2.home-sw-in
++setp joint.0.cia-timeout-ms 2000
++setp joint.1.cia-timeout-ms 2000
++setp joint.2.cia-timeout-ms 2000
++
++setp cia402.0.pos-scale 1000
++setp cia402.1.pos-scale 1000
++setp cia402.2.pos-scale 1000
++setp cia402.0.velo-scale 1000
++setp cia402.1.velo-scale 1000
++setp cia402.2.velo-scale 1000
++
++setp cia402-drive.0.start-position 0
++setp cia402-drive.1.start-position 20000
++setp cia402-drive.2.start-position 40000
++setp cia402-drive.0.home-position 100000
++setp cia402-drive.1.home-position 120000
++setp cia402-drive.2.home-position 140000
++setp cia402-drive.0.step-size 2500
++setp cia402-drive.1.step-size 2500
++setp cia402-drive.2.step-size 2500
++setp cia402-drive.0.homing-ticks 30
++setp cia402-drive.1.homing-ticks 30
++setp cia402-drive.2.homing-ticks 30
++# The middle sequence joint requires mode 6 before accepting the start edge.
++setp cia402-drive.1.scenario 5
++# The last sequence joint presents one stale homed pulse on mode entry.
++setp cia402-drive.2.scenario 4
++
++net estop-out iocontrol.0.user-enable-out => iocontrol.0.emc-enable-in
++
++# Test-only feedback disturbance (recovery-ui.py sets sum2.N.in1).
++setp sum2.0.in1 0
++setp sum2.1.in1 0
++setp sum2.2.in1 0
+diff --git a/tests/sim/mill.ini b/tests/sim/mill.ini
+new file mode 100644
+index 0000000..9f5cffa
+--- /dev/null
++++ b/tests/sim/mill.ini
+@@ -0,0 +1,99 @@
++[EMC]
++VERSION = 1.1
++MACHINE = cia402-home-sequence-sim
++DEBUG = 0
++
++[DISPLAY]
++DISPLAY = ./mill-ui.py
++
++[EMCMOT]
++EMCMOT = motmod unlock_joints_mask=1
++HOMEMOD = cia402_homecomp
++COMM_TIMEOUT = 4.0
++SERVO_PERIOD = 1000000
++
++[TASK]
++TASK = milltask
++CYCLE_TIME = 0.010
++
++[EMCIO]
++EMCIO = io
++CYCLE_TIME = 0.100
++
++[HAL]
++HALFILE = mill.hal
++
++[TRAJ]
++NO_FORCE_HOMING = 1
++COORDINATES = XYZ
++LINEAR_UNITS = mm
++ANGULAR_UNITS = degree
++DEFAULT_LINEAR_VELOCITY = 20.0
++MAX_LINEAR_VELOCITY = 100.0
++
++[KINS]
++KINEMATICS = trivkins
++JOINTS = 3
++
++[AXIS_X]
++MIN_LIMIT = -200.0
++MAX_LIMIT = 200.0
++MAX_VELOCITY = 100.0
++MAX_ACCELERATION = 500.0
++
++[AXIS_Y]
++MIN_LIMIT = -200.0
++MAX_LIMIT = 200.0
++MAX_VELOCITY = 100.0
++MAX_ACCELERATION = 500.0
++
++[AXIS_Z]
++MIN_LIMIT = -200.0
++MAX_LIMIT = 200.0
++MAX_VELOCITY = 100.0
++MAX_ACCELERATION = 500.0
++
++[JOINT_0]
++TYPE = LINEAR
++HOME = 10.0
++HOME_OFFSET = 0.0
++HOME_FINAL_VEL = 20.0
++HOME_SEARCH_VEL = 0.0
++HOME_LATCH_VEL = 0.0
++HOME_SEQUENCE = 1
++FERROR = 0.25
++MIN_FERROR = 0.10
++MAX_VELOCITY = 100.0
++MAX_ACCELERATION = 500.0
++MIN_LIMIT = -200.0
++MAX_LIMIT = 200.0
++
++[JOINT_1]
++TYPE = LINEAR
++HOME = 20.0
++HOME_OFFSET = 0.0
++HOME_FINAL_VEL = 20.0
++HOME_SEARCH_VEL = 0.0
++HOME_LATCH_VEL = 0.0
++HOME_SEQUENCE = 2
++FERROR = 0.25
++MIN_FERROR = 0.10
++MAX_VELOCITY = 100.0
++MAX_ACCELERATION = 500.0
++MIN_LIMIT = -200.0
++MAX_LIMIT = 200.0
++
++[JOINT_2]
++TYPE = LINEAR
++HOME = 0.0
++HOME_OFFSET = 2.0
++HOME_FINAL_VEL = 20.0
++HOME_SEARCH_VEL = 10.0
++HOME_LATCH_VEL = 2.0
++HOME_SEQUENCE = 0
++FERROR = 0.25
++MIN_FERROR = 0.10
++MAX_VELOCITY = 100.0
++MAX_ACCELERATION = 500.0
++MIN_LIMIT = -200.0
++MAX_LIMIT = 200.0
+diff --git a/tests/sim/recovery-ui.py b/tests/sim/recovery-ui.py
+new file mode 100755
+index 0000000..78b2430
+--- /dev/null
++++ b/tests/sim/recovery-ui.py
+@@ -0,0 +1,222 @@
++#!/usr/bin/env python3
++"""Recovery tracking must never rewrite the command of an enabled drive.
++
++Regression test for a field failure (2026-11-28, 4-axis mill, A6-EC drives):
++Home All with drive-homed joints in later sequences made those joints vibrate
++violently, and again on every later enable.
++
++After an aborted drive home the module tracks actual position
++(command = feedback each servo cycle) so there is no jump when the joint is
++handed back.  That is only safe while the drive is disabled or still in
++homing mode.  With the drive enabled in CSP it is target(t) = actual(t - d):
++a loop with no restoring force.  The virtual drive is ideal (actual = target),
++so the loop is invisible here unless the test disturbs the feedback: an
++offset added to feedback only must NOT move the command.  With the bug the
++command follows it and the motor walks away by the offset every cycle.
++"""
++
++import sys
++import time
++
++import hal
++import linuxcnc
++
++h = hal.component("cia402-recovery-test-ui")
++h.ready()
++c = linuxcnc.command()
++s = linuxcnc.stat()
++e = linuxcnc.error_channel()
++failures = []
++messages = []
++HOME = (10.0, 20.0, 30.0)
++OFFSET = 0.05           # mm added to feedback; below MIN_FERROR (0.10)
++HOLD_S = 0.3            # 300 servo cycles: a tracking command would move 15 mm
++
++
++def check(condition, message):
++    if not condition:
++        failures.append(message)
++        print("FAIL: " + message, flush=True)
++    return condition
++
++
++def value(name):
++    return hal.get_value(name)
++
++
++def setp(name, val):
++    hal.set_p(name, str(val))
++
++
++def poll():
++    s.poll()
++    while True:
++        item = e.poll()
++        if not item:
++            break
++        messages.append(item[1])
++        print("linuxcnc error %d: %s" % (item[0], item[1]), flush=True)
++
++
++def wait_for(condition, timeout=8.0):
++    deadline = time.time() + timeout
++    while time.time() < deadline:
++        poll()
++        if condition():
++            return True
++        time.sleep(0.002)
++    poll()
++    return condition()
++
++
++def wait_for_homing_end(timeout=12.0):
++    deadline = time.time() + timeout
++    quiet_since = None
++    while time.time() < deadline:
++        poll()
++        if any(j["homing"] for j in s.joint[:3]):
++            quiet_since = None
++        else:
++            if quiet_since is None:
++                quiet_since = time.time()
++            if time.time() - quiet_since >= 0.2:
++                return True
++        time.sleep(0.002)
++    return False
++
++
++def machine_on():
++    time.sleep(0.2)
++    c.state(linuxcnc.STATE_ESTOP_RESET)
++    c.wait_complete()
++    wait_for(lambda: s.task_state == linuxcnc.STATE_ESTOP_RESET, 2.0)
++    c.state(linuxcnc.STATE_ON)
++    c.wait_complete()
++    c.mode(linuxcnc.MODE_MANUAL)
++    c.wait_complete()
++    if not wait_for(lambda: s.task_state == linuxcnc.STATE_ON):
++        check(False, "machine did not reach STATE_ON")
++        sys.exit(1)
++
++
++def begin_home(joint):
++    c.teleop_enable(0)
++    c.wait_complete()
++    c.home(joint)
++    c.wait_complete()
++
++
++def disturb(joint, label):
++    """Offset the feedback of an enabled, idle joint; its command must hold."""
++    poll()
++    check(s.task_state == linuxcnc.STATE_ON, label + ": machine is not on")
++    check(bool(value("joint.%d.cia-enable-out" % joint)),
++          "%s: joint %d drive is not enabled" % (label, joint))
++    check(int(value("joint.%d.cia-opmode-display" % joint)) == 8,
++          "%s: joint %d drive is not in CSP" % (label, joint))
++    cmd0 = value("joint.%d.motor-pos-cmd" % joint)
++    act0 = int(value("cia402-drive.%d.actual-position" % joint))
++    setp("sum2.%d.in1" % joint, OFFSET)
++    time.sleep(HOLD_S)
++    cmd1 = value("joint.%d.motor-pos-cmd" % joint)
++    act1 = int(value("cia402-drive.%d.actual-position" % joint))
++    setp("sum2.%d.in1" % joint, 0)
++    time.sleep(0.05)
++    moved = abs(cmd1 - cmd0)
++    ok = check(moved < 1e-6,
++               "%s: joint %d command followed its feedback: moved %.4f mm in "
++               "%.1f s with a %.2f mm feedback offset (drive %d -> %d counts)"
++               % (label, joint, moved, HOLD_S, OFFSET, act0, act1))
++    check(act1 == act0,
++          "%s: joint %d drive moved %d counts while idle" %
++          (label, joint, act1 - act0))
++    print("%s: joint %d command moved %.6f mm, drive moved %d counts -> %s"
++          % (label, joint, moved, act1 - act0, "ok" if ok else "BUG"),
++          flush=True)
++
++
++machine_on()
++
++# --- A. Home All: joints waiting for a later sequence -----------------------
++# Joint 0 stalls in homing (scenario 3), so joints 1 and 2 sit idle, unhomed,
++# enabled, waiting for sequences 1 and 2.
++setp("cia402-drive.0.scenario", 3)
++setp("joint.0.cia-timeout-ms", 30000)
++begin_home(-1)
++check(wait_for(lambda: int(value("joint.0.cia-state")) == 2),
++      "A: joint 0 did not reach drive homing (cia-state 2)")
++time.sleep(0.1)
++for joint in (1, 2):
++    check(int(value("joint.%d.cia-state" % joint)) == 0,
++          "A: waiting joint %d is not idle" % joint)
++    check(not bool(value("joint.%d.cia-peer-abort" % joint)),
++          "A: waiting joint %d was put into abort recovery by Home All" % joint)
++    disturb(joint, "A (waiting for its sequence)")
++# let joint 0 finish; the sequence must still home everything, in order
++setp("cia402-drive.0.scenario", 0)
++check(wait_for_homing_end(20.0), "A: Home All did not finish")
++time.sleep(0.1)
++poll()
++for joint in range(3):
++    check(s.homed[joint], "A: joint %d was not homed" % joint)
++    check(abs(s.joint[joint]["input"] - HOME[joint]) < 0.02,
++          "A: joint %d ended at %.4f instead of HOME %.1f" %
++          (joint, s.joint[joint]["input"], HOME[joint]))
++print("A: Home All finished, homed=%s" % [bool(x) for x in s.homed[:3]], flush=True)
++
++# --- B. After an aborted drive home, machine still on ------------------------
++c.teleop_enable(0)
++c.wait_complete()
++c.unhome(0)
++c.wait_complete()
++check(wait_for(lambda: not s.homed[0]), "B: joint 0 did not unhome")
++setp("cia402-drive.0.scenario", 3)
++begin_home(0)
++check(wait_for(lambda: int(value("joint.0.cia-opmode-display")) == 6),
++      "B: joint 0 did not enter mode 6")
++c.abort()
++c.wait_complete()
++check(wait_for_homing_end(), "B: abort did not end homing")
++check(wait_for(lambda: int(value("joint.0.cia-opmode-display")) == 8, 2.0),
++      "B: drive did not return to CSP after the abort")
++time.sleep(0.1)
++poll()
++check(not s.homed[0], "B: joint 0 is homed after an aborted home")
++check(s.task_state == linuxcnc.STATE_ON, "B: machine did not stay on")
++disturb(0, "B (after an aborted home)")
++
++# the joint must still jog normally afterwards ...
++act0 = int(value("cia402-drive.0.actual-position"))
++c.teleop_enable(0)
++c.wait_complete()
++c.jog(linuxcnc.JOG_INCREMENT, True, 0, 20.0, 1.0)
++c.wait_complete()
++wait_for(lambda: abs(int(value("cia402-drive.0.actual-position")) - act0 - 1000) <= 2, 3.0)
++act1 = int(value("cia402-drive.0.actual-position"))
++check(abs(act1 - act0 - 1000) <= 2,
++      "B: 1 mm jog after the abort moved the drive %d counts, expected 1000"
++      % (act1 - act0))
++print("B: jog after abort moved %d counts" % (act1 - act0), flush=True)
++
++# ... and home again
++setp("cia402-drive.0.scenario", 0)
++begin_home(0)
++check(wait_for_homing_end(), "B: re-home after abort did not finish")
++time.sleep(0.1)
++poll()
++check(s.homed[0], "B: joint 0 did not home after the abort")
++check(abs(s.joint[0]["input"] - HOME[0]) < 0.02,
++      "B: joint 0 ended at %.4f instead of HOME" % s.joint[0]["input"])
++
++check(not any("following error" in m.lower() for m in messages),
++      "a LinuxCNC following error was reported")
++
++c.state(linuxcnc.STATE_OFF)
++c.wait_complete()
++c.state(linuxcnc.STATE_ESTOP)
++c.wait_complete()
++if failures:
++    print("%d failure(s)" % len(failures), flush=True)
++    sys.exit(1)
++print("success: recovery never rewrote the command of an enabled drive", flush=True)
++sys.exit(0)
+diff --git a/tests/sim/recovery.hal b/tests/sim/recovery.hal
+new file mode 100644
+index 0000000..2193f0d
+--- /dev/null
++++ b/tests/sim/recovery.hal
+@@ -0,0 +1,130 @@
++loadrt [KINS]KINEMATICS
++loadrt [EMCMOT]EMCMOT servo_period_nsec=[EMCMOT]SERVO_PERIOD num_joints=[KINS]JOINTS
++loadrt cia402 count=3
++loadrt cia402_drive count=3
++loadrt sum2 count=3
++
++addf cia402.0.read-all servo-thread
++addf cia402.1.read-all servo-thread
++addf cia402.2.read-all servo-thread
++addf sum2.0 servo-thread
++addf sum2.1 servo-thread
++addf sum2.2 servo-thread
++addf motion-command-handler servo-thread
++addf motion-controller servo-thread
++addf cia402.0.write-all servo-thread
++addf cia402.1.write-all servo-thread
++addf cia402.2.write-all servo-thread
++addf cia402-drive.0 servo-thread
++addf cia402-drive.1 servo-thread
++addf cia402-drive.2 servo-thread
++
++net drive0-statusword cia402-drive.0.statusword => cia402.0.statusword
++net drive0-opmode-display cia402-drive.0.opmode-display => cia402.0.opmode-display joint.0.cia-opmode-display
++net drive0-actual-position cia402-drive.0.actual-position => cia402.0.drv-actual-position
++net drive0-actual-velocity cia402-drive.0.actual-velocity => cia402.0.drv-actual-velocity
++net drive0-controlword cia402.0.controlword => cia402-drive.0.controlword
++net drive0-opmode cia402.0.opmode => cia402-drive.0.opmode
++net drive0-target-position cia402.0.drv-target-position => cia402-drive.0.target-position
++net drive0-target-velocity cia402.0.drv-target-velocity => cia402-drive.0.target-velocity
++
++net drive1-statusword cia402-drive.1.statusword => cia402.1.statusword
++net drive1-opmode-display cia402-drive.1.opmode-display => cia402.1.opmode-display joint.1.cia-opmode-display
++net drive1-actual-position cia402-drive.1.actual-position => cia402.1.drv-actual-position
++net drive1-actual-velocity cia402-drive.1.actual-velocity => cia402.1.drv-actual-velocity
++net drive1-controlword cia402.1.controlword => cia402-drive.1.controlword
++net drive1-opmode cia402.1.opmode => cia402-drive.1.opmode
++net drive1-target-position cia402.1.drv-target-position => cia402-drive.1.target-position
++net drive1-target-velocity cia402.1.drv-target-velocity => cia402-drive.1.target-velocity
++
++net drive2-statusword cia402-drive.2.statusword => cia402.2.statusword
++net drive2-opmode-display cia402-drive.2.opmode-display => cia402.2.opmode-display joint.2.cia-opmode-display
++net drive2-actual-position cia402-drive.2.actual-position => cia402.2.drv-actual-position
++net drive2-actual-velocity cia402-drive.2.actual-velocity => cia402.2.drv-actual-velocity
++net drive2-controlword cia402.2.controlword => cia402-drive.2.controlword
++net drive2-opmode cia402.2.opmode => cia402-drive.2.opmode
++net drive2-target-position cia402.2.drv-target-position => cia402-drive.2.target-position
++net drive2-target-velocity cia402.2.drv-target-velocity => cia402-drive.2.target-velocity
++
++net j0-command joint.0.motor-pos-cmd => cia402.0.pos-cmd joint.0.cia-pos-cmd
++net j0-velocity-command joint.0.vel-cmd => cia402.0.velocity-cmd joint.0.cia-velocity-cmd
++net j0-enable-command joint.0.amp-enable-out => joint.0.cia-enable-in
++net j0-enable joint.0.cia-enable-out => cia402.0.enable
++net j0-drive-position cia402.0.pos-fb => sum2.0.in0
++net j0-actual-position sum2.0.out => joint.0.cia-pos-fb-in
++net j0-actual-velocity cia402.0.velocity-fb => joint.0.cia-velocity-fb-in
++net j0-feedback joint.0.cia-pos-fb-out => joint.0.motor-pos-fb
++net j0-home joint.0.cia-home => cia402.0.home
++net j0-homed cia402.0.stat-homed => joint.0.cia-stat-homed
++net j0-homing cia402.0.stat-homing => joint.0.cia-stat-homing
++net j0-homing-error cia402.0.stat-homing-error => joint.0.cia-stat-homing-error
++net j0-drive-fault cia402.0.stat-fault => joint.0.cia-stat-fault
++net j0-op-enabled cia402.0.stat-op-enabled => joint.0.cia-stat-op-enabled
++
++net j1-command joint.1.motor-pos-cmd => cia402.1.pos-cmd joint.1.cia-pos-cmd
++net j1-velocity-command joint.1.vel-cmd => cia402.1.velocity-cmd joint.1.cia-velocity-cmd
++net j1-enable-command joint.1.amp-enable-out => joint.1.cia-enable-in
++net j1-enable joint.1.cia-enable-out => cia402.1.enable
++net j1-drive-position cia402.1.pos-fb => sum2.1.in0
++net j1-actual-position sum2.1.out => joint.1.cia-pos-fb-in
++net j1-actual-velocity cia402.1.velocity-fb => joint.1.cia-velocity-fb-in
++net j1-feedback joint.1.cia-pos-fb-out => joint.1.motor-pos-fb
++net j1-home joint.1.cia-home => cia402.1.home
++net j1-homed cia402.1.stat-homed => joint.1.cia-stat-homed
++net j1-homing cia402.1.stat-homing => joint.1.cia-stat-homing
++net j1-homing-error cia402.1.stat-homing-error => joint.1.cia-stat-homing-error
++net j1-drive-fault cia402.1.stat-fault => joint.1.cia-stat-fault
++net j1-op-enabled cia402.1.stat-op-enabled => joint.1.cia-stat-op-enabled
++
++net j2-command joint.2.motor-pos-cmd => cia402.2.pos-cmd joint.2.cia-pos-cmd
++net j2-velocity-command joint.2.vel-cmd => cia402.2.velocity-cmd joint.2.cia-velocity-cmd
++net j2-enable-command joint.2.amp-enable-out => joint.2.cia-enable-in
++net j2-enable joint.2.cia-enable-out => cia402.2.enable
++net j2-drive-position cia402.2.pos-fb => sum2.2.in0
++net j2-actual-position sum2.2.out => joint.2.cia-pos-fb-in
++net j2-actual-velocity cia402.2.velocity-fb => joint.2.cia-velocity-fb-in
++net j2-feedback joint.2.cia-pos-fb-out => joint.2.motor-pos-fb
++net j2-home joint.2.cia-home => cia402.2.home
++net j2-homed cia402.2.stat-homed => joint.2.cia-stat-homed
++net j2-homing cia402.2.stat-homing => joint.2.cia-stat-homing
++net j2-homing-error cia402.2.stat-homing-error => joint.2.cia-stat-homing-error
++net j2-drive-fault cia402.2.stat-fault => joint.2.cia-stat-fault
++net j2-op-enabled cia402.2.stat-op-enabled => joint.2.cia-stat-op-enabled
++
++setp joint.0.request-custom-homing 1
++setp joint.1.request-custom-homing 1
++setp joint.2.request-custom-homing 1
++setp joint.0.cia-timeout-ms 2000
++setp joint.1.cia-timeout-ms 2000
++setp joint.2.cia-timeout-ms 2000
++
++setp cia402.0.pos-scale 1000
++setp cia402.1.pos-scale 1000
++setp cia402.2.pos-scale 1000
++setp cia402.0.velo-scale 1000
++setp cia402.1.velo-scale 1000
++setp cia402.2.velo-scale 1000
++
++setp cia402-drive.0.start-position 0
++setp cia402-drive.1.start-position 20000
++setp cia402-drive.2.start-position 40000
++setp cia402-drive.0.home-position 100000
++setp cia402-drive.1.home-position 120000
++setp cia402-drive.2.home-position 140000
++setp cia402-drive.0.step-size 2500
++setp cia402-drive.1.step-size 2500
++setp cia402-drive.2.step-size 2500
++setp cia402-drive.0.homing-ticks 30
++setp cia402-drive.1.homing-ticks 30
++setp cia402-drive.2.homing-ticks 30
++# The middle sequence joint requires mode 6 before accepting the start edge.
++setp cia402-drive.1.scenario 5
++# The last sequence joint presents one stale homed pulse on mode entry.
++setp cia402-drive.2.scenario 4
++
++net estop-out iocontrol.0.user-enable-out => iocontrol.0.emc-enable-in
++
++# Test-only feedback disturbance (recovery-ui.py sets sum2.N.in1).
++setp sum2.0.in1 0
++setp sum2.1.in1 0
++setp sum2.2.in1 0
+diff --git a/tests/sim/recovery.ini b/tests/sim/recovery.ini
+new file mode 100644
+index 0000000..71e8f24
+--- /dev/null
++++ b/tests/sim/recovery.ini
+@@ -0,0 +1,99 @@
++[EMC]
++VERSION = 1.1
++MACHINE = cia402-home-sequence-sim
++DEBUG = 0
++
++[DISPLAY]
++DISPLAY = ./recovery-ui.py
++
++[EMCMOT]
++EMCMOT = motmod unlock_joints_mask=1
++HOMEMOD = cia402_homecomp
++COMM_TIMEOUT = 4.0
++SERVO_PERIOD = 1000000
++
++[TASK]
++TASK = milltask
++CYCLE_TIME = 0.010
++
++[EMCIO]
++EMCIO = io
++CYCLE_TIME = 0.100
++
++[HAL]
++HALFILE = recovery.hal
++
++[TRAJ]
++NO_FORCE_HOMING = 1
++COORDINATES = XYZ
++LINEAR_UNITS = mm
++ANGULAR_UNITS = degree
++DEFAULT_LINEAR_VELOCITY = 20.0
++MAX_LINEAR_VELOCITY = 100.0
++
++[KINS]
++KINEMATICS = trivkins
++JOINTS = 3
++
++[AXIS_X]
++MIN_LIMIT = -200.0
++MAX_LIMIT = 200.0
++MAX_VELOCITY = 100.0
++MAX_ACCELERATION = 500.0
++
++[AXIS_Y]
++MIN_LIMIT = -200.0
++MAX_LIMIT = 200.0
++MAX_VELOCITY = 100.0
++MAX_ACCELERATION = 500.0
++
++[AXIS_Z]
++MIN_LIMIT = -200.0
++MAX_LIMIT = 200.0
++MAX_VELOCITY = 100.0
++MAX_ACCELERATION = 500.0
++
++[JOINT_0]
++TYPE = LINEAR
++HOME = 10.0
++HOME_OFFSET = 0.0
++HOME_FINAL_VEL = 20.0
++HOME_SEARCH_VEL = 0.0
++HOME_LATCH_VEL = 0.0
++HOME_SEQUENCE = 0
++FERROR = 0.25
++MIN_FERROR = 0.10
++MAX_VELOCITY = 100.0
++MAX_ACCELERATION = 500.0
++MIN_LIMIT = -200.0
++MAX_LIMIT = 200.0
++
++[JOINT_1]
++TYPE = LINEAR
++HOME = 20.0
++HOME_OFFSET = 0.0
++HOME_FINAL_VEL = 20.0
++HOME_SEARCH_VEL = 0.0
++HOME_LATCH_VEL = 0.0
++HOME_SEQUENCE = 1
++FERROR = 0.25
++MIN_FERROR = 0.10
++MAX_VELOCITY = 100.0
++MAX_ACCELERATION = 500.0
++MIN_LIMIT = -200.0
++MAX_LIMIT = 200.0
++
++[JOINT_2]
++TYPE = LINEAR
++HOME = 30.0
++HOME_OFFSET = 0.0
++HOME_FINAL_VEL = 20.0
++HOME_SEARCH_VEL = 0.0
++HOME_LATCH_VEL = 0.0
++HOME_SEQUENCE = 2
++FERROR = 0.25
++MIN_FERROR = 0.10
++MAX_VELOCITY = 100.0
++MAX_ACCELERATION = 500.0
++MIN_LIMIT = -200.0
++MAX_LIMIT = 200.0
