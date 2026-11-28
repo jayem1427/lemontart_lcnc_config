@@ -240,7 +240,7 @@ net a-pos-float-cmd  => sampler.0.pin.15
 # so the machine can't get back to Manual. Homing only "fixed" it because it
 # forces joint mode, which clears the flag.
 # Fix: a jog cannot really be running outside Manual mode. If jog-is-active
-# stays TRUE for 0.5 s while the mode is not Manual, pulse motion.jog-stop,
+# stays TRUE for 1 s while the mode is not Manual, pulse motion.jog-stop,
 # LinuxCNC's own input for cancelling jogs. It only clears jog flags; it does
 # not change mode, touch a running program, or command motion. It releases
 # by itself as soon as jog-is-active drops.
@@ -249,13 +249,20 @@ net a-pos-float-cmd  => sampler.0.pin.15
 # To remove: delete this block. Needs motion.jog-stop (LinuxCNC 2.9+).
 # pdnt.mode.is-manual is written by halui in xhc-whb04b-6.hal. If that file is
 # ever dropped, net halui.mode.is-manual here instead: with no writer the logic
-# reads "not Manual" forever and would cancel every jog after 0.5 s.
+# reads "not Manual" forever and would cancel every jog after 1 s.
+# Why 1 s: halui.mode.is-manual is updated from user space and can lag a real
+# switch to Manual by a few tenths of a second. A jog started in that gap must
+# not be cancelled. The delay costs nothing in the stuck case.
+# Limit: motion only honours jog-stop while spindle override is enabled
+# (control.c tests the SS_ENABLED bit). That is the default; nothing in this
+# config issues M51 P0. If a program ever ends with M51 P0 active, this cannot
+# act until M51 P1.
 loadrt lut5 names=jog-unstick-logic
 loadrt timedelay names=jog-unstick-delay
 addf jog-unstick-logic servo-thread
 addf jog-unstick-delay servo-thread
 setp jog-unstick-logic.function 0x2
-setp jog-unstick-delay.on-delay 0.5
+setp jog-unstick-delay.on-delay 1.0
 setp jog-unstick-delay.off-delay 0.0
 net jog-is-active       motion.jog-is-active     => jog-unstick-logic.in-0
 net pdnt.mode.is-manual                          => jog-unstick-logic.in-1
