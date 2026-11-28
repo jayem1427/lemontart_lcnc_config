@@ -1,0 +1,8 @@
+# home vs index, Z, 2026-11-28T16:37:53
+note: first run, switch homing, lcec 1.49
+cycles: 10
+switch-to-index clearance: mean 7.0130 mm, range 7.09 um, std 2.09 um
+  -> this spread is the switch-homing repeatability
+index residue (latched count mod 131072): 65600 .. 65600, spread 0 counts (0.00 um)  OK
+clearance verdict for drive homing: OK (want 2.0 to 8.0 mm)
+HOME_OFFSET that keeps machine zero where it is now: -5.0130

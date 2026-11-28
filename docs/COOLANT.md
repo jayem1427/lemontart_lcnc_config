@@ -15,13 +15,13 @@ New to Modbus in LinuxCNC? Read [MODBUS.md](MODBUS.md) first.
 | G-code | Does |
 |--------|------|
 | `M201 P<Hz> Q<duty%>` | Set pulse rate (0.1–50 Hz) and duty (0–100 %) |
-| `M202` | Look up the current tool's preset in `probe_basic/coolant_tools.ini`, then same as M201 |
+| `M202` | Load the all-tools recipe from `probe_basic/coolant_tools.ini` (same for every tool; T99 stays dry), then same as M201 |
 | `M7` or `M8` | Injector on |
 | `M9` | Injector off. Aborts also issue M9 |
 
 ```
 T3 M600
-M202        (use T3's preset)
+M202        (the all-tools recipe)
 M8
 ...
 M9
@@ -33,41 +33,41 @@ M100–M199 (they're reserved for user M-files).
 
 ### Presets and tools
 
-Presets are **tool-agnostic**: a preset is a named Hz/duty recipe, any preset
-can go on any tool, and editing a preset changes every tool that uses it. All
-of it lives in `probe_basic/coolant_tools.ini`, which M202 re-reads every call
-(no restart needed after edits):
+**Every tool gets the standard recipe, and you trim it live with FLOW
+OVERRIDE.** Presets aren't tied to tools: a preset is a named Hz/duty formula.
+M202 gives *any* tool the same standard recipe, which you can point at a
+preset. While a program runs, the FLOW OVERRIDE on the MQL tab scales the
+duty (see below). (Which preset a job should use is a CAM decision; put
+`M201 P… Q…` in the program for anything different. The Fusion side isn't
+wired to presets yet.) All of it lives in `probe_basic/coolant_tools.ini`,
+which M202 re-reads every call, so edits need no restart:
 
 ```ini
-[DEFAULT]                 ; tools with no entry, and keys a preset leaves out
-FREQ = 10
-DUTY = 1
+[DEFAULT]                 ; what M202 gives every tool
+PRESET = Heavy            ; optional: use this preset (the tab's ALL TOOLS card sets it)
+FREQ = 10                 ; numbers used when no PRESET is named, and for
+DUTY = 1                  ; keys a preset leaves out
 PRESSURE = 0
 
-[PRESET Heavy]            ; a named recipe
+[PRESET Heavy]            ; a named formula
 FREQ = 10
 DUTY = 2
 
-[T12]                     ; tool 12 uses it
-PRESET = Heavy
+[T99]                     ; an exception for one tool: the probe never sprays
+PRESET = Dry
 ```
 
-A tool's recipe resolves as `[DEFAULT]` ← its `[PRESET …]` ← any `FREQ` /
-`DUTY` / `PRESSURE` written in the tool's own section (a per-tool tweak;
-older files had only these, and they still work). Tools with no section use
-`[DEFAULT]`, and T0 (empty spindle) is always dry. If a tool names a preset
-that doesn't exist, M202 uses `[DEFAULT]` and shows one message saying so.
+- Editing the preset `[DEFAULT]` names changes what every tool gets.
+- A `[T<n>]` section is an exception for that tool only. It can name a preset
+  and/or carry its own `FREQ` / `DUTY` / `PRESSURE`. The tab doesn't create
+  these; the shipped file has one, T99 (touch probe) → Dry.
+- T0 (empty spindle) is always dry.
+- If `[DEFAULT]` or a tool names a preset that doesn't exist, M202 falls back
+  to the `[DEFAULT]` numbers and shows one message saying so.
 
-Presets on this mill (2026-11-28; every tool kept its old values):
-
-| Preset | Hz / duty | Tools |
-|--------|-----------|-------|
-| Heavy | 10 / 2 % | T3, T12, T18 |
-| Light pulse | 1 / 0.3 % | T1 |
-| Dry | 0 / 0 % | T99 (touch probe) |
-
-Every other tool (T9, T10, T14, T17 included) has no entry and uses
-`[DEFAULT]`, 10 Hz / 1 %.
+Presets on this mill (2026-11-28): **Heavy** 10 Hz / 2 %, **Light pulse**
+1 Hz / 0.3 %, **Dry** 0 / 0 %. No all-tools preset is chosen yet, so M202
+gives every tool the `[DEFAULT]` numbers, 10 Hz / 1 %.
 
 ### The MQL tab
 
@@ -82,16 +82,35 @@ Probe Basic's **MQL** tab is a front end for the same commands:
 | LIVE | Sends M201 automatically about 0.3 s after you let go of a slider |
 | REVERT | Reloads what the machine is using now |
 | M8 SPRAY ON / M9 OFF | Sends the on-screen M201 and then M8, or M9 |
-| PRESETS list | Every `[PRESET …]` in `coolant_tools.ini`, with the tools using it. **SAVE** writes the sliders under the typed name (same name = update; the tools using it follow), **LOAD** puts a preset on the sliders, **DELETE** removes it (tools using it go back to `[DEFAULT]`; it asks first and lists them) |
-| TOOL · M202 | Pick a tool number (or IN SPINDLE). The line under it shows what M202 will use, e.g. `T12 → HEAVY (10 HZ · 2 %)`. **ASSIGN PRESET** gives that tool the preset selected in the list (and drops any per-tool numbers), **LOAD** puts the tool's recipe on the sliders, **CLEAR** removes the tool's entry (back to `[DEFAULT]`) |
+| PRESETS list | Every `[PRESET …]` in `coolant_tools.ini`. No tool numbers: a preset is good for any tool. The one M202 uses is marked `STANDARD (M202)`. **SAVE** writes the sliders under the typed name (same name = update), **LOAD** puts a preset on the sliders, **DELETE** removes it (asks first if M202 is using it) |
+| FLOW OVERRIDE | **−** / **+** change it in 10 % steps (hold to repeat), 0–300 %; **100 %** resets. Works **while a program runs** |
+| STANDARD RECIPE · EVERY TOOL (M202) | Shows what M202 gives every tool, e.g. `HEAVY (10 HZ · 2 %)`, and any exceptions in the file (`EXCEPT T99 DRY`). **USE SELECTED PRESET** makes the preset selected in the list the standard recipe, **LOAD** puts the standard recipe on the sliders |
 
-The tab edits `coolant_tools.ini` line by line, so your comments stay. It
-never sends anything to the machine from these buttons. Only APPLY, LIVE and
-M8/M9 do. Presets saved by the old tab in `probe_basic/mql_presets.json` are
-imported into the ini the first time the new tab opens, and the JSON is
-renamed `mql_presets.json.imported`.
+The tab edits `coolant_tools.ini` line by line, so your comments stay. These
+buttons never send anything to the machine. Only APPLY, LIVE and M8/M9 do.
+Presets saved by the old tab in `probe_basic/mql_presets.json` are imported
+into the ini the first time the new tab opens, and the JSON is renamed
+`mql_presets.json.imported`.
 
-The buttons are disabled while a program runs (put M201/M202 in the G-code
+### Flow override
+
+Like feed override, for oil. The standard recipe (or whatever `M201` the
+program set) stays as programmed, and the override scales its **duty**: 150 %
+turns 1 % duty into 1.5 %. Oil flow is proportional to duty, so 150 % is 1.5×
+the oil. The pulse rate is not changed.
+
+- It works during a program, because it doesn't use MDI. `coolant.hal` turns
+  duty % into a fraction with one gain, `mult2.16.in1` (`0.01` = 100 %), and
+  the tab rewrites that pin with `halcmd setp` (`0.015` = 150 %).
+- It stays through tool changes and M201/M202, until you press **100 %**.
+- A LinuxCNC restart puts it back to 100 %.
+- The header pill shows it when it isn't 100 %: `MACHINE: 10 HZ · 1 % × 150 %`.
+- By hand: `halcmd setp mult2.16.in1 0.015`. Nothing else may drive that pin.
+- Scaling down shortens the pulse; under about 1 ms the injector may not open
+  fully (the pulse-length tile on the tab warns for the *programmed* values,
+  not the overridden ones).
+
+The APPLY / LIVE / M8 / M9 buttons are disabled while a program runs (put M201/M202 in the G-code
 instead) and when the machine is off. The pulse-length readout turns amber
 under 1 ms as a hint that the injector may not fully open.
 
@@ -181,7 +200,7 @@ Without LinuxCNC (stop it first), see [MODBUS.md](MODBUS.md#bench-testing).
 | `probe_basic/subroutines/m201.ngc` | The `M201` remap |
 | `probe_basic/python/coolant_remap.py`, `coolant_profiles.py` | The `M202` remap, and the preset/tool file reader/writer |
 | `probe_basic/python/test_coolant_profiles.py` | Tests: `python3 probe_basic/python/test_coolant_profiles.py` |
-| `probe_basic/coolant_tools.ini` | Presets and which preset each tool uses |
+| `probe_basic/coolant_tools.ini` | Presets, the all-tools recipe, per-tool exceptions |
 | `probe_basic/user_tabs/mql_control/` | MQL tab |
 
 This isn't Probe Basic's programmable coolant nozzle feature

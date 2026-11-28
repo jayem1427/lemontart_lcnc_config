@@ -1,7 +1,8 @@
 """LinuxCNC python remap: M202 applies the current tool's PWM coolant recipe.
 
-The recipe is the tool's preset from coolant_tools.ini (tool-agnostic named
-presets; see coolant_profiles.py), or [DEFAULT] if the tool has no entry.
+Every tool gets the all-tools recipe from coolant_tools.ini ([DEFAULT], which
+may name a preset; see coolant_profiles.py). A [T<n>] section is an exception
+for one tool (the probe stays dry).
 """
 
 from __future__ import annotations
@@ -59,6 +60,10 @@ def apply_tool_coolant(self, **words):
     tool = _current_tool(self)
     recipe = recipe_for_tool(lib.default, {t: e.recipe for t, e in lib.tools.items()}, tool)
     entry = lib.tools.get(tool)
+    if lib.default_missing and tool > 0 and entry is None:
+        # A failure worth showing: [DEFAULT] points at a deleted/misspelled preset.
+        MESSAGE("M202: all-tools preset '%s' not found in %s - using [DEFAULT] numbers %g Hz / %g %%"
+                % (lib.default_preset, os.path.basename(path), recipe.freq, recipe.duty))
     if entry is not None and entry.missing_preset:
         # A failure worth showing: the tool points at a preset that was deleted
         # or misspelled, so it is running on [DEFAULT] instead.

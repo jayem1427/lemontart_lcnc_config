@@ -11,6 +11,7 @@ you're working on.
 | [SETUP.md](SETUP.md) | Installing the software, getting the config, step-by-step bring-up, EtherCAT driver choice (native vs generic) and realtime timing |
 | [HARDWARE.md](HARDWARE.md) | Parts list, wiring, drive inputs, RS-485, E-stop |
 | [CONFIG_TOUR.md](CONFIG_TOUR.md) | How the files fit together, homing, following error, differences from stock |
+| [DRIVE_HOMING.md](DRIVE_HOMING.md) | Drive-internal homing (home switch, then encoder index) via upstream `cia402_homecomp` + lcec 1.49: staged per axis, test plan, repeatability plan, torque-homing research. **Branch `dev-drive-homing`, untested on the machine** |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Symptoms and their real causes |
 
 ## Features
@@ -36,6 +37,7 @@ you're working on.
 | [ONE_CLICK_TUNING.md](ONE_CLICK_TUNING.md) | How the automatic tuner works and how to read its journal |
 | [INERTIA_TUNING.md](INERTIA_TUNING.md) | Measuring the inertia ratio (work in progress) |
 | [SERVO_TUNING_LLM.md](SERVO_TUNING_LLM.md) | Prompt to give an AI for tuning help |
+| [OSCILLATION_GUARD.md](OSCILLATION_GUARD.md) | Plan for a realtime guard that turns the machine off when an axis oscillates (not built), and the record of every vibration and loss of control so far |
 | [SERVO_SWAP.md](SERVO_SWAP.md) | Using a different servo drive (e.g. Leadshine EL8-EC): what's A6-specific and what to replace |
 
 ## For AI assistants (and the curious)

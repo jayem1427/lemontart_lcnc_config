@@ -374,3 +374,14 @@ QLabel#lblMessage[state="ok"] {
 QLabel#lblMessage[state="error"] {
     color: #ef2929;
 }
+
+/* Flow override readout: same look as the pulse-train tiles; blue when not 100 %. */
+QFrame#toolCard QLabel#lblOverride {
+    background-color: #1e2122;
+    border: 1px solid black;
+    border-radius: 4px;
+    color: white;
+    font: 20pt "BebasKai";
+}
+QFrame#toolCard QLabel#lblOverride[state="on"] { color: #5ec8ff; }
+QFrame#toolCard QLabel#lblOverride[state="warn"] { color: #fcaf3e; font: 13pt "BebasKai"; }

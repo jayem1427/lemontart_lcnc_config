@@ -1,0 +1,48 @@
+diff --git a/cia402_homecomp.comp b/cia402_homecomp.comp
+index c668037..3c6e1df 100644
+--- a/cia402_homecomp.comp
++++ b/cia402_homecomp.comp
+@@ -209,9 +209,29 @@ static void custom_sync_position(int jno, bool at_home)
+     joint->free_tp.enable = 0;
+ }
+ 
++// True when the drive is enabled and back in a cyclic mode, i.e. it is
++// following the command LinuxCNC sends.  Recovery tracking must stop then:
++// command = actual on every cycle would make the drive chase its own delayed
++// feedback (target(t) = actual(t - d)), which has no restoring force and
++// oscillates on a real, stiff position loop.
++static bool custom_drive_follows_command(int jno)
++{
++    cia402_joint_t *c = &ciaJ[jno];
++    return LCEC_PIN_BIT_GET(c->cia_enable_in) &&
++           LCEC_PIN_BIT_GET(c->cia_stat_op_enabled) &&
++           LCEC_PIN_S32_GET(c->cia_opmode_display) != CIA_OPMODE_HOMING;
++}
++
+ static void custom_cleanup_idle(int jno)
+ {
+     cia402_joint_t *c = &ciaJ[jno];
++    /* A joint that never started drive homing has nothing to recover.  Home
++       All marks every joint as in-sequence at HOME_SEQUENCE_START, so an
++       idle, unhomed custom joint waiting for a later sequence reaches this
++       function through custom_1joint_state_machine().  Entering recovery
++       there made write_homing_out_pins() copy feedback into the command of
++       an enabled drive every servo cycle. */
++    if (c->state == CIA_HOME_IDLE) return;
+     if (!H[jno].homed && !c->recover_position) {
+         c->recover_position = 1;
+         c->peer_abort = 1;
+@@ -464,6 +484,13 @@ void write_homing_out_pins(int njoints)
+                 ciaJ[jno].recover_position = 0;
+             } else {
+                 custom_sync_position(jno, false);
++                /* Track only while the drive still owns the motion (homing
++                   mode winding down) or is disabled.  Once it is enabled in
++                   a cyclic mode this was the final sync: hand the joint back
++                   to the planner with command == actual and stop. */
++                if (custom_drive_follows_command(jno)) {
++                    ciaJ[jno].recover_position = 0;
++                }
+             }
+         }
+         custom_update_outputs(jno);
