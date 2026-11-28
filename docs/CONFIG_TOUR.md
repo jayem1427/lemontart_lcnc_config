@@ -167,7 +167,7 @@ with this block: delete the block.
 2. Home, jog every axis with the pendant and the screen buttons. No "Jog
    aborted" message, jogging feels the same.
 3. Run a short program to `M30`. Turn the wheel: it jogs without re-homing.
-4. Force it: in Manual, `halcmd setp jog-unstick-logic.function 0x3` makes the
+4. Force it: in Manual, `halcmd setp jog-unstick-logic.function 0xA` makes the
    logic ignore the mode. Start a slow continuous jog: it stops after 0.5 s
    with "Jog aborted by jog-stop". Put it back: `setp ... function 0x2`.
 5. Run M600 and a probe cycle once each. Nothing should change.
