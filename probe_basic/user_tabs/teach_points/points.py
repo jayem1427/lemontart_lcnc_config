@@ -1,0 +1,226 @@
+"""Every taught point on the mill, in one list.
+
+This is the single source for the TEACH POINTS tab and for docs/TEACH_POINTS.md
+(regenerate the doc with:  python3 probe_basic/user_tabs/teach_points/points.py --markdown).
+No Qt and no LinuxCNC imports here, so it runs anywhere.
+
+Each point: group, name, codes (where the value lives), teach (how it gets
+set), used (what reads it), value(ctx) -> text, taught(ctx) -> True/False/None
+(None = always valid, nothing to teach).
+"""
+
+import os
+import re
+import sys
+
+CONFIG_DIR = os.path.abspath(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, os.pardir))
+VAR_FILE = os.path.join(CONFIG_DIR, "linuxcnc.var")
+INI_FILE = os.path.join(CONFIG_DIR, "ethercat_mill.ini")
+TOUCH_OFF = os.path.join(CONFIG_DIR, "probe_basic", "subroutines", "tool_touch_off.ngc")
+
+WCS = ["G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3"]
+
+
+class Context(object):
+    """Reads linuxcnc.var, the INI and the tool-load spot in tool_touch_off.ngc."""
+
+    def __init__(self):
+        self.reload()
+
+    def reload(self):
+        self.vars, self.inis, self.load = {}, {}, {}
+        try:
+            with open(VAR_FILE, "r", encoding="utf-8") as fh:
+                for line in fh:
+                    p = line.split()
+                    if len(p) >= 2:
+                        try:
+                            self.vars[int(p[0])] = float(p[1])
+                        except ValueError:
+                            pass
+        except OSError:
+            pass
+        try:
+            section = ""
+            with open(INI_FILE, "r", encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.split("#")[0].strip()
+                    if line.startswith("["):
+                        section = line.strip("[]")
+                    elif "=" in line:
+                        k, v = line.split("=", 1)
+                        self.inis.setdefault((section, k.strip()), v.strip())
+        except OSError:
+            pass
+        try:
+            with open(TOUCH_OFF, "r", encoding="utf-8") as fh:
+                for m in re.finditer(r"#<tool_load_([xyz])_coords>\s*=\s*(-?[0-9.]+)", fh.read()):
+                    self.load[m.group(1)] = float(m.group(2))
+        except OSError:
+            pass
+
+    def v(self, n):
+        return self.vars.get(n, 0.0)
+
+    def ini(self, section, key, default="?"):
+        return self.inis.get((section, key), default)
+
+
+def _xyz(ctx, x, y, z=None):
+    s = "X {:.3f}  Y {:.3f}".format(ctx.v(x), ctx.v(y))
+    return s + ("  Z {:.3f}".format(ctx.v(z)) if z else "")
+
+
+def _set(ctx, *nums):
+    return any(abs(ctx.v(n)) > 1e-4 for n in nums)
+
+
+def _wcs_point(i):
+    base = 5221 + 20 * i
+    name = WCS[i]
+    return dict(
+        group="WORK OFFSETS (G53 MM)", name=name,
+        codes="#{}-#{}  (R #{})".format(base, base + 2, base + 9),
+        teach="Probe screen routines, SET Z, or G10 L2 P{}".format(i + 1),
+        used="Programs running in {}".format(name) + ("; vise stop if selected" if i < 6 else ""),
+        value=lambda c, b=base: _xyz(c, b, b + 1, b + 2) + (
+            "  R {:.3f}".format(c.v(b + 9)) if abs(c.v(b + 9)) > 1e-6 else ""),
+        taught=lambda c, b=base: _set(c, b, b + 1, b + 2),
+        active=lambda c, n=i + 1: int(round(c.v(5220))) == n,
+        optional=True)
+
+
+POINTS = [
+    dict(group="MACHINE", name="HOME (MACHINE ZERO)",
+         codes="INI [JOINT_n] HOME_OFFSET",
+         teach="REF ALL. Switch position is fixed; offset is in the INI",
+         used="Everything in G53",
+         value=lambda c: "OFFSETS  X {}  Y {}  Z {}".format(
+             c.ini("JOINT_0", "HOME_OFFSET"), c.ini("JOINT_1", "HOME_OFFSET"),
+             c.ini("JOINT_2", "HOME_OFFSET")),
+         taught=lambda c: None),
+    dict(group="MACHINE", name="SOFT LIMITS",
+         codes="INI [AXIS_*] MIN_LIMIT / MAX_LIMIT",
+         teach="Edit the INI",
+         used="Jogging and every move",
+         value=lambda c: "X {}..{}  Y {}..{}  Z {}..{}".format(
+             c.ini("AXIS_X", "MIN_LIMIT"), c.ini("AXIS_X", "MAX_LIMIT"),
+             c.ini("AXIS_Y", "MIN_LIMIT"), c.ini("AXIS_Y", "MAX_LIMIT"),
+             c.ini("AXIS_Z", "MIN_LIMIT"), c.ini("AXIS_Z", "MAX_LIMIT")),
+         taught=lambda c: None),
+
+    dict(group="TOOL CHANGE (G53 MM)", name="TOOL LOAD SPOT",
+         codes="tool_touch_off.ngc  #<tool_load_x/y/z_coords>",
+         teach="Edit the three numbers in the macro",
+         used="M600: where the spindle waits for you to swap the tool",
+         value=lambda c: "X {:.3f}  Y {:.3f}  Z {:.3f}".format(
+             c.load.get("x", 0), c.load.get("y", 0), c.load.get("z", 0)) if c.load else "?",
+         taught=lambda c: bool(c.load)),
+    dict(group="TOOL CHANGE (G53 MM)", name="TOOL SETTER POSITION",
+         codes="#5181 #5182 #5183  (G30)",
+         teach="Jog over the setter, Tool page: SET TOOL TOUCH OFF POS (G30.1)",
+         used="M600 length probe, GO TO G30",
+         value=lambda c: _xyz(c, 5181, 5182, 5183),
+         taught=lambda c: _set(c, 5181) and _set(c, 5182)),
+    dict(group="TOOL CHANGE (G53 MM)", name="SPINDLE NOSE ZERO",
+         codes="#3010",
+         teach="No tool in the spindle, Tool page: PROBE SPINDLE NOSE ZERO",
+         used="M600: tool length = trip height - this",
+         value=lambda c: "Z {:.4f}".format(c.v(3010)),
+         taught=lambda c: _set(c, 3010)),
+    dict(group="TOOL CHANGE (G53 MM)", name="G28 PARK",
+         codes="#5161 #5162 #5163  (G28)",
+         teach="MDI G28.1 at the spot (unused here: GO TO HOME goes to G53 0)",
+         used="G28 in a program",
+         value=lambda c: _xyz(c, 5161, 5162, 5163),
+         taught=lambda c: _set(c, 5161, 5162, 5163), optional=True),
+
+    dict(group="PROBE (T99)", name="PROBE TOOL NUMBER",
+         codes="#3014  (HAL routing is fixed at 99)",
+         teach="Probe screen, then UPDATE PROBE PARAMS",
+         used="Probe routines; probe input routing",
+         value=lambda c: "T{:.0f}".format(c.v(3014)),
+         taught=lambda c: _set(c, 3014)),
+    dict(group="PROBE (T99)", name="PROBE CALIBRATION OFFSET",
+         codes="#3032",
+         teach="Probe screen: calibrate on a ring or square of known size",
+         used="Every XY probe result",
+         value=lambda c: "{:.4f} MM".format(c.v(3032)),
+         taught=lambda c: _set(c, 3032)),
+
+    dict(group="LASER SETTER (G53 MM)", name="BEAM X / Y",
+         codes="#5501 #5502",
+         teach="Laser Setter tab: CAPTURE BEAM",
+         used="Laser diameter measurement",
+         value=lambda c: _xyz(c, 5501, 5502),
+         taught=lambda c: _set(c, 5501) and _set(c, 5502)),
+    dict(group="LASER SETTER (G53 MM)", name="BEAM Z",
+         codes="#5504",
+         teach="MDI: o<laser_set_beam_z> call (length experiment only)",
+         used="Laser MEASURE LENGTH",
+         value=lambda c: "Z {:.3f}".format(c.v(5504)),
+         taught=lambda c: _set(c, 5504), optional=True),
+    dict(group="LASER SETTER (G53 MM)", name="BEAM WIDTH CAL / MASTER PIN",
+         codes="#5516 #5517",
+         teach="Laser Setter tab: calibrate on the master pin",
+         used="diameter = raw + #5516",
+         value=lambda c: "{:+.4f} MM   PIN {:.3f}".format(c.v(5516), c.v(5517)),
+         taught=lambda c: _set(c, 5516)),
+
+    dict(group="VISE STOP", name="VISE WCS / JAW AXIS / PIN SIDE",
+         codes="#5586 #5580 #5581",
+         teach="Vise Stop tab. The WCS itself is probed at the vise center",
+         used="GO TO STOP",
+         value=lambda c: "{}   JAWS ALONG {}   PART TOWARD {}".format(
+             WCS[int(c.v(5586)) - 1] if 1 <= int(c.v(5586)) <= 6 else "NOT SET",
+             "Y" if c.v(5580) >= 0.5 else "X", "-" if c.v(5581) < 0 else "+"),
+         taught=lambda c: 1 <= int(c.v(5586)) <= 6),
+    dict(group="VISE STOP", name="PIN DEPTH / NOSE CLEARANCE / PART LENGTH",
+         codes="#5583 #5587 #5585",
+         teach="Vise Stop tab (depth and clearance: edit linuxcnc.var)",
+         used="GO TO STOP",
+         value=lambda c: "{:.1f} BELOW Z0   {:.1f} ABOVE   L {:.3f}".format(
+             c.v(5583), c.v(5587), c.v(5585)),
+         taught=lambda c: _set(c, 5583)),
+] + [_wcs_point(i) for i in range(9)]
+
+
+def groups():
+    out = []
+    for p in POINTS:
+        if not out or out[-1][0] != p["group"]:
+            out.append((p["group"], []))
+        out[-1][1].append(p)
+    return out
+
+
+def state(p, ctx):
+    """'ok', 'missing' (should be taught, isn't), or 'empty' (optional and unset)."""
+    t = p["taught"](ctx)
+    if t is None or t:
+        return "ok"
+    return "empty" if p.get("optional") else "missing"
+
+
+def markdown():
+    ctx = Context()
+    lines = []
+    for title, pts in groups():
+        lines += ["", "## " + title.title().replace("G53 Mm", "G53 mm").replace("T99", "T99"), "",
+                  "| Point | Code | How to teach it | Used by | Value in the repo |",
+                  "|---|---|---|---|---|"]
+        for p in pts:
+            lines.append("| {} | `{}` | {} | {} | {} |".format(
+                p["name"].title(), p["codes"], p["teach"], p["used"],
+                p["value"](ctx) if state(p, ctx) != "empty" else "not set"))
+    return "\n".join(lines) + "\n"
+
+
+if __name__ == "__main__":
+    if "--markdown" in sys.argv:
+        sys.stdout.write(markdown())
+    else:
+        c = Context()
+        for p in POINTS:
+            print("{:8} {:42} {:40} {}".format(state(p, c), p["name"], p["codes"], p["value"](c)))
