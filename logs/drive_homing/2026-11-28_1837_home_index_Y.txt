@@ -1,0 +1,8 @@
+# home vs index, Y, 2026-11-28T18:37:41
+note: Y on drive (index) homing after the switch was moved, 20 homes
+cycles: 20
+switch-to-index clearance: mean 4.9235 mm, range 0.46 um, std 0.11 um
+  -> this spread is the homing repeatability (switch or drive/index, whichever [JOINT_n] uses) measured against the index
+index residue (latched count mod 131072): 0 .. 0, spread 0 counts (0.00 um)  OK
+clearance verdict for drive homing: OK (want 2.0 to 8.0 mm)
+HOME_OFFSET that keeps machine zero where it is now: 8.5165

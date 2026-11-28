@@ -76,7 +76,7 @@ their own machine: plain language, short sections, real values from the config.
 | LinuxCNC | stock apt **2.9.8** (`launch.sh`, Desktop "Launch_Mill") **and** experimental **tpnext-ma** run-in-place build at `~/src/linuxcnc-tpnext` (`launch-tpnext.sh`, Desktop "EtherCAT Mill (tpnext / jerk)") |
 | OS / RT | Debian, PREEMPT_RT kernel 6.12.x-rt |
 | UI | Probe Basic 0.6.6 / QtPyVCP 5.1.0 (Debian pkg). Log: `~/qtpyvcp.log` |
-| EtherCAT | IgH master 1.6.8 + linuxcnc-ethercat **v1.41.0** built from source in `~/linuxcnc-ethercat`. **Native `ec_e1000e` driver** on the onboard I219-LM since 2026-11-28 (was `generic`; backup `/etc/ethercat.conf.bak-generic`). Switch drivers with stop → rmmod → edit → start, never `restart`. CPU governor `performance` via `cpu-performance.service`. Details: `docs/SETUP.md#ethercat-driver-and-timing` |
+| EtherCAT | IgH master 1.6.8 + linuxcnc-ethercat **v1.41.0** built from source in `~/linuxcnc-ethercat` (`dev-drive-homing` needs a newer lcec, see `docs/DRIVE_HOMING.md`). **Native `ec_e1000e` driver** on the onboard I219-LM since 2026-11-28 (was `generic`; backup `/etc/ethercat.conf.bak-generic`). Switch drivers with stop → rmmod → edit → start, never `restart`. CPU governor `performance` via `cpu-performance.service`. Details: `docs/SETUP.md#ethercat-driver-and-timing` |
 | Scripts vs tpnext | With the tpnext build running, any terminal `halcmd` / `import linuxcnc` needs `source ~/src/linuxcnc-tpnext/scripts/rip-environment` first (else "HAL version code mismatch", stat all zeros) |
 | Drives | 4× StepperOnline **A6-EC** (CiA402 CSP, `6060=8`), firmware `AS715N_sAxis_V0.10`, 17-bit encoders. **Every SDO write is stored to drive EEPROM** (C13.10 `0x2013:11` = 1 on all four): APPLY/one-click persist across power cycles; undo = LOAD backup preset + APPLY |
 | Spindle | H100 VFD over Modbus (`h100.mb2hal`), max 24 000 RPM. Own **CH340** USB-RS485 adapter, 38400 8N1 slave 1 |
@@ -124,7 +124,16 @@ their own machine: plain language, short sections, real values from the config.
   | Laser DS-5V-M beam | `lcec.0.2.di-5` | TRUE = blocked |
   | Software E-stop (NC) | `lcec.0.3.di-1` | gates `emc-enable-in` |
 
-- **Homing:** REF ALL runs Z(seq 0) → X(1) → Y(2) → A(3, in place).
+- **Homing:** REF ALL runs Z(seq 0) → X(1) → Y(2) → A(3, in place). Branch `dev-drive-homing`
+  (this branch) moves homing into the drives: home switch, then encoder index, via upstream
+  `cia402_homecomp` (`[EMCMOT]HOMEMOD`) + lcec **1.49** `cia402`, which also does position
+  scaling here (`scripts/install-drive-homing.sh`). Staged per joint with
+  `[JOINT_N]DRIVE_HOME_ENABLE`: **X (method 5) and A (34) drive-homed; Y and Z still switch-homed**
+  (Y shares its input with Z; Z's switch isn't wired to its own drive). `DRIVE_HOME_ENABLE = 0`
+  with search/latch velocity 0 homes a joint in place: change the three together. A Y/Z drive
+  home that starts with the shared bus closed is aborted by HAL ("drive fault", no motion).
+  Untested on the machine: follow `docs/DRIVE_HOMING.md` tests H0–H8 in order, and don't home X
+  before H1.5 (switch polarity in the drive) has passed.
   `NO_FORCE_HOMING = 1` (Jon wants to be able to jog unhomed). Same-sign latch,
   `HOME_IGNORE_LIMITS=YES`, and HAL ignores a shared bus that's already closed when
   a home starts. The pendant MPG is wired to both joint and axis jog pins.
@@ -139,10 +148,14 @@ their own machine: plain language, short sections, real values from the config.
 - **Spindle:** M3/M4 are swapped in `custom.hal` (VFD wiring). On this machine
   G-code `M3` means VFD reverse.
 - **Coolant (MQL):** `M201 P<Hz 0.1–50> Q<duty 0–100> R<psi, stored only>`, `M202`
-  applies the tool's preset, `M8`/`M9` turn it on/off. There's a Probe Basic tab in `user_tabs/mql_control/`.
-  Presets are **tool-agnostic** (2026-11-28): `[PRESET <name>]` sections in
-  `probe_basic/coolant_tools.ini`, and tools point at one with `[T<n>] PRESET = <name>`.
-  Any preset can go on any tool, and editing a preset moves every tool using it.
+  applies the all-tools recipe, `M8`/`M9` turn it on/off. There's a Probe Basic tab in `user_tabs/mql_control/`.
+  **Every tool uses MQL and presets aren't tied to tools** (2026-11-28): `[PRESET <name>]`
+  sections in `probe_basic/coolant_tools.ini` are plain formulas; M202 gives any tool what
+  `[DEFAULT]` says (its numbers, or `PRESET = <name>`). Don't show or build per-tool preset
+  lists in the UI. The only `[T<n>]` exception is T99 (probe) → Dry. To change flow mid-program
+  the tab has **FLOW OVERRIDE** (0–300 %, like feed override): it `halcmd setp`s the duty gain
+  `mult2.16.in1` (0.01 = 100 %) in `coolant.hal`, so don't net or re-setp that pin elsewhere. Matching presets to
+  Fusion operations is still to do (Jon will reconcile it).
   The python remap is imported at LinuxCNC start, so changes to
   `coolant_profiles.py` / `coolant_remap.py` need a LinuxCNC restart. Edits to the ini don't.
 - **Key params:** `#3004–3039` are probe/toolsetter settings (`#3014=99` is the probe tool),
@@ -195,14 +208,33 @@ their own machine: plain language, short sections, real values from the config.
   driver, but that's not proven (it was rare on generic too). Not yet run on X
   or Z, or with a microphone. The drive's C13.09 invalid-frame counter read
   24 064 on slave 0 (others 0) on 2026-11-28. Check whether it grows.
-- **Drive homing vs upstream (checked 2026-11-27).** `cia402_homecomp` has no
-  commits after the pinned `b13bf72`; lcec after v1.49.0 only changed the
-  Delta ASDA driver. LinuxCNC master/tpnext-ma moved to the 64-bit HAL API
-  (2026-09-18) and changed `homing.c` (sync groups, bounded moves, abort
-  fixes; `homing.h` unchanged). homecomp CI builds against 2.10.0-pre2 (has the
-  64-bit API), so build it against the tpnext RIP tree, not the stock 2.9.8
-  headers, and re-run D1/D2 on the tpnext launcher. No conflict with the tuner:
-  both branches keep the 60F4/6077/606C PDOs and the `*-s32` signals.
+- **Index (drive) homing, 2026-11-28: X and Y are on it, Z is not.** `dev-drive-homing` is
+  merged: lcec v1.49.0 + its `cia402` + `cia402_homecomp` (b13bf72, **patched**, see below),
+  built for the tpnext RIP by `scripts/install-drive-homing.sh tpnext`. `[JOINT_n]DRIVE_HOME_ENABLE`
+  picks drive or switch homing per joint. X: method 5, `HOME_OFFSET = -3.5782`, 20 homes within
+  0.30 µm (switch: 24 µm). Y: method 5, `HOME_OFFSET = 8.5167`, 20 homes within 0.46 µm (switch:
+  22–29 µm). Z: on its switch; the switch is not wired to the Z drive (jumper to slave 2 CN1
+  pin 8). A: in place. Home inputs are **active low** (`2004:06` / `2004:0e` = 0), and the DI
+  function can only be written with the drive disabled. Everything is in `docs/DRIVE_HOMING.md`.
+- **The Y home switch was moved 5.617 mm toward +Y on 2026-11-28** (it had come loose; it now
+  hangs on one bolt, the other is stripped). It closes below Y 3.59 and opens above 4.68, so
+  **Y parks at Y10 after homing** (`HOME = 10`, and `go_to_home.ngc` uses Y10), and whenever Y is
+  below ~4.7 it holds the shared Y/Z home bus closed: Z's switch home would then ignore its
+  switch and keep going up. Jog Y past 5 before REF ALL. Machine Y zero itself did not move.
+  If a drive-homed axis ever homes exactly 10 mm off, the switch moved: `home_index_repeat.py`.
+- **Oscillation guard: planned, not built** (`docs/OSCILLATION_GUARD.md`, which also lists every
+  vibration and loss of control so far). A cloud agent is meant to implement it. Prototype:
+  `scripts/guarded_home_all.py`.
+- **Never run an unpatched `cia402_homecomp` with a drive-homed joint.** Upstream b13bf72 copies
+  position feedback into the position command of an enabled drive after Home All or an aborted
+  home ("recovery"); X and Y vibrated violently on 2026-11-28 and kept doing it on every enable.
+  `patches/cia402_homecomp-recovery-while-enabled.patch` fixes it and the installer applies it.
+  After any rebuild of tpnext or the module: `scripts/sim-test-drive-homing.sh` must say ALL
+  PASSED before enabling. If `halcmd getp joint.N.cia-peer-abort` is TRUE with the machine on,
+  E-stop and restart LinuxCNC. The patch is not upstream yet.
+- **No motion with nobody at the E-stop** is the default. On 2026-11-28 Jon gave a temporary,
+  one-evening allowance to restart, enable and home under software guards while he was away. It
+  does not carry over: ask again.
 
 - **Spindle back on Modbus (2026-11-18)** on its own CH340 adapter; fault→E-stop net reconnected. Confirm M3/at-speed/fault read on the machine.
 - **MQL Probe Basic tab** clipping fixed 2026-11-18 (fits 1645x619). Not yet checked on the real screen.
