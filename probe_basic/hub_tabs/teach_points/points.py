@@ -94,11 +94,21 @@ def _wcs_point(i):
 POINTS = [
     dict(group="MACHINE", name="HOME (MACHINE ZERO)",
          codes="INI [JOINT_n] HOME_OFFSET",
-         teach="REF ALL. Switch position is fixed; offset is in the INI",
+         teach="REF ALL. A joint with DRIVE_HOME_ENABLE = 1 homes on its encoder index, "
+               "the rest on their switch. Offsets are measured, see DRIVE_HOMING.md",
          used="Everything in G53",
-         value=lambda c: "OFFSETS  X {}  Y {}  Z {}".format(
+         value=lambda c: "OFFSETS  X {}  Y {}  Z {}   INDEX HOMING  X {}  Y {}  Z {}".format(
              c.ini("JOINT_0", "HOME_OFFSET"), c.ini("JOINT_1", "HOME_OFFSET"),
-             c.ini("JOINT_2", "HOME_OFFSET")),
+             c.ini("JOINT_2", "HOME_OFFSET"),
+             *[{"1": "ON", "0": "OFF"}.get(c.ini("JOINT_%d" % j, "DRIVE_HOME_ENABLE", "0"), "?")
+               for j in (0, 1, 2)]),
+         taught=lambda c: None),
+    dict(group="MACHINE", name="PARK AFTER HOMING",
+         codes="INI [JOINT_n] HOME",
+         teach="Edit the INI. GO TO HOME (go_to_home.ngc) uses the same X and Y",
+         used="Where each axis stops after REF ALL",
+         value=lambda c: "X {}  Y {}  Z {}".format(
+             c.ini("JOINT_0", "HOME"), c.ini("JOINT_1", "HOME"), c.ini("JOINT_2", "HOME")),
          taught=lambda c: None),
     dict(group="MACHINE", name="SOFT LIMITS",
          codes="INI [AXIS_*] MIN_LIMIT / MAX_LIMIT",
@@ -131,7 +141,7 @@ POINTS = [
          taught=lambda c: _set(c, 3010)),
     dict(group="TOOL CHANGE (G53 MM)", name="G28 PARK",
          codes="#5161 #5162 #5163  (G28)",
-         teach="MDI G28.1 at the spot (unused here: GO TO HOME goes to G53 0)",
+         teach="MDI G28.1 at the spot (unused here: GO TO HOME goes to the park position)",
          used="G28 in a program",
          value=lambda c: _xyz(c, 5161, 5162, 5163),
          taught=lambda c: _set(c, 5161, 5162, 5163), optional=True),
