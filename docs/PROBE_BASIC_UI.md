@@ -105,7 +105,10 @@ changes in postgui HAL. Behaviour around it: [TOOL_CHANGE.md](TOOL_CHANGE.md).
 **Probe Basic loads every folder in `user_tabs/`**, and crashes at startup if
 a folder doesn't contain `<name>/<name>.py`. That happens after switching git
 branches: a tab that exists on one branch leaves a folder with only
-`__pycache__` behind. Delete those folders.
+`__pycache__` behind. Both launchers now run `scripts/clean_stale_tabs.sh`
+first, which deletes such folders (only when nothing but `__pycache__` is in
+them) and warns about any other folder that is missing its `.py`. If you start
+LinuxCNC some other way, run the script by hand or delete those folders.
 
 ```bash
 ls probe_basic/user_tabs/*/   # every folder should have its matching .py

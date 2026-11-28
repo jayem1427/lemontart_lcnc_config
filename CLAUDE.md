@@ -72,7 +72,7 @@ their own machine: plain language, short sections, real values from the config.
 | Item | Value |
 |---|---|
 | Config repo | `/home/jon/linuxcnc/configs/ethercat_mill` → GitHub `jayem1427/lemontart_lcnc_config` (older Cursor paths say `~/Desktop/ethercat_mill`) |
-| Branches | `main` and `dev-jerk-testing` were consolidated on 2026-11-18 (same commit; both carry the tpnext INI). Work on `dev-jerk-testing`. `dev` was deleted (fully merged). `dev-no-limit-switches` is a local WIP snapshot. Old work is in `archive/*` tags |
+| Branches | `main` and `dev-jerk-testing` were consolidated on 2026-11-18 (same commit; both carry the tpnext INI). Work on `dev-jerk-testing`. `dev` was deleted (fully merged). `dev-no-limit-switches` is a local WIP snapshot. Old work is in `archive/*` tags. **Feature branches waiting for a machine test** (each already contains `dev-jerk-testing`): `fix-jog-after-job`, `dev-tab-hub` (includes Teach Points), `dev-teach-points`, `dev-camera-probing`. Test order and status: `docs/ROADMAP.md` |
 | LinuxCNC | stock apt **2.9.8** (`launch.sh`, Desktop "Launch_Mill") **and** experimental **tpnext-ma** run-in-place build at `~/src/linuxcnc-tpnext` (`launch-tpnext.sh`, Desktop "EtherCAT Mill (tpnext / jerk)") |
 | OS / RT | Debian, PREEMPT_RT kernel 6.12.x-rt |
 | UI | Probe Basic 0.6.6 / QtPyVCP 5.1.0 (Debian pkg). Log: `~/qtpyvcp.log` |
@@ -170,8 +170,9 @@ their own machine: plain language, short sections, real values from the config.
 - **NGC / INI / remap** → `.claude/skills/linuxcnc-ngc-macros/SKILL.md` (source copy: `docs/agent-skills/`): nested
   comments, ASCII + LF only, G53 only with G0/G1, startup-code limits, the M100–199
   remap restriction, frozen `#<_hal[]>`.
-- **Probe Basic:** it loads *every* folder in `probe_basic/user_tabs/`. After a
-  branch switch, delete leftover tab dirs that only contain `__pycache__`, or PB crashes.
+- **Probe Basic:** it loads *every* folder in `probe_basic/user_tabs/`. Leftover tab dirs
+  that only contain `__pycache__` (after a branch switch) crash PB; both launchers run
+  `scripts/clean_stale_tabs.sh` to remove them.
   Don't `deleteLater()` QtPyVCP `MDIButton`s. Use standard checkable Qt buttons
   instead of custom click logic. Don't block the Qt thread. The font family is `BebasKai`
   (no space). PB's own dark background is `#2e3436` (panels `#363b3d`), but
@@ -187,6 +188,19 @@ their own machine: plain language, short sections, real values from the config.
 
 ## Open threads (as of 2026-11-28)
 
+- **Four feature branches are built and untested on the machine: see `docs/ROADMAP.md`.**
+  Keep new work on these on their own branch until Jon has run it. Jog fix:
+  `motion.jog-is-active AND NOT manual` for 1 s pulses `motion.jog-stop`
+  (`custom.hal`, `REVERT: JOG UNSTICK`); how the flag gets stuck is still unproven.
+  Camera probing (`docs/CAMERA_PROBING.md`): head-mounted camera, no fiducials; the
+  only motion is `cam_probe_xy.ngc` / `cam_probe_z.ngc` (every descent and approach is
+  `G38.3`, rapids only go up); results come back through `M68 E7` + `stat.probed_position`;
+  tests in `probe_basic/user_tabs/cam_probe/tests/run_all.py` must stay green.
+  New tabs that are not needed while cutting go in `probe_basic/hub_tabs/` (the MORE
+  hub) once `dev-tab-hub` is merged, not in `user_tabs/`.
+- **`linuxcnc.var` is only written on an interpreter sync** (mode change, abort, exit,
+  `task_plan_synch`), not when an MDI macro ends. A tab that shows values from the file
+  must sync first or say they may be stale.
 - **Servo tuning engine v2.1: run on the machine 2026-11-27.** Gains on the
   drives now: X 150 Hz / 360 rad/s / 3 ms (RMS FERR 3.2× lower), Y 37.5 / 90 /
   3 (1.7×), **Z kept at 26 / 50 / 3**. Z's tune (34.4 / 82.5) whined audibly
