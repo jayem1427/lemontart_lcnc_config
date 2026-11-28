@@ -141,7 +141,7 @@ How the flag gets left set has not been caught on the machine yet; the
 refusal mechanism is read straight from the LinuxCNC 2.9 source
 (`emctask.cc`, `control.c`, `axis.c`).
 
-**The fix** (the JOG UNSTICK block at the end of `custom.hal`):
+**The fix** (the JOG UNSTICK block in `custom.hal`):
 
 ```
 motion.jog-is-active AND NOT halui.mode.is-manual, for 1 s  ->  motion.jog-stop
