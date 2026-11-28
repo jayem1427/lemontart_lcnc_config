@@ -1,0 +1,140 @@
+"""
+MORE - one Probe Basic tab that holds several custom tabs.
+
+Probe Basic's tab bar is full.  Instead of one top-level tab per feature, any
+tab folder placed in probe_basic/hub_tabs/ shows up here as a button along
+the top.  The existing tabs in user_tabs/ are not touched.
+
+- A hosted tab is built the first time it is shown, so it costs nothing at
+  startup.
+- If a hosted tab fails to load, its page shows the error.  Probe Basic and
+  the other tabs keep working.  (A broken tab in user_tabs/ stops Probe Basic
+  from starting.)
+- The last page you used is remembered in probe_basic/hub_tabs/.last
+
+Docs: docs/PROBE_BASIC_UI.md#more-tabs-the-more-hub
+"""
+
+import importlib.util
+import os
+
+from qtpy import uic
+from qtpy.QtCore import Qt
+from qtpy.QtGui import QFontDatabase
+from qtpy.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QPushButton, QStackedWidget,
+                            QWidget)
+
+from qtpyvcp.utilities import logger
+
+LOG = logger.getLogger(__name__)
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PB_FONT_PATH = "/usr/share/fonts/truetype/BebasKai.ttf"
+HUB_DIR = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir, "hub_tabs"))
+LAST_FILE = os.path.join(HUB_DIR, ".last")
+
+_spec = importlib.util.spec_from_file_location("shop_hub_loader", os.path.join(HERE, "hub_loader.py"))
+hub_loader = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(hub_loader)
+
+
+class UserTab(QWidget):
+    def __init__(self, parent=None):
+        super(UserTab, self).__init__(parent)
+        uic.loadUi(os.path.join(HERE, "shop_hub.ui"), self)
+        self.setObjectName("SHOPHUB")
+        if os.path.exists(PB_FONT_PATH):
+            QFontDatabase.addApplicationFont(PB_FONT_PATH)
+        try:
+            with open(os.path.join(HERE, "shop_hub.qss"), "r", encoding="utf-8") as fh:
+                self.setStyleSheet(fh.read())
+        except OSError as exc:
+            LOG.warning("shop_hub: no stylesheet: %s", exc)
+        self.setAttribute(Qt.WA_StyledBackground, True)
+
+        self.tabs = hub_loader.discover(HUB_DIR)      # [(name, path)]
+        self.pages = {}                               # name -> index in the stack
+        self.buttons = {}
+
+        bar = QHBoxLayout()
+        bar.setSpacing(6)
+        self.rootLayout.addLayout(bar)
+        self.stack = QStackedWidget()
+        self.rootLayout.addWidget(self.stack, 1)
+
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        for i, (name, _path) in enumerate(self.tabs):
+            btn = QPushButton(hub_loader.title_for(name))
+            btn.setObjectName("hubButton")
+            btn.setCheckable(True)
+            btn.setFocusPolicy(Qt.NoFocus)
+            self.group.addButton(btn, i)
+            self.buttons[name] = btn
+            bar.addWidget(btn)
+        bar.addStretch(1)
+        self.group.buttonClicked.connect(self._on_button)
+
+        self.blank = self._message(
+            "NOTHING HERE YET\n\nPUT A TAB FOLDER IN probe_basic/hub_tabs/ AND RESTART"
+            if not self.tabs else "")
+        self.stack.addWidget(self.blank)
+
+        self._opened = False
+
+    def showEvent(self, event):
+        """Build the remembered page the first time MORE itself is opened, not at startup."""
+        super(UserTab, self).showEvent(event)
+        if self._opened or not self.tabs:
+            return
+        self._opened = True
+        names = [n for n, _ in self.tabs]
+        last = self._read_last()
+        self.show_tab(last if last in names else names[0], remember=False)
+
+    def _message(self, text):
+        lbl = QLabel(text)
+        lbl.setObjectName("hubMessage")
+        lbl.setAlignment(Qt.AlignCenter)
+        lbl.setWordWrap(True)
+        lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        return lbl
+
+    def _read_last(self):
+        try:
+            with open(LAST_FILE, "r", encoding="utf-8") as fh:
+                return fh.read().strip()
+        except OSError:
+            return ""
+
+    def _on_button(self, button):
+        index = self.group.id(button)
+        if 0 <= index < len(self.tabs):
+            self.show_tab(self.tabs[index][0])
+
+    def show_tab(self, name, remember=True):
+        """Show a hosted tab, building it on first use."""
+        paths = dict(self.tabs)
+        if name not in paths:
+            return
+        if name not in self.pages:
+            widget, error = hub_loader.load(name, paths[name])
+            if widget is None:
+                LOG.error("shop_hub: %s failed to load:\n%s", name, error)
+                widget = self._message("%s DID NOT LOAD\n\n%s" % (name.upper(), error))
+            else:
+                self.buttons[name].setText(hub_loader.title_for(name, widget))
+                # hosted tabs are drawn for the full 1645x619 page; let them shrink to fit
+                try:
+                    widget.setMaximumSize(16777215, 16777215)
+                except Exception:
+                    pass
+            self.pages[name] = self.stack.addWidget(widget)
+        self.buttons[name].setChecked(True)
+        self.stack.setCurrentIndex(self.pages[name])
+        if remember:
+            try:
+                with open(LAST_FILE, "w", encoding="utf-8") as fh:
+                    fh.write(name + "\n")
+            except OSError:
+                pass

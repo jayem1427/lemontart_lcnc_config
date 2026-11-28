@@ -99,7 +99,8 @@ changes in postgui HAL. Behaviour around it: [TOOL_CHANGE.md](TOOL_CHANGE.md).
 | Laser Setter | `probe_basic/user_tabs/laser_setter/` | [LASER_TOOL_SETTER.md](LASER_TOOL_SETTER.md) |
 | MQL | `probe_basic/user_tabs/mql_control/` | [COOLANT.md](COOLANT.md#the-mql-tab) |
 | Vise Stop | `probe_basic/user_tabs/vise_stop/` | [VISE_STOP.md](VISE_STOP.md) |
-| Teach Points | `probe_basic/user_tabs/teach_points/` | [TEACH_POINTS.md](TEACH_POINTS.md) |
+| More (hub) | `probe_basic/user_tabs/shop_hub/` | [below](#more-tabs-the-more-hub) |
+| Teach Points (inside More) | `probe_basic/hub_tabs/teach_points/` | [TEACH_POINTS.md](TEACH_POINTS.md) |
 
 `template_main/` and `template_sidebar/` are Probe Basic's empty templates.
 
@@ -114,6 +115,38 @@ ls probe_basic/user_tabs/*/   # every folder should have its matching .py
 
 To add a tab to another machine, copy its folder into your `USER_TABS_PATH`
 and restart. Each tab's page lists the HAL and files it depends on.
+
+### More tabs: the MORE hub
+
+Probe Basic's tab bar is full. The **MORE** tab (`user_tabs/shop_hub/`) holds
+any number of extra tabs behind a row of buttons along its top. A tab goes
+into MORE by living in `probe_basic/hub_tabs/` instead of `user_tabs/`. The
+folder layout is the same (`<name>/<name>.py`, `class UserTab`), so moving one
+is a single command and no code change:
+
+```bash
+git mv probe_basic/user_tabs/<name> probe_basic/hub_tabs/<name>    # into MORE
+git mv probe_basic/hub_tabs/<name> probe_basic/user_tabs/<name>    # back out
+```
+
+| | Top-level tab (`user_tabs/`) | Inside MORE (`hub_tabs/`) |
+|---|---|---|
+| Reach | One press | Two presses (MORE remembers the last page) |
+| Room | 1645 x 619 | About 40 px less height (the button row) |
+| Built | At startup | The first time it is shown |
+| If it fails to load | **Probe Basic does not start** | Its page shows the error, everything else works |
+| Leftover `__pycache__` folder after a branch switch | Crashes Probe Basic | Ignored |
+
+Keep the tabs you use while cutting (MQL, Vise Stop) at the top level. Setup
+and reference pages (Teach Points, Camera Probe calibration, Logging) suit
+MORE. Tabs with a fixed-size layout tuned to 619 px (the MQL tab) will clip
+inside MORE unless their layout is loosened first.
+
+Button order: `probe_basic/hub_tabs/order.txt`, one folder name per line.
+Anything not listed follows alphabetically.
+
+To remove the hub: move the hosted folders back to `user_tabs/` and delete
+`user_tabs/shop_hub/` and `hub_tabs/`.
 
 ---
 

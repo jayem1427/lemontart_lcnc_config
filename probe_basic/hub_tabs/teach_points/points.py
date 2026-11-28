@@ -1,7 +1,7 @@
 """Every taught point on the mill, in one list.
 
 This is the single source for the TEACH POINTS tab and for docs/TEACH_POINTS.md
-(regenerate the doc with:  python3 probe_basic/user_tabs/teach_points/points.py --markdown).
+(regenerate the doc with:  python3 probe_basic/hub_tabs/teach_points/points.py --markdown).
 No Qt and no LinuxCNC imports here, so it runs anywhere.
 
 Each point: group, name, codes (where the value lives), teach (how it gets
