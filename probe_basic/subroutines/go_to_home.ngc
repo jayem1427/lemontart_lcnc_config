@@ -3,7 +3,9 @@ o<go_to_home> sub
 M73
 G90
 G53 G0 Z0
-G53 G0 X0 Y0
+(REVERT: was G53 G0 X0 Y0. Since 2026-11-28 the Y home switch is closed below Y3.6, so Y0)
+(would park Y on it and hold the shared Y/Z home bus closed. Y10 is the Y park position, HOME.)
+G53 G0 X0 Y10
 
 #<geometry> = #<_ini[kins]joints>
 o100 if [EXISTS[#<_ini[traj]axes>]]

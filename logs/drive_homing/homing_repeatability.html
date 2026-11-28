@@ -1,0 +1,326 @@
+<title>Mill Homing Repeatability</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* layout: one reading column, phone first; charts are full-width SVG strips */
+:root { --bg:#f6f5f2; --surface:#fcfcfb; --fg:#0b0b0b; --fg2:#52514e; --line:#dedcd6; --switch:#eb6834; --index:#2a78d6;
+  --display:"Space Grotesk","Inter",system-ui,sans-serif; --body:"Inter",system-ui,-apple-system,sans-serif }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0d0d0d; --surface:#1a1a19; --fg:#f0efec; --fg2:#c3c2b7; --line:#34342f; --switch:#d95926; --index:#3987e5; color-scheme: dark } }
+:root[data-theme="dark"] { --bg:#0d0d0d; --surface:#1a1a19; --fg:#f0efec; --fg2:#c3c2b7; --line:#34342f; --switch:#d95926; --index:#3987e5; color-scheme: dark }
+body { background:var(--bg); color:var(--fg); font:400 15px/1.5 var(--body); padding-block:20px 40px;
+  padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)) }
+main { max-width:680px; margin:0 auto; display:flex; flex-direction:column; gap:22px }
+h1 { font:600 26px/1.15 var(--display); margin:0; text-wrap:balance; letter-spacing:-0.01em }
+h2 { font:600 18px/1.25 var(--display); margin:0 0 4px; text-wrap:balance }
+p { margin:0; max-width:65ch } .lede { color:var(--fg2) } .cap { color:var(--fg2); font-size:13.5px; margin-top:8px }
+.eyebrow { font:500 12px/1 var(--body); letter-spacing:.08em; text-transform:uppercase; color:var(--fg2); margin-bottom:8px }
+.tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px }
+.tile { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:14px 14px 12px; min-width:0 }
+.tile .ax { font:500 12px/1 var(--body); letter-spacing:.08em; text-transform:uppercase; color:var(--fg2) }
+.tile .big { font:600 30px/1.1 var(--display); margin-top:8px; font-variant-numeric:tabular-nums }
+.tile .big small { font:500 14px var(--body); color:var(--fg2) }
+.tile .was { color:var(--fg2); font-size:13.5px; margin-top:4px; font-variant-numeric:tabular-nums }
+section.fig { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:16px 12px 12px; min-width:0 }
+section.fig > h2, section.fig > p { padding:0 4px }
+.chart { width:100%; height:auto; display:block; margin-top:10px }
+.chart .grid { stroke:var(--line); stroke-width:1 } .chart .zero { stroke:var(--fg2); stroke-width:1; opacity:.55 }
+.chart .tick { fill:var(--fg2); font:400 9.5px var(--body) } .chart .rowlabel { fill:var(--fg); font:600 11.5px var(--body) }
+.chart .rowstat { fill:var(--fg2); font:400 10.5px var(--body); font-variant-numeric:tabular-nums }
+.chart .dot { stroke:var(--surface); stroke-width:1.2 } .chart .dot.switch { fill:var(--switch) } .chart .dot.index { fill:var(--index) }
+.chart .span { stroke-width:2; stroke-linecap:round } .chart .span.switch { stroke:var(--switch) } .chart .span.index { stroke:var(--index) }
+.chart .count { stroke:var(--fg); stroke-width:2 }
+.legend { display:flex; gap:16px; flex-wrap:wrap; font-size:13px; color:var(--fg2); padding:0 4px; margin-top:6px }
+.key { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; vertical-align:-1px }
+.key.switch { background:var(--switch) } .key.index { background:var(--index) }
+.tablewrap { overflow-x:auto } table { border-collapse:collapse; width:100%; font-size:14px; font-variant-numeric:tabular-nums }
+th,td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); white-space:nowrap } th { color:var(--fg2); font-weight:500; font-size:12.5px }
+td.num, th.num { text-align:right }
+ul { margin:0; padding-left:18px; display:flex; flex-direction:column; gap:6px; max-width:65ch } li { color:var(--fg) }
+.foot { color:var(--fg2); font-size:13px }
+</style>
+<main>
+<header>
+  <div class="eyebrow">Lemontart EtherCAT mill · 28 Nov 2026</div>
+  <h1>Homing on the encoder index repeats 50 to 80 times tighter than the switches</h1>
+</header>
+<p class="lede">Every dot is one home. After each home the axis crept across its encoder index while the drive latched the exact count, which shows where that home landed relative to a mark that never moves. One encoder count is 0.076&nbsp;µm.</p>
+
+<div class="tiles">
+  <div class="tile"><div class="ax">X axis, spread over 20 homes</div><div class="big">0.30 <small>µm</small></div><div class="was">on its switch: 24.3 µm</div></div>
+  <div class="tile"><div class="ax">Y axis, spread over 20 homes</div><div class="big">0.46 <small>µm</small></div><div class="was">on its switch: 22.0 to 29.1 µm</div></div>
+</div>
+
+<section class="fig">
+  <h2>On the home switches</h2>
+  <p class="cap">The usual way: the axis backs onto a switch and zero is wherever the switch trips. X and Y scatter over 22 to 29 µm, Z over 7 µm.</p>
+  <svg viewBox="0 0 360 286" role="img" aria-labelledby="t1" class="chart">
+<title id="t1">Where each switch home landed, micrometres from the mean of its run</title>
+<line x1="41.7" y1="22" x2="41.7" y2="258" class="grid"/>
+<text x="41.7" y="271" class="tick" text-anchor="middle">-15</text>
+<line x1="87.8" y1="22" x2="87.8" y2="258" class="grid"/>
+<text x="87.8" y="271" class="tick" text-anchor="middle">-10</text>
+<line x1="133.9" y1="22" x2="133.9" y2="258" class="grid"/>
+<text x="133.9" y="271" class="tick" text-anchor="middle">-5</text>
+<line x1="180.0" y1="22" x2="180.0" y2="258" class="zero"/>
+<text x="180.0" y="271" class="tick" text-anchor="middle">0</text>
+<line x1="226.1" y1="22" x2="226.1" y2="258" class="grid"/>
+<text x="226.1" y="271" class="tick" text-anchor="middle">+5</text>
+<line x1="272.2" y1="22" x2="272.2" y2="258" class="grid"/>
+<text x="272.2" y="271" class="tick" text-anchor="middle">+10</text>
+<line x1="318.3" y1="22" x2="318.3" y2="258" class="grid"/>
+<text x="318.3" y="271" class="tick" text-anchor="middle">+15</text>
+<text x="346" y="285" class="tick" text-anchor="end">µm from the mean</text>
+<text x="14" y="19" class="rowlabel">X on its switch</text>
+<text x="346" y="19" class="rowstat" text-anchor="end">10 homes · range 24.3 µm</text>
+<line x1="97.5" y1="61" x2="321.9" y2="61" class="span switch"/>
+<circle cx="97.5" cy="40.0" r="3.3" class="dot switch"><title>X on its switch: -8.95 µm</title></circle>
+<circle cx="100.3" cy="47.2" r="3.3" class="dot switch"><title>X on its switch: -8.64 µm</title></circle>
+<circle cx="160.8" cy="40.0" r="3.3" class="dot switch"><title>X on its switch: -2.08 µm</title></circle>
+<circle cx="166.4" cy="47.2" r="3.3" class="dot switch"><title>X on its switch: -1.47 µm</title></circle>
+<circle cx="169.2" cy="40.0" r="3.3" class="dot switch"><title>X on its switch: -1.17 µm</title></circle>
+<circle cx="169.9" cy="32.8" r="3.3" class="dot switch"><title>X on its switch: -1.09 µm</title></circle>
+<circle cx="178.4" cy="40.0" r="3.3" class="dot switch"><title>X on its switch: -0.18 µm</title></circle>
+<circle cx="184.7" cy="47.2" r="3.3" class="dot switch"><title>X on its switch: +0.51 µm</title></circle>
+<circle cx="250.8" cy="40.0" r="3.3" class="dot switch"><title>X on its switch: +7.68 µm</title></circle>
+<circle cx="321.9" cy="40.0" r="3.3" class="dot switch"><title>X on its switch: +15.39 µm</title></circle>
+<text x="14" y="81" class="rowlabel">Y on its switch, afternoon</text>
+<text x="346" y="81" class="rowstat" text-anchor="end">10 homes · range 22.0 µm</text>
+<line x1="48.7" y1="123" x2="252.1" y2="123" class="span switch"/>
+<circle cx="48.7" cy="102.0" r="3.3" class="dot switch"><title>Y on its switch, afternoon: -14.24 µm</title></circle>
+<circle cx="140.2" cy="102.0" r="3.3" class="dot switch"><title>Y on its switch, afternoon: -4.32 µm</title></circle>
+<circle cx="143.0" cy="109.2" r="3.3" class="dot switch"><title>Y on its switch, afternoon: -4.01 µm</title></circle>
+<circle cx="165.5" cy="102.0" r="3.3" class="dot switch"><title>Y on its switch, afternoon: -1.57 µm</title></circle>
+<circle cx="188.7" cy="102.0" r="3.3" class="dot switch"><title>Y on its switch, afternoon: +0.95 µm</title></circle>
+<circle cx="205.6" cy="102.0" r="3.3" class="dot switch"><title>Y on its switch, afternoon: +2.78 µm</title></circle>
+<circle cx="209.1" cy="109.2" r="3.3" class="dot switch"><title>Y on its switch, afternoon: +3.16 µm</title></circle>
+<circle cx="209.8" cy="94.8" r="3.3" class="dot switch"><title>Y on its switch, afternoon: +3.23 µm</title></circle>
+<circle cx="237.3" cy="102.0" r="3.3" class="dot switch"><title>Y on its switch, afternoon: +6.21 µm</title></circle>
+<circle cx="252.1" cy="102.0" r="3.3" class="dot switch"><title>Y on its switch, afternoon: +7.81 µm</title></circle>
+<text x="14" y="143" class="rowlabel">Y on its switch, evening</text>
+<text x="346" y="143" class="rowstat" text-anchor="end">10 homes · range 29.1 µm</text>
+<line x1="3.3" y1="185" x2="272.0" y2="185" class="span switch"/>
+<circle cx="3.3" cy="164.0" r="3.3" class="dot switch"><title>Y on its switch, evening: -19.16 µm</title></circle>
+<circle cx="128.5" cy="164.0" r="3.3" class="dot switch"><title>Y on its switch, evening: -5.58 µm</title></circle>
+<circle cx="141.9" cy="164.0" r="3.3" class="dot switch"><title>Y on its switch, evening: -4.13 µm</title></circle>
+<circle cx="153.8" cy="164.0" r="3.3" class="dot switch"><title>Y on its switch, evening: -2.84 µm</title></circle>
+<circle cx="184.8" cy="164.0" r="3.3" class="dot switch"><title>Y on its switch, evening: +0.52 µm</title></circle>
+<circle cx="201.0" cy="164.0" r="3.3" class="dot switch"><title>Y on its switch, evening: +2.27 µm</title></circle>
+<circle cx="221.4" cy="164.0" r="3.3" class="dot switch"><title>Y on its switch, evening: +4.49 µm</title></circle>
+<circle cx="225.6" cy="171.2" r="3.3" class="dot switch"><title>Y on its switch, evening: +4.94 µm</title></circle>
+<circle cx="267.8" cy="164.0" r="3.3" class="dot switch"><title>Y on its switch, evening: +9.52 µm</title></circle>
+<circle cx="272.0" cy="171.2" r="3.3" class="dot switch"><title>Y on its switch, evening: +9.98 µm</title></circle>
+<text x="14" y="205" class="rowlabel">Z on its switch</text>
+<text x="346" y="205" class="rowstat" text-anchor="end">10 homes · range 7.1 µm</text>
+<line x1="137.8" y1="247" x2="203.2" y2="247" class="span switch"/>
+<circle cx="137.8" cy="226.0" r="3.3" class="dot switch"><title>Z on its switch: -4.58 µm</title></circle>
+<circle cx="166.6" cy="226.0" r="3.3" class="dot switch"><title>Z on its switch: -1.45 µm</title></circle>
+<circle cx="167.3" cy="233.2" r="3.3" class="dot switch"><title>Z on its switch: -1.37 µm</title></circle>
+<circle cx="175.1" cy="226.0" r="3.3" class="dot switch"><title>Z on its switch: -0.53 µm</title></circle>
+<circle cx="176.5" cy="233.2" r="3.3" class="dot switch"><title>Z on its switch: -0.38 µm</title></circle>
+<circle cx="179.3" cy="218.8" r="3.3" class="dot switch"><title>Z on its switch: -0.08 µm</title></circle>
+<circle cx="194.8" cy="226.0" r="3.3" class="dot switch"><title>Z on its switch: +1.60 µm</title></circle>
+<circle cx="197.6" cy="233.2" r="3.3" class="dot switch"><title>Z on its switch: +1.91 µm</title></circle>
+<circle cx="201.8" cy="226.0" r="3.3" class="dot switch"><title>Z on its switch: +2.36 µm</title></circle>
+<circle cx="203.2" cy="218.8" r="3.3" class="dot switch"><title>Z on its switch: +2.52 µm</title></circle>
+</svg>
+</section>
+
+<section class="fig">
+  <h2>On the encoder index</h2>
+  <p class="cap">The drive finds the switch only to pick the right screw turn, then stops on its own index. Note the scale: this chart is 45 times finer than the one above.</p>
+  <svg viewBox="0 0 360 290" role="img" aria-labelledby="t2" class="chart">
+<title id="t2">Where each index home landed, micrometres from the mean of its run</title>
+<line x1="55.5" y1="22" x2="55.5" y2="262" class="grid"/>
+<text x="55.5" y="275" class="tick" text-anchor="middle">-0.3</text>
+<line x1="97.0" y1="22" x2="97.0" y2="262" class="grid"/>
+<text x="97.0" y="275" class="tick" text-anchor="middle">-0.2</text>
+<line x1="138.5" y1="22" x2="138.5" y2="262" class="grid"/>
+<text x="138.5" y="275" class="tick" text-anchor="middle">-0.1</text>
+<line x1="180.0" y1="22" x2="180.0" y2="262" class="zero"/>
+<text x="180.0" y="275" class="tick" text-anchor="middle">0</text>
+<line x1="221.5" y1="22" x2="221.5" y2="262" class="grid"/>
+<text x="221.5" y="275" class="tick" text-anchor="middle">+0.1</text>
+<line x1="263.0" y1="22" x2="263.0" y2="262" class="grid"/>
+<text x="263.0" y="275" class="tick" text-anchor="middle">+0.2</text>
+<line x1="304.5" y1="22" x2="304.5" y2="262" class="grid"/>
+<text x="304.5" y="275" class="tick" text-anchor="middle">+0.3</text>
+<text x="346" y="289" class="tick" text-anchor="end">µm from the mean</text>
+<line x1="24.0" y1="285" x2="55.6" y2="285" class="count"/>
+<text x="59.6" y="289" class="tick">1 encoder count</text>
+<text x="14" y="19" class="rowlabel">X on its index</text>
+<text x="346" y="19" class="rowstat" text-anchor="end">20 homes · range 0.30 µm</text>
+<line x1="124.7" y1="83" x2="251.3" y2="83" class="span index"/>
+<circle cx="124.7" cy="51.0" r="3.3" class="dot index"><title>X on its index: -0.13 µm</title></circle>
+<circle cx="124.7" cy="58.2" r="3.3" class="dot index"><title>X on its index: -0.13 µm</title></circle>
+<circle cx="124.7" cy="43.8" r="3.3" class="dot index"><title>X on its index: -0.13 µm</title></circle>
+<circle cx="156.2" cy="51.0" r="3.3" class="dot index"><title>X on its index: -0.06 µm</title></circle>
+<circle cx="156.2" cy="58.2" r="3.3" class="dot index"><title>X on its index: -0.06 µm</title></circle>
+<circle cx="156.2" cy="43.8" r="3.3" class="dot index"><title>X on its index: -0.06 µm</title></circle>
+<circle cx="156.2" cy="65.4" r="3.3" class="dot index"><title>X on its index: -0.06 µm</title></circle>
+<circle cx="156.2" cy="36.6" r="3.3" class="dot index"><title>X on its index: -0.06 µm</title></circle>
+<circle cx="156.2" cy="72.6" r="3.3" class="dot index"><title>X on its index: -0.06 µm</title></circle>
+<circle cx="187.8" cy="51.0" r="3.3" class="dot index"><title>X on its index: +0.02 µm</title></circle>
+<circle cx="187.8" cy="58.2" r="3.3" class="dot index"><title>X on its index: +0.02 µm</title></circle>
+<circle cx="187.8" cy="43.8" r="3.3" class="dot index"><title>X on its index: +0.02 µm</title></circle>
+<circle cx="187.8" cy="65.4" r="3.3" class="dot index"><title>X on its index: +0.02 µm</title></circle>
+<circle cx="187.8" cy="36.6" r="3.3" class="dot index"><title>X on its index: +0.02 µm</title></circle>
+<circle cx="219.7" cy="51.0" r="3.3" class="dot index"><title>X on its index: +0.10 µm</title></circle>
+<circle cx="219.7" cy="58.2" r="3.3" class="dot index"><title>X on its index: +0.10 µm</title></circle>
+<circle cx="219.7" cy="43.8" r="3.3" class="dot index"><title>X on its index: +0.10 µm</title></circle>
+<circle cx="219.7" cy="65.4" r="3.3" class="dot index"><title>X on its index: +0.10 µm</title></circle>
+<circle cx="219.7" cy="36.6" r="3.3" class="dot index"><title>X on its index: +0.10 µm</title></circle>
+<circle cx="251.3" cy="51.0" r="3.3" class="dot index"><title>X on its index: +0.17 µm</title></circle>
+<text x="14" y="103" class="rowlabel">X on its index, first set</text>
+<text x="346" y="103" class="rowstat" text-anchor="end">10 homes · range 0.23 µm</text>
+<line x1="135.8" y1="167" x2="230.8" y2="167" class="span index"/>
+<circle cx="135.8" cy="135.0" r="3.3" class="dot index"><title>X on its index, first set: -0.11 µm</title></circle>
+<circle cx="135.8" cy="142.2" r="3.3" class="dot index"><title>X on its index, first set: -0.11 µm</title></circle>
+<circle cx="167.3" cy="135.0" r="3.3" class="dot index"><title>X on its index, first set: -0.03 µm</title></circle>
+<circle cx="167.3" cy="142.2" r="3.3" class="dot index"><title>X on its index, first set: -0.03 µm</title></circle>
+<circle cx="167.3" cy="127.8" r="3.3" class="dot index"><title>X on its index, first set: -0.03 µm</title></circle>
+<circle cx="198.9" cy="135.0" r="3.3" class="dot index"><title>X on its index, first set: +0.05 µm</title></circle>
+<circle cx="198.9" cy="142.2" r="3.3" class="dot index"><title>X on its index, first set: +0.05 µm</title></circle>
+<circle cx="198.9" cy="127.8" r="3.3" class="dot index"><title>X on its index, first set: +0.05 µm</title></circle>
+<circle cx="198.9" cy="149.4" r="3.3" class="dot index"><title>X on its index, first set: +0.05 µm</title></circle>
+<circle cx="230.8" cy="135.0" r="3.3" class="dot index"><title>X on its index, first set: +0.12 µm</title></circle>
+<text x="14" y="187" class="rowlabel">Y on its index</text>
+<text x="346" y="187" class="rowstat" text-anchor="end">20 homes · range 0.46 µm</text>
+<line x1="83.3" y1="251" x2="273.4" y2="251" class="span index"/>
+<circle cx="83.3" cy="219.0" r="3.3" class="dot index"><title>Y on its index: -0.23 µm</title></circle>
+<circle cx="115.3" cy="219.0" r="3.3" class="dot index"><title>Y on its index: -0.16 µm</title></circle>
+<circle cx="115.3" cy="226.2" r="3.3" class="dot index"><title>Y on its index: -0.16 µm</title></circle>
+<circle cx="146.8" cy="219.0" r="3.3" class="dot index"><title>Y on its index: -0.08 µm</title></circle>
+<circle cx="146.8" cy="226.2" r="3.3" class="dot index"><title>Y on its index: -0.08 µm</title></circle>
+<circle cx="146.8" cy="211.8" r="3.3" class="dot index"><title>Y on its index: -0.08 µm</title></circle>
+<circle cx="178.4" cy="219.0" r="3.3" class="dot index"><title>Y on its index: -0.00 µm</title></circle>
+<circle cx="178.4" cy="226.2" r="3.3" class="dot index"><title>Y on its index: -0.00 µm</title></circle>
+<circle cx="178.4" cy="211.8" r="3.3" class="dot index"><title>Y on its index: -0.00 µm</title></circle>
+<circle cx="178.4" cy="233.4" r="3.3" class="dot index"><title>Y on its index: -0.00 µm</title></circle>
+<circle cx="178.4" cy="204.6" r="3.3" class="dot index"><title>Y on its index: -0.00 µm</title></circle>
+<circle cx="178.4" cy="240.6" r="3.3" class="dot index"><title>Y on its index: -0.00 µm</title></circle>
+<circle cx="178.4" cy="197.4" r="3.3" class="dot index"><title>Y on its index: -0.00 µm</title></circle>
+<circle cx="209.9" cy="219.0" r="3.3" class="dot index"><title>Y on its index: +0.07 µm</title></circle>
+<circle cx="209.9" cy="226.2" r="3.3" class="dot index"><title>Y on its index: +0.07 µm</title></circle>
+<circle cx="209.9" cy="211.8" r="3.3" class="dot index"><title>Y on its index: +0.07 µm</title></circle>
+<circle cx="209.9" cy="233.4" r="3.3" class="dot index"><title>Y on its index: +0.07 µm</title></circle>
+<circle cx="241.9" cy="219.0" r="3.3" class="dot index"><title>Y on its index: +0.15 µm</title></circle>
+<circle cx="241.9" cy="226.2" r="3.3" class="dot index"><title>Y on its index: +0.15 µm</title></circle>
+<circle cx="273.4" cy="219.0" r="3.3" class="dot index"><title>Y on its index: +0.23 µm</title></circle>
+</svg>
+</section>
+
+<section class="fig">
+  <h2>Both on the same scale</h2>
+  <p class="cap">On the switch scale, all 20 index homes sit on top of each other as one dot.</p>
+  <div class="legend"><span><span class="key switch"></span>Switch homing</span><span><span class="key index"></span>Index homing</span></div>
+  <svg viewBox="0 0 360 286" role="img" aria-labelledby="t3" class="chart">
+<title id="t3">Switch and index homes for X and Y on one scale</title>
+<line x1="41.7" y1="22" x2="41.7" y2="258" class="grid"/>
+<text x="41.7" y="271" class="tick" text-anchor="middle">-15</text>
+<line x1="87.8" y1="22" x2="87.8" y2="258" class="grid"/>
+<text x="87.8" y="271" class="tick" text-anchor="middle">-10</text>
+<line x1="133.9" y1="22" x2="133.9" y2="258" class="grid"/>
+<text x="133.9" y="271" class="tick" text-anchor="middle">-5</text>
+<line x1="180.0" y1="22" x2="180.0" y2="258" class="zero"/>
+<text x="180.0" y="271" class="tick" text-anchor="middle">0</text>
+<line x1="226.1" y1="22" x2="226.1" y2="258" class="grid"/>
+<text x="226.1" y="271" class="tick" text-anchor="middle">+5</text>
+<line x1="272.2" y1="22" x2="272.2" y2="258" class="grid"/>
+<text x="272.2" y="271" class="tick" text-anchor="middle">+10</text>
+<line x1="318.3" y1="22" x2="318.3" y2="258" class="grid"/>
+<text x="318.3" y="271" class="tick" text-anchor="middle">+15</text>
+<text x="346" y="285" class="tick" text-anchor="end">µm from the mean</text>
+<text x="14" y="19" class="rowlabel">X on its switch</text>
+<text x="346" y="19" class="rowstat" text-anchor="end">10 homes · range 24.3 µm</text>
+<line x1="97.5" y1="61" x2="321.9" y2="61" class="span switch"/>
+<circle cx="97.5" cy="40.0" r="3.3" class="dot switch"><title>X on its switch: -8.95 µm</title></circle>
+<circle cx="100.3" cy="47.2" r="3.3" class="dot switch"><title>X on its switch: -8.64 µm</title></circle>
+<circle cx="160.8" cy="40.0" r="3.3" class="dot switch"><title>X on its switch: -2.08 µm</title></circle>
+<circle cx="166.4" cy="47.2" r="3.3" class="dot switch"><title>X on its switch: -1.47 µm</title></circle>
+<circle cx="169.2" cy="40.0" r="3.3" class="dot switch"><title>X on its switch: -1.17 µm</title></circle>
+<circle cx="169.9" cy="32.8" r="3.3" class="dot switch"><title>X on its switch: -1.09 µm</title></circle>
+<circle cx="178.4" cy="40.0" r="3.3" class="dot switch"><title>X on its switch: -0.18 µm</title></circle>
+<circle cx="184.7" cy="47.2" r="3.3" class="dot switch"><title>X on its switch: +0.51 µm</title></circle>
+<circle cx="250.8" cy="40.0" r="3.3" class="dot switch"><title>X on its switch: +7.68 µm</title></circle>
+<circle cx="321.9" cy="40.0" r="3.3" class="dot switch"><title>X on its switch: +15.39 µm</title></circle>
+<text x="14" y="81" class="rowlabel">X on its index</text>
+<text x="346" y="81" class="rowstat" text-anchor="end">20 homes · range 0.30 µm</text>
+<line x1="178.8" y1="123" x2="181.6" y2="123" class="span index"/>
+<circle cx="178.8" cy="102.0" r="3.3" class="dot index"><title>X on its index: -0.13 µm</title></circle>
+<circle cx="178.8" cy="102.0" r="3.3" class="dot index"><title>X on its index: -0.13 µm</title></circle>
+<circle cx="178.8" cy="102.0" r="3.3" class="dot index"><title>X on its index: -0.13 µm</title></circle>
+<circle cx="179.5" cy="102.0" r="3.3" class="dot index"><title>X on its index: -0.06 µm</title></circle>
+<circle cx="179.5" cy="102.0" r="3.3" class="dot index"><title>X on its index: -0.06 µm</title></circle>
+<circle cx="179.5" cy="102.0" r="3.3" class="dot index"><title>X on its index: -0.06 µm</title></circle>
+<circle cx="179.5" cy="102.0" r="3.3" class="dot index"><title>X on its index: -0.06 µm</title></circle>
+<circle cx="179.5" cy="102.0" r="3.3" class="dot index"><title>X on its index: -0.06 µm</title></circle>
+<circle cx="179.5" cy="102.0" r="3.3" class="dot index"><title>X on its index: -0.06 µm</title></circle>
+<circle cx="180.2" cy="102.0" r="3.3" class="dot index"><title>X on its index: +0.02 µm</title></circle>
+<circle cx="180.2" cy="102.0" r="3.3" class="dot index"><title>X on its index: +0.02 µm</title></circle>
+<circle cx="180.2" cy="102.0" r="3.3" class="dot index"><title>X on its index: +0.02 µm</title></circle>
+<circle cx="180.2" cy="102.0" r="3.3" class="dot index"><title>X on its index: +0.02 µm</title></circle>
+<circle cx="180.2" cy="102.0" r="3.3" class="dot index"><title>X on its index: +0.02 µm</title></circle>
+<circle cx="180.9" cy="102.0" r="3.3" class="dot index"><title>X on its index: +0.10 µm</title></circle>
+<circle cx="180.9" cy="102.0" r="3.3" class="dot index"><title>X on its index: +0.10 µm</title></circle>
+<circle cx="180.9" cy="102.0" r="3.3" class="dot index"><title>X on its index: +0.10 µm</title></circle>
+<circle cx="180.9" cy="102.0" r="3.3" class="dot index"><title>X on its index: +0.10 µm</title></circle>
+<circle cx="180.9" cy="102.0" r="3.3" class="dot index"><title>X on its index: +0.10 µm</title></circle>
+<circle cx="181.6" cy="102.0" r="3.3" class="dot index"><title>X on its index: +0.17 µm</title></circle>
+<text x="14" y="143" class="rowlabel">Y on its switch, evening</text>
+<text x="346" y="143" class="rowstat" text-anchor="end">10 homes · range 29.1 µm</text>
+<line x1="3.3" y1="185" x2="272.0" y2="185" class="span switch"/>
+<circle cx="3.3" cy="164.0" r="3.3" class="dot switch"><title>Y on its switch, evening: -19.16 µm</title></circle>
+<circle cx="128.5" cy="164.0" r="3.3" class="dot switch"><title>Y on its switch, evening: -5.58 µm</title></circle>
+<circle cx="141.9" cy="164.0" r="3.3" class="dot switch"><title>Y on its switch, evening: -4.13 µm</title></circle>
+<circle cx="153.8" cy="164.0" r="3.3" class="dot switch"><title>Y on its switch, evening: -2.84 µm</title></circle>
+<circle cx="184.8" cy="164.0" r="3.3" class="dot switch"><title>Y on its switch, evening: +0.52 µm</title></circle>
+<circle cx="201.0" cy="164.0" r="3.3" class="dot switch"><title>Y on its switch, evening: +2.27 µm</title></circle>
+<circle cx="221.4" cy="164.0" r="3.3" class="dot switch"><title>Y on its switch, evening: +4.49 µm</title></circle>
+<circle cx="225.6" cy="171.2" r="3.3" class="dot switch"><title>Y on its switch, evening: +4.94 µm</title></circle>
+<circle cx="267.8" cy="164.0" r="3.3" class="dot switch"><title>Y on its switch, evening: +9.52 µm</title></circle>
+<circle cx="272.0" cy="171.2" r="3.3" class="dot switch"><title>Y on its switch, evening: +9.98 µm</title></circle>
+<text x="14" y="205" class="rowlabel">Y on its index</text>
+<text x="346" y="205" class="rowstat" text-anchor="end">20 homes · range 0.46 µm</text>
+<line x1="177.9" y1="247" x2="182.1" y2="247" class="span index"/>
+<circle cx="177.9" cy="226.0" r="3.3" class="dot index"><title>Y on its index: -0.23 µm</title></circle>
+<circle cx="178.6" cy="226.0" r="3.3" class="dot index"><title>Y on its index: -0.16 µm</title></circle>
+<circle cx="178.6" cy="226.0" r="3.3" class="dot index"><title>Y on its index: -0.16 µm</title></circle>
+<circle cx="179.3" cy="226.0" r="3.3" class="dot index"><title>Y on its index: -0.08 µm</title></circle>
+<circle cx="179.3" cy="226.0" r="3.3" class="dot index"><title>Y on its index: -0.08 µm</title></circle>
+<circle cx="179.3" cy="226.0" r="3.3" class="dot index"><title>Y on its index: -0.08 µm</title></circle>
+<circle cx="180.0" cy="226.0" r="3.3" class="dot index"><title>Y on its index: -0.00 µm</title></circle>
+<circle cx="180.0" cy="226.0" r="3.3" class="dot index"><title>Y on its index: -0.00 µm</title></circle>
+<circle cx="180.0" cy="226.0" r="3.3" class="dot index"><title>Y on its index: -0.00 µm</title></circle>
+<circle cx="180.0" cy="226.0" r="3.3" class="dot index"><title>Y on its index: -0.00 µm</title></circle>
+<circle cx="180.0" cy="226.0" r="3.3" class="dot index"><title>Y on its index: -0.00 µm</title></circle>
+<circle cx="180.0" cy="226.0" r="3.3" class="dot index"><title>Y on its index: -0.00 µm</title></circle>
+<circle cx="180.0" cy="226.0" r="3.3" class="dot index"><title>Y on its index: -0.00 µm</title></circle>
+<circle cx="180.7" cy="226.0" r="3.3" class="dot index"><title>Y on its index: +0.07 µm</title></circle>
+<circle cx="180.7" cy="226.0" r="3.3" class="dot index"><title>Y on its index: +0.07 µm</title></circle>
+<circle cx="180.7" cy="226.0" r="3.3" class="dot index"><title>Y on its index: +0.07 µm</title></circle>
+<circle cx="180.7" cy="226.0" r="3.3" class="dot index"><title>Y on its index: +0.07 µm</title></circle>
+<circle cx="181.4" cy="226.0" r="3.3" class="dot index"><title>Y on its index: +0.15 µm</title></circle>
+<circle cx="181.4" cy="226.0" r="3.3" class="dot index"><title>Y on its index: +0.15 µm</title></circle>
+<circle cx="182.1" cy="226.0" r="3.3" class="dot index"><title>Y on its index: +0.23 µm</title></circle>
+</svg>
+</section>
+
+<section>
+  <h2>The numbers</h2>
+  <div class="tablewrap"><table>
+  <thead><tr><th>Axis</th><th>Homing</th><th class="num">Homes</th><th class="num">Range µm</th><th class="num">Std dev µm</th></tr></thead>
+  <tbody><tr><td>X</td><td><span class="key switch"></span>Switch</td><td class="num">10</td><td class="num">24.3</td><td class="num">6.8</td></tr><tr><td>X</td><td><span class="key index"></span>Index</td><td class="num">20</td><td class="num">0.30</td><td class="num">0.09</td></tr><tr><td>Y</td><td><span class="key switch"></span>Switch</td><td class="num">10</td><td class="num">22.0</td><td class="num">6.1</td></tr><tr><td>Y</td><td><span class="key switch"></span>Switch</td><td class="num">10</td><td class="num">29.1</td><td class="num">8.1</td></tr><tr><td>Y</td><td><span class="key index"></span>Index</td><td class="num">20</td><td class="num">0.46</td><td class="num">0.11</td></tr><tr><td>Z</td><td><span class="key switch"></span>Switch</td><td class="num">10</td><td class="num">7.1</td><td class="num">2.1</td></tr></tbody></table></div>
+  <p class="cap">Y on its switch was measured twice, in the afternoon and in the evening.</p>
+</section>
+
+<section>
+  <h2>What this does and doesn't show</h2>
+  <ul>
+    <li>It measures how repeatably each home finds its reference, using the same encoder the drive homes with. That is the part the home switches were getting wrong.</li>
+    <li>It does not see thermal growth, or anything between the motor and the table. Probing a fixed block across several power cycles is still the whole-machine check.</li>
+    <li>Z is still on its switch. Its switch isn't wired to the Z drive yet, so it can't home on its index.</li>
+    <li>All of this is one evening, one session per run, with the machine at one temperature.</li>
+  </ul>
+</section>
+<p class="foot">Data: logs/drive_homing/2026-11-28_*_home_index_*.csv, from scripts/home_index_repeat.py. Page built by scripts/plot_homing_repeatability.py.</p>
+</main>
