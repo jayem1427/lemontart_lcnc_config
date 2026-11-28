@@ -22,6 +22,7 @@ import json
 import math
 import os
 import sys
+import time
 
 from qtpy import uic
 from qtpy.QtCore import QPointF, QRectF, Qt, QTimer, Signal
@@ -54,6 +55,7 @@ POLL_MS = 100
 WCS_NAMES = ["G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3"]
 Z_MIN_NOSE = -202.0                     # 1.2 mm above the Z soft limit
 TABLE_MARGIN = 0.3                      # stylus tip never goes closer to the table than this
+ARM_SECONDS = 600.0                     # a stylus tap proves the probe is alive for this long
 
 MODE_RECT, MODE_CIRCLE, MODE_MOVE, MODE_CAL = "rect", "circle", "move", "cal"
 
@@ -215,6 +217,8 @@ class UserTab(QWidget):
         self.cal_shots = []
         self._cal_checking = False
         self._table_job = False
+        self._probe_ok_at = None        # when the probe input was last seen working
+        self._clock = time.monotonic
         self._last_stamp = 0.0
         self._frozen = False
 
@@ -429,6 +433,23 @@ class UserTab(QWidget):
             return self.last_surface_z
         return self.settings.get("floor_z")
 
+    def _watch_probe(self):
+        """A probe that never trips (flat battery, unplugged, wrong input) would drive
+        the stylus into the part.  So the input has to be seen ON with the probe
+        loaded - a finger tap on the stylus - before any job, and again after
+        ARM_SECONDS or a tool change.  Every real hit renews it."""
+        snap = self.snap
+        if snap.get("tool") != self.settings.get("probe_tool", 99):
+            self._probe_ok_at = None
+        elif snap.get("probe_val") or snap.get("probe_tripped") and self._busy():
+            self._probe_ok_at = self._clock()
+
+    def _probe_alive(self):
+        if self._probe_ok_at is not None and self._clock() - self._probe_ok_at < ARM_SECONDS:
+            return True
+        self._status("tap the probe stylus with a finger first, to show it is working", "bad")
+        return False
+
     def _pose(self):
         pos = self.snap.get("pos", (0.0, 0.0, 0.0))
         return (pos[0], pos[1]), pos[2]
@@ -460,6 +481,7 @@ class UserTab(QWidget):
             except Exception as exc:
                 self.snap = {}
                 self._status("linuxcnc not answering: %s" % exc, "bad")
+            self._watch_probe()
         if self._busy():
             state = self.seq.tick()
             done, total = self.seq.progress()
@@ -605,7 +627,7 @@ class UserTab(QWidget):
                             cal_offset=cam_machine.read_var(VAR_FILE, P_CAL_OFFSET, 0.0))
 
     def _on_probe(self):
-        if self._busy() or self.shape is None or not self._need_model():
+        if self._busy() or self.shape is None or not self._need_model() or not self._probe_alive():
             return
         touch = bool(self.btnTouchZ.isChecked())
         if not touch and self.last_surface_z is None:
@@ -629,7 +651,7 @@ class UserTab(QWidget):
             self._status(str(exc), "bad")
 
     def _on_set_table(self):
-        if self._busy() or not self.snap:
+        if self._busy() or not self.snap or not self._probe_alive():
             return
         pose_xy, _ = self._pose()
         self.seq = self._new_seq()

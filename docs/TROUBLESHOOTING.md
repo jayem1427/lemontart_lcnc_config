@@ -78,6 +78,7 @@ errors.
 | "Probe tripped during non-probe move" | Laser mux left on. MDI `M63 P0` |
 | CAMERA PROBE tab: "OpenCV missing" in the picture area | `sudo apt install python3-opencv`, restart Probe Basic |
 | CAMERA PROBE: "motion has no analog-out-07" | `ethercat_mill.hal` must load motion with `num_aio=8` (it does on `dev-camera-probing`). Restart LinuxCNC |
+| CAMERA PROBE: "tap the probe stylus with a finger first" | Not a fault. The tab wants to see the probe input work before it moves. If tapping does nothing, the probe is not reaching `motion.probe-input`: T99 must be the loaded tool (see TOOL_CHANGE.md, probe routing) |
 | CAMERA PROBE: "touched something on the way down" | A start point is over the part or a clamp: the box was drawn inside the edge. Redraw it outside, or raise START OUTSIDE EDGE |
 | CAMERA PROBE: "no contact - the edge is not where it was drawn" | Box drawn too far out, or the calibration is off. Click the calibration mark on the CALIBRATE page to check it; raise SEARCH PAST EDGE |
 | CAMERA PROBE: "part is too thin to probe on its edge" | The stylus ball cannot get below the top edge without going within 0.3 mm of the table. See [CAMERA_PROBING.md](CAMERA_PROBING.md#thin-parts-on-the-vacuum-table) |

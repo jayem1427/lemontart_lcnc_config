@@ -71,7 +71,7 @@ you draw and it does not matter at all.
    3. Raise Z at least 20 mm more and do the same again.
    4. **SOLVE AND SAVE**. Click the dot once more: the tab says how far the
       click lands from the real dot. Under 1 mm is good.
-3. **SET TABLE**: load T99, jog over bare table, press SET TABLE. The probe
+3. **SET TABLE**: load T99, tap the stylus once, jog over bare table, press SET TABLE. The probe
    comes down slowly, touches, and the tab stores the table height. The stylus
    tip is never sent closer than 0.3 mm to it afterwards.
 4. **SET VIEW HEIGHT**: jog Z to where the picture is sharp and the head clears
@@ -85,7 +85,10 @@ calibrated.
 
 ## Using it
 
-1. Load T99. Bring the camera over the part (jog, or **MOVE HERE** and click).
+1. Load T99 and **tap the stylus with a finger**. That proves the probe input
+   works; the tab will not probe without it (it lasts 10 minutes, every real
+   hit renews it, a tool change cancels it). Bring the camera over the part
+   (jog, or **MOVE HERE** and click).
 2. **RECTANGLE**: drag a box around the part. **CIRCLE**: drag from the middle
    of a round part to its rim. The amber outline is what the probe will aim at.
 3. Pick the work offset and the origin (centre or a corner).
@@ -118,6 +121,7 @@ corners; about 0.2 mm accurate). Camera-only is not built yet.
 |---|---|
 | Probe must be T99 with a length and diameter | Checked by the tab and again in each macro (`#5400` vs `#3014`) |
 | Machine homed, on, idle; probe not already tripped | Checked before every job |
+| A dead probe (unplugged, wrong input) must not be driven into the part | The tab has to see the probe input switch on with T99 loaded (finger tap) within the last 10 minutes |
 | No move down or toward the part without the probe watching | Both macros use `G38.3` for every descent and every approach. Rapids only go **up**, or sideways at travel height |
 | Travel height never above machine Z0 | Clamped in the tab, refused in the macro |
 | Stylus tip never below the taught table height + 0.3 mm | Clamped in the tab; the Z touch only searches down to that height |
@@ -159,7 +163,8 @@ Do these in order. Each one is safe if the one before passed.
 6. Wrong tool: load any other tool, repeat step 2: "the touch probe is not in
    the spindle", no motion.
 7. Camera: picture shows on the tab, FREEZE works, the tab stays responsive.
-8. Calibrate, check under 1 mm, SET TABLE, SET VIEW HEIGHT.
+8. Calibrate, check under 1 mm. Press SET TABLE without tapping the stylus:
+   it must refuse. Tap, SET TABLE, SET VIEW HEIGHT.
 9. A 1-2-3 block or any square block on the table: draw, PROBE, compare the
    size it reports with a caliper and the offset with Probe Basic's own
    rectangle boss routine. Then the same block turned about 10 degrees.

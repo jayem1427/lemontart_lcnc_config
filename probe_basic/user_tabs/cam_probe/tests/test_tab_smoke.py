@@ -64,6 +64,10 @@ def test_whole_flow():
     t._on_drag(100, 100, 500, 400)
     assert t.shape is None and "TABLE" in status(t)[0]
     t._on_set_table()
+    assert not t._busy() and "TAP THE PROBE" in status(t)[0]      # probe not proven alive yet
+    sim.snap["probe_val"] = 1; t._tick(); sim.snap["probe_val"] = 0; t._tick()   # finger tap
+    t._on_set_table()
+    assert t._busy(), status(t)
     for _ in range(50):
         t._tick()
         if not t._busy(): break
@@ -98,6 +102,14 @@ def test_whole_flow():
     assert len(sim.calls) == n + 1 and sim.calls[-1].startswith("G10 L2 P3")
     t._on_set_wcs(); assert len(sim.calls) == n + 1          # second press does nothing
 
+    # --- the tap expires, and a tool change cancels it ---
+    assert t._probe_alive()
+    real = t._clock; t._clock = lambda: real() + tab.ARM_SECONDS + 1
+    assert not t._probe_alive() and "TAP" in status(t)[0]
+    t._clock = real
+    sim.snap["tool"] = 3; t._tick(); sim.snap["tool"] = 99; t._tick()
+    assert not t._probe_alive()
+
     # --- move here: only at the view height, only inside travel ---
     t.mode = tab.MODE_MOVE
     t._on_set_view_z()
@@ -122,6 +134,7 @@ def test_stop_button_and_failure_text():
     t.model = cm.fit_head_camera(target, zs, shots)
     t.settings["floor_z"] = TABLE + 0.3
     sim.snap["pos"] = (120.0 - c[0], 80.0 - c[1], z1); t._tick()
+    t._probe_ok_at = t._clock()
     t.shape = dict(kind=tab.MODE_RECT, pixels=[(1, 1)] * 4, pose_xy=(0, 0), pose_z=z1)   # degenerate box
     t.btnTouchZ.setChecked(False); t.last_surface_z = top
     t._on_probe()
