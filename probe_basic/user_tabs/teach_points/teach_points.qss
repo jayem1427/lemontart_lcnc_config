@@ -1,0 +1,44 @@
+/* TEACH POINTS - Probe Basic CONVERSATIONAL look (same as vise_stop.qss):
+   page #818584, gradient panels with a 2px black border, BebasKai.
+   Colour only means state: white = taught, amber = needs teaching,
+   grey = optional and unset, green = the active work offset. */
+
+QWidget#TEACH { background-color: #818584; color: rgb(238, 238, 236); font: 13pt "BebasKai"; }
+QScrollArea, QWidget#scrollBody { background: transparent; border: none; }
+
+QFrame#panel {
+    border: 2px solid black;
+    border-radius: 6px;
+    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgb(81, 86, 85), stop:0.160246 rgb(83, 84, 91),
+        stop:0.489795 rgb(99, 102, 102), stop:0.699799 rgb(85, 88, 94),
+        stop:0.90444 rgb(77, 84, 86), stop:1 rgb(109, 115, 118));
+}
+QFrame#panel QLabel { background: transparent; border: none; }
+
+QLabel#panelTitle {
+    color: white; font: 15pt "BebasKai";
+    padding: 4px 12px 2px 12px;
+    border-bottom: 1px solid black;
+}
+QLabel#colHead { color: #babdb6; font: 11pt "BebasKai"; }
+QLabel#ptName  { color: white; font: 13pt "BebasKai"; }
+QLabel#ptCode  { color: #8ae234; font: 12pt "DejaVu Sans Mono"; }
+QLabel#ptTeach { color: #d3d7cf; font: 11pt "BebasKai"; }
+
+QLabel#ptValue { color: white; font: 14pt "BebasKai"; }
+QLabel#ptValue[state="missing"] { color: #fcaf3e; }
+QLabel#ptValue[state="empty"]   { color: #9a9e9f; }
+QLabel#ptValue[state="active"]  { color: #8ae234; }
+QLabel#ptName[state="active"]   { color: #8ae234; }
+
+QLabel#lblStatus { color: #1e2122; font: 12pt "BebasKai"; }
+
+QPushButton {
+    color: white; border: 2px solid black; border-radius: 5px; padding: 4px 14px;
+    background: qlineargradient(spread:pad, x1:0, y1:1, x2:0, y2:0,
+        stop:0 rgba(46, 52, 54, 255), stop:0.5 rgba(82, 82, 83, 255),
+        stop:0.86 rgba(82, 82, 83, 255), stop:1 rgba(213, 218, 216, 255));
+    font: 13pt "BebasKai"; min-height: 30px;
+}
+QPushButton:pressed { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #5a5f61, stop:1 #2e3436); }
