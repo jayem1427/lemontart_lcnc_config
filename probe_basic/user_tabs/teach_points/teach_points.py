@@ -3,14 +3,16 @@ TEACH POINTS - every taught position on the mill on one page.
 
 Read-only. Shows each point's current value, the code it lives in (a #param
 in linuxcnc.var, an INI key or a macro constant) and how to teach it. Nothing
-here moves the machine or writes a file.
+here moves the machine or changes a value.
 
 The list itself is points.py in this folder, which also generates
 docs/TEACH_POINTS.md, so the tab and the doc cannot drift apart.
 
-Values come from linuxcnc.var on disk. LinuxCNC rewrites that file when a
-program or MDI command ends, so a freshly taught value shows up a moment after
-the teach macro finishes. The active work offset is read live.
+Values come from linuxcnc.var on disk. LinuxCNC only writes that file when the
+interpreter syncs: on a mode change (Manual / MDI / Auto), on abort or E-stop,
+and on exit. So a value taught by an MDI macro can be a mode change behind.
+REFRESH asks LinuxCNC to sync first (only when it is idle), then re-reads the
+file. The active work offset is read live.
 """
 
 import importlib.util
@@ -58,6 +60,7 @@ class UserTab(QWidget):
         except Exception as exc:
             LOG.warning("teach_points: no linuxcnc stat: %s", exc)
             self._stat = None
+        self._cmd = None
         self._ctx = points.Context()
         self._rows = []          # (point, name label, value label)
         self._mtime = None
@@ -135,9 +138,28 @@ class UserTab(QWidget):
         self.lblStatus = self._label("", "lblStatus")
         foot.addWidget(self.lblStatus, 1)
         btn = QPushButton("REFRESH")
-        btn.clicked.connect(lambda *_: self._refresh(force=True))
+        btn.clicked.connect(lambda *_: self._on_refresh())
         foot.addWidget(btn)
         root.addLayout(foot)
+
+    def _on_refresh(self):
+        """Have LinuxCNC write linuxcnc.var now (interpreter sync), then re-read it.
+
+        Sync is what LinuxCNC itself does on every mode change. It is only asked
+        for while the interpreter is idle, so it can never disturb a running
+        program or MDI macro.
+        """
+        if self._stat is not None:
+            try:
+                self._stat.poll()
+                if self._stat.interp_state == linuxcnc.INTERP_IDLE and not self._stat.estop:
+                    if self._cmd is None:
+                        self._cmd = linuxcnc.command()
+                    self._cmd.task_plan_synch()
+                    self._cmd.wait_complete(1.0)
+            except Exception as exc:
+                LOG.warning("teach_points: sync failed: %s", exc)
+        self._refresh(force=True)
 
     # ------------------------------------------------------------- values
     def _active_wcs(self):
@@ -180,7 +202,7 @@ class UserTab(QWidget):
                     w.setProperty("state", st)
                     w.style().unpolish(w)
                     w.style().polish(w)
-        note = "VALUES FROM LINUXCNC.VAR (SAVED WHEN A PROGRAM OR MDI COMMAND ENDS).  READ ONLY."
+        note = "VALUES FROM LINUXCNC.VAR.  JUST TAUGHT SOMETHING?  PRESS REFRESH.  READ ONLY."
         if missing:
             note = "{} POINT{} NOT TAUGHT (AMBER).  ".format(missing, "" if missing == 1 else "S") + note
         self.lblStatus.setText(note)
