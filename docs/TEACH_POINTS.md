@@ -3,8 +3,13 @@
 Every taught position on the mill, where its value lives, and how to teach it.
 The **TEACH POINTS** tab in Probe Basic shows the same list with live values:
 amber means a point still needs teaching, grey means optional and unset, green
-marks the active work offset. The tab is read only. It never moves the machine
-or writes a file.
+marks the active work offset. The tab is read only: it never moves the machine
+or changes a value.
+
+The values come from `linuxcnc.var`, which LinuxCNC only saves on a mode
+change, an abort and on exit. If you have just taught something, press
+**REFRESH**: it asks LinuxCNC to save now (only while it is idle) and reads
+the file again.
 
 This page is generated. The list is
 `probe_basic/user_tabs/teach_points/points.py`; after changing it, run:
