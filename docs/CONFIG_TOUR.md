@@ -138,7 +138,7 @@ refusal mechanism is read straight from the LinuxCNC 2.9 source
 **The fix** (the JOG UNSTICK block at the end of `custom.hal`):
 
 ```
-motion.jog-is-active AND NOT halui.mode.is-manual, for 0.5 s  ->  motion.jog-stop
+motion.jog-is-active AND NOT halui.mode.is-manual, for 1 s  ->  motion.jog-stop
 ```
 
 `motion.jog-stop` is LinuxCNC's own input for cancelling jogs. It clears the
@@ -150,9 +150,11 @@ prints "Jog aborted by jog-stop" once when it acts.
 | Case | What happens |
 |------|--------------|
 | Normal jog in Manual | `is-manual` is TRUE, logic never fires |
-| Program running, flag stuck | Flag cleared after 0.5 s, program unaffected |
+| Program running, flag stuck | Flag cleared after 1 s, program unaffected |
 | Job ends, you turn the wheel | Flag already clear, pendant switches to Manual as designed |
-| Mode change while a jog is still coasting | LinuxCNC already refuses the change. If one slips through, the jog is cancelled 0.5 s later |
+| Mode change while a jog is still coasting | LinuxCNC already refuses the change. If one slips through, the jog is cancelled 1 s later |
+| You switch to Manual and jog at once | `halui.mode.is-manual` can lag the real switch by a few tenths of a second. That is what the 1 s delay is for. If the UI ever stalls longer, the worst case is one jog stopping with "Jog aborted by jog-stop" |
+| A program left spindle override off (`M51 P0`) | LinuxCNC ignores `jog-stop` until `M51 P1` (its code tests the spindle-override bit). Nothing in this config uses `M51`, so this is only a note |
 | Pendant HAL file removed | `pdnt.mode.is-manual` has no writer: net `halui.mode.is-manual` in the block instead, or delete the block |
 
 **Before pulling this onto the machine**, check the pin exists on the build
@@ -162,13 +164,13 @@ with this block: delete the block.
 
 **Test, in order:**
 
-1. Start LinuxCNC. `halcmd show pin jog-unstick` lists three pins, and
-   `motion.jog-stop` is FALSE.
+1. Start LinuxCNC. `halcmd show pin jog-unstick` lists the `jog-unstick-logic`
+   and `jog-unstick-delay` pins, and `motion.jog-stop` is FALSE.
 2. Home, jog every axis with the pendant and the screen buttons. No "Jog
    aborted" message, jogging feels the same.
 3. Run a short program to `M30`. Turn the wheel: it jogs without re-homing.
 4. Force it: in Manual, `halcmd setp jog-unstick-logic.function 0xA` makes the
-   logic ignore the mode. Start a slow continuous jog: it stops after 0.5 s
+   logic ignore the mode. Start a slow continuous jog: it stops after 1 s
    with "Jog aborted by jog-stop". Put it back: `setp ... function 0x2`.
 5. Run M600 and a probe cycle once each. Nothing should change.
 
