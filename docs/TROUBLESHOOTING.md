@@ -34,7 +34,7 @@ errors.
 | A HAL file errors on a `net` line | Two writers on one signal, or `count=` and `names=` mixed for one component. See [CONFIG_TOUR.md](CONFIG_TOUR.md#hal-conventions-in-this-config) |
 | "Parameter file out of order" | `linuxcnc.var` must be sorted by number. Sort it, or open the Laser Setter tab once |
 | "Bad character 'o' used on startup" | An O-word call in `RS274NGC_STARTUP_CODE`. Not allowed there |
-| Probe Basic crashes with `FileNotFoundError` for `x/x.py` | A leftover folder in `probe_basic/user_tabs/` after a branch switch. Delete it |
+| Probe Basic crashes with `FileNotFoundError` for `x/x.py` | A leftover folder in `probe_basic/user_tabs/` after a branch switch. `launch.sh` and `launch-tpnext.sh` remove these now (`scripts/clean_stale_tabs.sh`). If the terminal shows `clean_stale_tabs: WARNING`, that folder has real files but no `x.py`: fix or delete it by hand |
 | Probe Basic window blank or broken | Start with `QT_QUICK_BACKEND=software` (`launch.sh` does) |
 | Fails on stock LinuxCNC 2.9 with a TP module error | This branch's INI uses the tpnext planner. Comment out `TPMOD`. See [SETUP.md](SETUP.md#stock-linuxcnc-vs-the-tpnext-build) |
 
