@@ -48,7 +48,7 @@ errors.
 | Drive tuning lost on every restart | Gain SDOs in `ethercat-conf.xml`. Remove them |
 | Can't jog Z before homing | The saved position (`position.txt`) is outside the soft limits |
 | A 100 mm move never reaches full speed | Stock 2.9 planner gives only half acceleration under `G64`. Test with `G61` |
-| Need to re-home before jogging after a job | Known open issue: after `M30` the machine stays in AUTO with jog stuck. Switch to Manual |
+| Need to re-home before jogging after a job | A jog flag is left set (`motion.jog-is-active` TRUE outside Manual), and LinuxCNC then refuses every mode change ("Ignoring task mode change while jogging"). The JOG UNSTICK block in `custom.hal` clears it after 0.5 s; you'll see "Jog aborted by jog-stop" once. If it still happens, run `scripts/jog_stuck_check.sh` before touching anything and keep the output. See [CONFIG_TOUR.md](CONFIG_TOUR.md#jog-unstick) |
 | Rare single spike in drive following error: the same 60F4 value twice, then about ±(speed × 1 ms) for 2–3 cycles and a few ms of ringing. Possibly an occasional "tick" | A late EtherCAT frame. The drive missed one position update, then got two at once. Seen once in 102 s on the `generic` driver; none in a 5 min stress run on native `ec_e1000e`. Check `halcmd show thread` max time and the drives' C13.04 / C13.12 counters. See [SETUP.md](SETUP.md#ethercat-driver-and-timing) |
 | A tune (or any gain change) is still there after a power cycle | Expected. The A6 stores every SDO write in EEPROM (C13.10 = 1). Undo by LOAD of the `pre_one_click_*` preset + APPLY |
 
