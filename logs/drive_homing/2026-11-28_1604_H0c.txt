@@ -1,0 +1,277 @@
+# drive homing D0 survey 2026-11-28T16:04:00-08:00
+0  0:0  PREOP  +  AS715N_sAxis_V0.10
+1  0:1  PREOP  +  AS715N_sAxis_V0.10
+2  0:2  PREOP  +  AS715N_sAxis_V0.10
+3  0:3  PREOP  +  AS715N_sAxis_V0.10
+
+=== slave 0 ===
+-- supported homing methods 0x60E3 (sub 0 = count) --
+60E3:00 = 0x1f 31
+60E3:01 = 0x0301 769   (low byte = method, signed)
+60E3:02 = 0x0302 770   (low byte = method, signed)
+60E3:03 = 0x0303 771   (low byte = method, signed)
+60E3:04 = 0x0304 772   (low byte = method, signed)
+60E3:05 = 0x0305 773   (low byte = method, signed)
+60E3:06 = 0x0306 774   (low byte = method, signed)
+60E3:07 = 0x0307 775   (low byte = method, signed)
+60E3:08 = 0x0308 776   (low byte = method, signed)
+60E3:09 = 0x0309 777   (low byte = method, signed)
+60E3:0A = 0x030a 778   (low byte = method, signed)
+60E3:0B = 0x030b 779   (low byte = method, signed)
+60E3:0C = 0x030c 780   (low byte = method, signed)
+60E3:0D = 0x030d 781   (low byte = method, signed)
+60E3:0E = 0x030e 782   (low byte = method, signed)
+60E3:0F = 0x0311 785   (low byte = method, signed)
+60E3:10 = 0x0312 786   (low byte = method, signed)
+60E3:11 = 0x0313 787   (low byte = method, signed)
+60E3:12 = 0x0314 788   (low byte = method, signed)
+60E3:13 = 0x0315 789   (low byte = method, signed)
+60E3:14 = 0x0316 790   (low byte = method, signed)
+60E3:15 = 0x0317 791   (low byte = method, signed)
+60E3:16 = 0x0318 792   (low byte = method, signed)
+60E3:17 = 0x0319 793   (low byte = method, signed)
+60E3:18 = 0x031a 794   (low byte = method, signed)
+60E3:19 = 0x031b 795   (low byte = method, signed)
+60E3:1A = 0x031c 796   (low byte = method, signed)
+60E3:1B = 0x031d 797   (low byte = method, signed)
+60E3:1C = 0x031e 798   (low byte = method, signed)
+60E3:1D = 0x0321 801   (low byte = method, signed)
+60E3:1E = 0x0322 802   (low byte = method, signed)
+60E3:1F = 0x0323 803   (low byte = method, signed)
+-- CiA 402 homing objects --
+6098:00 homing method        = 0x1a 26
+6099:01 speed search switch  = 0x00005555 21845  (counts/s)
+6099:02 speed search zero    = 0x00001111 4369  (counts/s)
+609A:00 homing acceleration  = 0x00035555 218453  (counts/s^2)
+607C:00 home offset          = 0x00000000 0
+60E6:00 homing calc method   = 0x00 0  (0 = absolute: 6064 = 607C after homing)
+6065:00 following-error win  = 0x0000199a 6554
+6066:00 following-error time = 0x00fa 250
+6072:00 max torque           = 0x0bb8 3000
+-- A6 vendor homing parameters (C10.xx -> 0x2010:xx, expected) --
+2010:09 C10.08 homing time limit (ms, manual default 60000) = 0x0000ea60 60000
+2010:29 C10.28  u16 = ERR: SDO transfer aborted with code 0x06010000: Unsupported access to an object   i32 = ERR: SDO transfer aborted with code 0x06010000: Unsupported access to an object
+2010:30 C10.29  u16 = ERR: SDO transfer aborted with code 0x06010000: Unsupported access to an object   i32 = ERR: SDO transfer aborted with code 0x06010000: Unsupported access to an object
+2010:31 C10.30  u16 = 0x03e8 1000   i32 = ERR: Data type mismatch. Expected int32 with 4 byte, but got 2 byte.
+2010:32 C10.31  u16 = 0x000a 10   i32 = ERR: Data type mismatch. Expected int32 with 4 byte, but got 2 byte.
+2010:33 C10.32  u16 = 0x001e 30   i32 = ERR: Data type mismatch. Expected int32 with 4 byte, but got 2 byte.
+2010:34 C10.33  u16 = ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist   i32 = ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist
+2010:35 C10.34  u16 = ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist   i32 = ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist
+   (expect C10.30 = hard-stop homing torque, 0.1 %, A6-PN default 1000;
+    C10.31 = hard-stop homing speed, rpm, default 10; stall time nearby)
+2010:33 / 2010:34 (C10.32 hit-and-stop count, manual default 30) u16 = 0x001e 30 / ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist
+-- DI functions C04.xx (5 = home switch, 6/7 = fwd/rev overtravel, 30/31 = probes) and logic (0 = active low, 1 = active high) --
+DI1 function 2004:01 = 0x0000 0   logic 2004:02 = 0x0000 0
+DI2 function 2004:05 = 0x0000 0   logic 2004:06 = 0x0000 0
+DI3 function 2004:09 = 0x0000 0   logic 2004:0a = 0x0000 0
+DI4 function 2004:0d = 0x0000 0   logic 2004:0e = 0x0000 0
+DI5 function 2004:11 = 0x0000 0   logic 2004:12 = 0x0000 0
+60FD:00 digital inputs = 0x00000000 0   (bit 2 = home active, bits 16-20 = DI1-DI5)
+-- touch probe (index latch used by scripts/index_survey.py) --
+60B8:00 function = 0x0000 0   60B9:00 status = 0x0000 0   60BA:00 latched = 0x00000000 0
+-- absolute encoder mode --
+2000:08 C00.07 absolute mode = 0x0000 0
+
+=== slave 1 ===
+-- supported homing methods 0x60E3 (sub 0 = count) --
+60E3:00 = 0x1f 31
+60E3:01 = 0x0301 769   (low byte = method, signed)
+60E3:02 = 0x0302 770   (low byte = method, signed)
+60E3:03 = 0x0303 771   (low byte = method, signed)
+60E3:04 = 0x0304 772   (low byte = method, signed)
+60E3:05 = 0x0305 773   (low byte = method, signed)
+60E3:06 = 0x0306 774   (low byte = method, signed)
+60E3:07 = 0x0307 775   (low byte = method, signed)
+60E3:08 = 0x0308 776   (low byte = method, signed)
+60E3:09 = 0x0309 777   (low byte = method, signed)
+60E3:0A = 0x030a 778   (low byte = method, signed)
+60E3:0B = 0x030b 779   (low byte = method, signed)
+60E3:0C = 0x030c 780   (low byte = method, signed)
+60E3:0D = 0x030d 781   (low byte = method, signed)
+60E3:0E = 0x030e 782   (low byte = method, signed)
+60E3:0F = 0x0311 785   (low byte = method, signed)
+60E3:10 = 0x0312 786   (low byte = method, signed)
+60E3:11 = 0x0313 787   (low byte = method, signed)
+60E3:12 = 0x0314 788   (low byte = method, signed)
+60E3:13 = 0x0315 789   (low byte = method, signed)
+60E3:14 = 0x0316 790   (low byte = method, signed)
+60E3:15 = 0x0317 791   (low byte = method, signed)
+60E3:16 = 0x0318 792   (low byte = method, signed)
+60E3:17 = 0x0319 793   (low byte = method, signed)
+60E3:18 = 0x031a 794   (low byte = method, signed)
+60E3:19 = 0x031b 795   (low byte = method, signed)
+60E3:1A = 0x031c 796   (low byte = method, signed)
+60E3:1B = 0x031d 797   (low byte = method, signed)
+60E3:1C = 0x031e 798   (low byte = method, signed)
+60E3:1D = 0x0321 801   (low byte = method, signed)
+60E3:1E = 0x0322 802   (low byte = method, signed)
+60E3:1F = 0x0323 803   (low byte = method, signed)
+-- CiA 402 homing objects --
+6098:00 homing method        = 0x1a 26
+6099:01 speed search switch  = 0x00005555 21845  (counts/s)
+6099:02 speed search zero    = 0x00001111 4369  (counts/s)
+609A:00 homing acceleration  = 0x00035555 218453  (counts/s^2)
+607C:00 home offset          = 0x00000000 0
+60E6:00 homing calc method   = 0x00 0  (0 = absolute: 6064 = 607C after homing)
+6065:00 following-error win  = 0x0000199a 6554
+6066:00 following-error time = 0x00fa 250
+6072:00 max torque           = 0x0bb8 3000
+-- A6 vendor homing parameters (C10.xx -> 0x2010:xx, expected) --
+2010:09 C10.08 homing time limit (ms, manual default 60000) = 0x0000ea60 60000
+2010:29 C10.28  u16 = ERR: SDO transfer aborted with code 0x06010000: Unsupported access to an object   i32 = ERR: SDO transfer aborted with code 0x06010000: Unsupported access to an object
+2010:30 C10.29  u16 = ERR: SDO transfer aborted with code 0x06010000: Unsupported access to an object   i32 = ERR: SDO transfer aborted with code 0x06010000: Unsupported access to an object
+2010:31 C10.30  u16 = 0x03e8 1000   i32 = ERR: Data type mismatch. Expected int32 with 4 byte, but got 2 byte.
+2010:32 C10.31  u16 = 0x000a 10   i32 = ERR: Data type mismatch. Expected int32 with 4 byte, but got 2 byte.
+2010:33 C10.32  u16 = 0x001e 30   i32 = ERR: Data type mismatch. Expected int32 with 4 byte, but got 2 byte.
+2010:34 C10.33  u16 = ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist   i32 = ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist
+2010:35 C10.34  u16 = ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist   i32 = ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist
+   (expect C10.30 = hard-stop homing torque, 0.1 %, A6-PN default 1000;
+    C10.31 = hard-stop homing speed, rpm, default 10; stall time nearby)
+2010:33 / 2010:34 (C10.32 hit-and-stop count, manual default 30) u16 = 0x001e 30 / ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist
+-- DI functions C04.xx (5 = home switch, 6/7 = fwd/rev overtravel, 30/31 = probes) and logic (0 = active low, 1 = active high) --
+DI1 function 2004:01 = 0x0000 0   logic 2004:02 = 0x0000 0
+DI2 function 2004:05 = 0x0000 0   logic 2004:06 = 0x0000 0
+DI3 function 2004:09 = 0x0000 0   logic 2004:0a = 0x0000 0
+DI4 function 2004:0d = 0x0000 0   logic 2004:0e = 0x0000 0
+DI5 function 2004:11 = 0x0000 0   logic 2004:12 = 0x0000 0
+60FD:00 digital inputs = 0x00100000 1048576   (bit 2 = home active, bits 16-20 = DI1-DI5)
+-- touch probe (index latch used by scripts/index_survey.py) --
+60B8:00 function = 0x0000 0   60B9:00 status = 0x0000 0   60BA:00 latched = 0x00000000 0
+-- absolute encoder mode --
+2000:08 C00.07 absolute mode = 0x0000 0
+
+=== slave 2 ===
+-- supported homing methods 0x60E3 (sub 0 = count) --
+60E3:00 = 0x1f 31
+60E3:01 = 0x0301 769   (low byte = method, signed)
+60E3:02 = 0x0302 770   (low byte = method, signed)
+60E3:03 = 0x0303 771   (low byte = method, signed)
+60E3:04 = 0x0304 772   (low byte = method, signed)
+60E3:05 = 0x0305 773   (low byte = method, signed)
+60E3:06 = 0x0306 774   (low byte = method, signed)
+60E3:07 = 0x0307 775   (low byte = method, signed)
+60E3:08 = 0x0308 776   (low byte = method, signed)
+60E3:09 = 0x0309 777   (low byte = method, signed)
+60E3:0A = 0x030a 778   (low byte = method, signed)
+60E3:0B = 0x030b 779   (low byte = method, signed)
+60E3:0C = 0x030c 780   (low byte = method, signed)
+60E3:0D = 0x030d 781   (low byte = method, signed)
+60E3:0E = 0x030e 782   (low byte = method, signed)
+60E3:0F = 0x0311 785   (low byte = method, signed)
+60E3:10 = 0x0312 786   (low byte = method, signed)
+60E3:11 = 0x0313 787   (low byte = method, signed)
+60E3:12 = 0x0314 788   (low byte = method, signed)
+60E3:13 = 0x0315 789   (low byte = method, signed)
+60E3:14 = 0x0316 790   (low byte = method, signed)
+60E3:15 = 0x0317 791   (low byte = method, signed)
+60E3:16 = 0x0318 792   (low byte = method, signed)
+60E3:17 = 0x0319 793   (low byte = method, signed)
+60E3:18 = 0x031a 794   (low byte = method, signed)
+60E3:19 = 0x031b 795   (low byte = method, signed)
+60E3:1A = 0x031c 796   (low byte = method, signed)
+60E3:1B = 0x031d 797   (low byte = method, signed)
+60E3:1C = 0x031e 798   (low byte = method, signed)
+60E3:1D = 0x0321 801   (low byte = method, signed)
+60E3:1E = 0x0322 802   (low byte = method, signed)
+60E3:1F = 0x0323 803   (low byte = method, signed)
+-- CiA 402 homing objects --
+6098:00 homing method        = 0x1a 26
+6099:01 speed search switch  = 0x00035555 218453  (counts/s)
+6099:02 speed search zero    = 0x00005555 21845  (counts/s)
+609A:00 homing acceleration  = 0x014d5555 21845333  (counts/s^2)
+607C:00 home offset          = 0x00000000 0
+60E6:00 homing calc method   = 0x00 0  (0 = absolute: 6064 = 607C after homing)
+6065:00 following-error win  = 0x0000199a 6554
+6066:00 following-error time = 0x00fa 250
+6072:00 max torque           = 0x0bb8 3000
+-- A6 vendor homing parameters (C10.xx -> 0x2010:xx, expected) --
+2010:09 C10.08 homing time limit (ms, manual default 60000) = 0x0000ea60 60000
+2010:29 C10.28  u16 = ERR: SDO transfer aborted with code 0x06010000: Unsupported access to an object   i32 = ERR: SDO transfer aborted with code 0x06010000: Unsupported access to an object
+2010:30 C10.29  u16 = ERR: SDO transfer aborted with code 0x06010000: Unsupported access to an object   i32 = ERR: SDO transfer aborted with code 0x06010000: Unsupported access to an object
+2010:31 C10.30  u16 = 0x03e8 1000   i32 = ERR: Data type mismatch. Expected int32 with 4 byte, but got 2 byte.
+2010:32 C10.31  u16 = 0x000a 10   i32 = ERR: Data type mismatch. Expected int32 with 4 byte, but got 2 byte.
+2010:33 C10.32  u16 = 0x001e 30   i32 = ERR: Data type mismatch. Expected int32 with 4 byte, but got 2 byte.
+2010:34 C10.33  u16 = ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist   i32 = ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist
+2010:35 C10.34  u16 = ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist   i32 = ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist
+   (expect C10.30 = hard-stop homing torque, 0.1 %, A6-PN default 1000;
+    C10.31 = hard-stop homing speed, rpm, default 10; stall time nearby)
+2010:33 / 2010:34 (C10.32 hit-and-stop count, manual default 30) u16 = 0x001e 30 / ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist
+-- DI functions C04.xx (5 = home switch, 6/7 = fwd/rev overtravel, 30/31 = probes) and logic (0 = active low, 1 = active high) --
+DI1 function 2004:01 = 0x0000 0   logic 2004:02 = 0x0000 0
+DI2 function 2004:05 = 0x0000 0   logic 2004:06 = 0x0000 0
+DI3 function 2004:09 = 0x0000 0   logic 2004:0a = 0x0000 0
+DI4 function 2004:0d = 0x0000 0   logic 2004:0e = 0x0000 0
+DI5 function 2004:11 = 0x0000 0   logic 2004:12 = 0x0000 0
+60FD:00 digital inputs = 0x00000000 0   (bit 2 = home active, bits 16-20 = DI1-DI5)
+-- touch probe (index latch used by scripts/index_survey.py) --
+60B8:00 function = 0x0000 0   60B9:00 status = 0x0000 0   60BA:00 latched = 0x00000000 0
+-- absolute encoder mode --
+2000:08 C00.07 absolute mode = 0x0000 0
+
+=== slave 3 ===
+-- supported homing methods 0x60E3 (sub 0 = count) --
+60E3:00 = 0x1f 31
+60E3:01 = 0x0301 769   (low byte = method, signed)
+60E3:02 = 0x0302 770   (low byte = method, signed)
+60E3:03 = 0x0303 771   (low byte = method, signed)
+60E3:04 = 0x0304 772   (low byte = method, signed)
+60E3:05 = 0x0305 773   (low byte = method, signed)
+60E3:06 = 0x0306 774   (low byte = method, signed)
+60E3:07 = 0x0307 775   (low byte = method, signed)
+60E3:08 = 0x0308 776   (low byte = method, signed)
+60E3:09 = 0x0309 777   (low byte = method, signed)
+60E3:0A = 0x030a 778   (low byte = method, signed)
+60E3:0B = 0x030b 779   (low byte = method, signed)
+60E3:0C = 0x030c 780   (low byte = method, signed)
+60E3:0D = 0x030d 781   (low byte = method, signed)
+60E3:0E = 0x030e 782   (low byte = method, signed)
+60E3:0F = 0x0311 785   (low byte = method, signed)
+60E3:10 = 0x0312 786   (low byte = method, signed)
+60E3:11 = 0x0313 787   (low byte = method, signed)
+60E3:12 = 0x0314 788   (low byte = method, signed)
+60E3:13 = 0x0315 789   (low byte = method, signed)
+60E3:14 = 0x0316 790   (low byte = method, signed)
+60E3:15 = 0x0317 791   (low byte = method, signed)
+60E3:16 = 0x0318 792   (low byte = method, signed)
+60E3:17 = 0x0319 793   (low byte = method, signed)
+60E3:18 = 0x031a 794   (low byte = method, signed)
+60E3:19 = 0x031b 795   (low byte = method, signed)
+60E3:1A = 0x031c 796   (low byte = method, signed)
+60E3:1B = 0x031d 797   (low byte = method, signed)
+60E3:1C = 0x031e 798   (low byte = method, signed)
+60E3:1D = 0x0321 801   (low byte = method, signed)
+60E3:1E = 0x0322 802   (low byte = method, signed)
+60E3:1F = 0x0323 803   (low byte = method, signed)
+-- CiA 402 homing objects --
+6098:00 homing method        = 0x01 1
+6099:01 speed search switch  = 0x00035555 218453  (counts/s)
+6099:02 speed search zero    = 0x00005555 21845  (counts/s)
+609A:00 homing acceleration  = 0x014d5555 21845333  (counts/s^2)
+607C:00 home offset          = 0x00000000 0
+60E6:00 homing calc method   = 0x00 0  (0 = absolute: 6064 = 607C after homing)
+6065:00 following-error win  = 0x00000e39 3641
+6066:00 following-error time = 0x00fa 250
+6072:00 max torque           = 0x0bb8 3000
+-- A6 vendor homing parameters (C10.xx -> 0x2010:xx, expected) --
+2010:09 C10.08 homing time limit (ms, manual default 60000) = 0x0000ea60 60000
+2010:29 C10.28  u16 = ERR: SDO transfer aborted with code 0x06010000: Unsupported access to an object   i32 = ERR: SDO transfer aborted with code 0x06010000: Unsupported access to an object
+2010:30 C10.29  u16 = ERR: SDO transfer aborted with code 0x06010000: Unsupported access to an object   i32 = ERR: SDO transfer aborted with code 0x06010000: Unsupported access to an object
+2010:31 C10.30  u16 = 0x03e8 1000   i32 = ERR: Data type mismatch. Expected int32 with 4 byte, but got 2 byte.
+2010:32 C10.31  u16 = 0x000a 10   i32 = ERR: Data type mismatch. Expected int32 with 4 byte, but got 2 byte.
+2010:33 C10.32  u16 = 0x001e 30   i32 = ERR: Data type mismatch. Expected int32 with 4 byte, but got 2 byte.
+2010:34 C10.33  u16 = ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist   i32 = ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist
+2010:35 C10.34  u16 = ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist   i32 = ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist
+   (expect C10.30 = hard-stop homing torque, 0.1 %, A6-PN default 1000;
+    C10.31 = hard-stop homing speed, rpm, default 10; stall time nearby)
+2010:33 / 2010:34 (C10.32 hit-and-stop count, manual default 30) u16 = 0x001e 30 / ERR: SDO transfer aborted with code 0x06090011: Subindex does not exist
+-- DI functions C04.xx (5 = home switch, 6/7 = fwd/rev overtravel, 30/31 = probes) and logic (0 = active low, 1 = active high) --
+DI1 function 2004:01 = 0x0000 0   logic 2004:02 = 0x0000 0
+DI2 function 2004:05 = 0x0000 0   logic 2004:06 = 0x0000 0
+DI3 function 2004:09 = 0x0000 0   logic 2004:0a = 0x0000 0
+DI4 function 2004:0d = 0x0000 0   logic 2004:0e = 0x0000 0
+DI5 function 2004:11 = 0x0000 0   logic 2004:12 = 0x0000 0
+60FD:00 digital inputs = 0x00000000 0   (bit 2 = home active, bits 16-20 = DI1-DI5)
+-- touch probe (index latch used by scripts/index_survey.py) --
+60B8:00 function = 0x0000 0   60B9:00 status = 0x0000 0   60BA:00 latched = 0x00000000 0
+-- absolute encoder mode --
+2000:08 C00.07 absolute mode = 0x0000 0
