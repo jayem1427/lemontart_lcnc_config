@@ -28,7 +28,8 @@ a macro. Values are the ones committed in the repo, in machine (G53) mm.
 
 | Point | Code | How to teach it | Used by | Value in the repo |
 |---|---|---|---|---|
-| Home (Machine Zero) | `INI [JOINT_n] HOME_OFFSET` | REF ALL. Switch position is fixed; offset is in the INI | Everything in G53 | OFFSETS  X -5.0  Y -2.0  Z 2.0 |
+| Home (Machine Zero) | `INI [JOINT_n] HOME_OFFSET` | REF ALL. A joint with DRIVE_HOME_ENABLE = 1 homes on its encoder index, the rest on their switch. Offsets are measured, see DRIVE_HOMING.md | Everything in G53 | OFFSETS  X -3.5782  Y 8.5167  Z 2.0   INDEX HOMING  X ON  Y ON  Z OFF |
+| Park After Homing | `INI [JOINT_n] HOME` | Edit the INI. GO TO HOME (go_to_home.ngc) uses the same X and Y | Where each axis stops after REF ALL | X 0.000  Y 10.0  Z 0.0 |
 | Soft Limits | `INI [AXIS_*] MIN_LIMIT / MAX_LIMIT` | Edit the INI | Jogging and every move | X -254.0..370.0  Y -254.0..308.0  Z -203.2..400.0 |
 
 ## Tool Change (G53 mm)
@@ -38,7 +39,7 @@ a macro. Values are the ones committed in the repo, in machine (G53) mm.
 | Tool Load Spot | `tool_touch_off.ngc  #<tool_load_x/y/z_coords>` | Edit the three numbers in the macro | M600: where the spindle waits for you to swap the tool | X 270.000  Y 100.000  Z 0.000 |
 | Tool Setter Position | `#5181 #5182 #5183  (G30)` | Jog over the setter, Tool page: SET TOOL TOUCH OFF POS (G30.1) | M600 length probe, GO TO G30 | X 275.231  Y 240.451  Z 0.000 |
 | Spindle Nose Zero | `#3010` | No tool in the spindle, Tool page: PROBE SPINDLE NOSE ZERO | M600: tool length = trip height - this | Z 102.2019 |
-| G28 Park | `#5161 #5162 #5163  (G28)` | MDI G28.1 at the spot (unused here: GO TO HOME goes to G53 0) | G28 in a program | not set |
+| G28 Park | `#5161 #5162 #5163  (G28)` | MDI G28.1 at the spot (unused here: GO TO HOME goes to the park position) | G28 in a program | not set |
 
 ## Probe (T99)
 
