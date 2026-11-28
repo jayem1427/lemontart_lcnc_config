@@ -37,6 +37,10 @@ net coolant-period-ms div2.8.out => microject-period-scale.in
 net coolant-period-modbus microject-period-scale.out => microject.coolant_period.00.float
 
 # pulse_ms = period_ms * (duty% / 100); M9 forces pulse to 0
+# FLOW OVERRIDE: mult2.16.in1 is "duty % -> fraction", 0.01 = 100 %. The MQL tab
+# rewrites it live with halcmd setp (0.015 = 150 %, range 0-300 %), which works
+# while a program runs. Nothing else may drive this pin. A restart puts it back
+# to 0.01. REVERT: remove the FLOW OVERRIDE card in mql_control.py.
 setp mult2.16.in1 0.01
 net coolant-duty-cmd motion.analog-out-05 => mult2.16.in0
 net coolant-duty-frac mult2.16.out => mult2.17.in1
