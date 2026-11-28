@@ -1,0 +1,33 @@
+/* MORE hub - CONVERSATIONAL page look: page #818584, PB grey buttons, BebasKai.
+   The selected page's button is green text on a dark face, like PB's own toggles. */
+
+QWidget#SHOPHUB {
+    background-color: #818584;
+    color: rgb(238, 238, 236);
+    font: 14pt "BebasKai";
+}
+
+QPushButton#hubButton {
+    color: white;
+    border: 2px solid black;
+    border-radius: 5px;
+    padding: 2px 18px;
+    background: qlineargradient(spread:pad, x1:0, y1:1, x2:0, y2:0,
+        stop:0 rgba(46, 52, 54, 255), stop:0.5 rgba(82, 82, 83, 255),
+        stop:0.86 rgba(82, 82, 83, 255), stop:1 rgba(213, 218, 216, 255));
+    font: 14pt "BebasKai";
+    min-height: 30px;
+    max-height: 30px;
+    min-width: 120px;
+}
+QPushButton#hubButton:checked {
+    color: #8ae234;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #202425, stop:0.4 #2e3436, stop:1 #3a3f41);
+}
+
+QLabel#hubMessage {
+    color: #fcaf3e;
+    font: 13pt "BebasKai";
+    background: transparent;
+}

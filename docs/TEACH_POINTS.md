@@ -12,10 +12,10 @@ change, an abort and on exit. If you have just taught something, press
 the file again.
 
 This page is generated. The list is
-`probe_basic/user_tabs/teach_points/points.py`; after changing it, run:
+`probe_basic/hub_tabs/teach_points/points.py`; after changing it, run:
 
 ```
-python3 probe_basic/user_tabs/teach_points/points.py --markdown
+python3 probe_basic/hub_tabs/teach_points/points.py --markdown
 ```
 
 and paste the output below the line. "Code" is what to search for: a `#number`
