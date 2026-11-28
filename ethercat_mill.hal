@@ -2,8 +2,11 @@
 # 1. CORE MOTION CONTROLLER
 # =========================================================
 loadrt [KINS]KINEMATICS
-# num_aio=7: E0-E3 laser mailbox, E4-E6 PWM coolant (freq/duty/pressure).
-loadrt [EMCMOT]EMCMOT servo_period_nsec=[EMCMOT]SERVO_PERIOD num_joints=[KINS]JOINTS num_aio=7 num_dio=5
+# num_aio=8: E0-E3 laser mailbox, E4-E6 PWM coolant (freq/duty/pressure),
+# E7 camera-probe "hit done" token (cam_probe_xy.ngc / cam_probe_z.ngc, read
+# through linuxcnc.stat.aout, not wired to anything).
+# REVERT: CAMERA PROBE - was num_aio=7
+loadrt [EMCMOT]EMCMOT servo_period_nsec=[EMCMOT]SERVO_PERIOD num_joints=[KINS]JOINTS num_aio=8 num_dio=5
 
 # =========================================================
 # 2. ETHERCAT DRIVER & HELPERS

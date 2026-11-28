@@ -1,0 +1,73 @@
+(Camera probing: one touch-probe hit straight down on a surface.)
+(Called by the CAMERA PROBE tab. Docs: docs/CAMERA_PROBING.md)
+(All positions are MACHINE coordinates, G53. Z values are the spindle nose.)
+( #1  X    #2  Y - where to touch)
+( #3  lowest nose Z the search may reach, G53)
+( #4  nose Z for travel, G53)
+( #5  fast probe feed  #6  slow probe feed, 0 skips the second touch)
+( #7  back-off, mm     #8  token - written to M68 E7 only on a clean hit)
+o<cam_probe_z> sub
+  #<sx> = #1
+  #<sy> = #2
+  #<z_floor> = #3
+  #<z_clear> = #4
+  #<f_fast> = #5
+  #<f_slow> = #6
+  #<backoff> = #7
+  #<token> = #8
+
+  M68 E7 Q0
+
+  o100 if [#<_metric> NE 1]
+    (ABORT, Camera probe: machine must be in G21 mm mode)
+  o100 endif
+  o101 if [#5400 NE #3014]
+    (ABORT, Camera probe: the touch probe is not in the spindle)
+  o101 endif
+  o102 if [#<z_clear> GT 0]
+    (ABORT, Camera probe: travel height is above machine Z0)
+  o102 endif
+  o103 if [#<z_floor> GT [#<z_clear> - 1]]
+    (ABORT, Camera probe: lowest search height must be below the travel height)
+  o103 endif
+  o106 if [[#<f_fast> LE 0] OR [#<f_fast> GT 1000] OR [#<f_slow> LT 0] OR [#<f_slow> GT #<f_fast>]]
+    (ABORT, Camera probe: bad probe feeds)
+  o106 endif
+  o107 if [[#<backoff> LT 0.3] OR [#<backoff> GT 5]]
+    (ABORT, Camera probe: back-off must be 0.3 to 5 mm)
+  o107 endif
+
+  G21 G40 G94 G90
+  G92.1
+  M5
+
+  (Only ever rapid UP to the travel height. If the head is already higher it)
+  (stays there, and the guarded descent below simply starts from higher up.)
+  o108 if [#<_abs_z> LT #<z_clear>]
+    G53 G0 Z#<z_clear>
+  o108 endif
+  G53 G0 X#<sx> Y#<sy>
+  G91
+  F#<f_fast>
+  G38.3 Z[#<z_floor> - #<_abs_z>]
+  G90
+  o120 if [#5070 EQ 0]
+    G53 G0 Z#<z_clear>
+    (ABORT, Camera probe: no contact going down - nothing under the probe)
+  o120 endif
+  G91
+  G1 F[#<f_fast> * 4] Z#<backoff>
+  o130 if [#<f_slow> GT 0]
+    F#<f_slow>
+    G38.3 Z[0 - #<backoff> * 2]
+    o131 if [#5070 EQ 0]
+      G90
+      G53 G0 Z#<z_clear>
+      (ABORT, Camera probe: no contact on the slow touch)
+    o131 endif
+  o130 endif
+  G90
+  G53 G0 Z#<z_clear>
+  M68 E7 Q#<token>
+o<cam_probe_z> endsub
+M2

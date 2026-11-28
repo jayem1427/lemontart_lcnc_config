@@ -99,6 +99,7 @@ changes in postgui HAL. Behaviour around it: [TOOL_CHANGE.md](TOOL_CHANGE.md).
 | Laser Setter | `probe_basic/user_tabs/laser_setter/` | [LASER_TOOL_SETTER.md](LASER_TOOL_SETTER.md) |
 | MQL | `probe_basic/user_tabs/mql_control/` | [COOLANT.md](COOLANT.md#the-mql-tab) |
 | Vise Stop | `probe_basic/user_tabs/vise_stop/` | [VISE_STOP.md](VISE_STOP.md) |
+| Camera Probe | `probe_basic/user_tabs/cam_probe/` | [CAMERA_PROBING.md](CAMERA_PROBING.md) |
 
 `template_main/` and `template_sidebar/` are Probe Basic's empty templates.
 

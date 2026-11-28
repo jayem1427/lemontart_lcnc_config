@@ -1,0 +1,107 @@
+(Camera probing: one touch-probe hit on a vertical wall.)
+(Called by the CAMERA PROBE tab, one MDI call per hit. Docs: docs/CAMERA_PROBING.md)
+(All positions are MACHINE coordinates, G53. Z values are the spindle nose,)
+(so they do not depend on the tool length offset or the active work offset.)
+( #1  start X          #2  start Y - outside the part, at clearance from the wall)
+( #3  direction X      #4  direction Y - unit vector toward the wall, machine frame)
+( #5  search distance past the start, mm)
+( #6  nose Z while probing      #7  nose Z for travel between hits, both G53)
+( #8  fast probe feed  #9  slow probe feed, 0 skips the second touch)
+( #10 back-off before the slow touch and after the hit, mm)
+( #11 token - written to M68 E7 only when the hit finished cleanly)
+(Every move toward the part or the table is a G38 move. Rapids only go up,)
+(or sideways at the travel height.)
+o<cam_probe_xy> sub
+  #<sx> = #1
+  #<sy> = #2
+  #<dx> = #3
+  #<dy> = #4
+  #<travel> = #5
+  #<z_probe> = #6
+  #<z_clear> = #7
+  #<f_fast> = #8
+  #<f_slow> = #9
+  #<backoff> = #10
+  #<token> = #11
+
+  M68 E7 Q0
+
+  o100 if [#<_metric> NE 1]
+    (ABORT, Camera probe: machine must be in G21 mm mode)
+  o100 endif
+  o101 if [#5400 NE #3014]
+    (ABORT, Camera probe: the touch probe is not in the spindle)
+  o101 endif
+  o102 if [#<z_clear> GT 0]
+    (ABORT, Camera probe: travel height is above machine Z0)
+  o102 endif
+  o103 if [#<z_probe> GT [#<z_clear> - 1]]
+    (ABORT, Camera probe: probing height must be at least 1 mm below the travel height)
+  o103 endif
+  o104 if [[#<travel> LT 2] OR [#<travel> GT 60]]
+    (ABORT, Camera probe: search distance must be 2 to 60 mm)
+  o104 endif
+  o105 if [ABS[[#<dx> * #<dx> + #<dy> * #<dy>] - 1] GT 0.001]
+    (ABORT, Camera probe: direction is not a unit vector)
+  o105 endif
+  o106 if [[#<f_fast> LE 0] OR [#<f_fast> GT 1000] OR [#<f_slow> LT 0] OR [#<f_slow> GT #<f_fast>]]
+    (ABORT, Camera probe: bad probe feeds)
+  o106 endif
+  o107 if [[#<backoff> LT 0.3] OR [#<backoff> GT 5]]
+    (ABORT, Camera probe: back-off must be 0.3 to 5 mm)
+  o107 endif
+
+  (G38 cannot use G53, so relative moves are used. A rotated work offset)
+  (rotates relative XY moves, so turn the machine-frame direction back by R.)
+  #<rot> = #[5210 + 20 * #5220]
+  #<px> = [#<dx> * COS[#<rot>] + #<dy> * SIN[#<rot>]]
+  #<py> = [#<dy> * COS[#<rot>] - #<dx> * SIN[#<rot>]]
+
+  G21 G40 G94 G90
+  G92.1
+  M5
+
+  (up first, then over, then a guarded descent)
+  (Only ever rapid UP to the travel height. If the head is already higher it)
+  (stays there, and the guarded descent below simply starts from higher up.)
+  o108 if [#<_abs_z> LT #<z_clear>]
+    G53 G0 Z#<z_clear>
+  o108 endif
+  G53 G0 X#<sx> Y#<sy>
+  G91
+  F#<f_fast>
+  G38.3 Z[#<z_probe> - #<_abs_z>]
+  G90
+  o110 if [#5070 NE 0]
+    G53 G0 Z#<z_clear>
+    (ABORT, Camera probe: touched something on the way down - start point is over the part or a clamp)
+  o110 endif
+
+  (fast touch)
+  G91
+  F#<f_fast>
+  G38.3 X[#<px> * #<travel>] Y[#<py> * #<travel>]
+  G90
+  o120 if [#5070 EQ 0]
+    G53 G0 Z#<z_clear>
+    (ABORT, Camera probe: no contact - the edge is not where it was drawn)
+  o120 endif
+  G1 F[#<f_fast> * 4] X[#5061 - #<px> * #<backoff>] Y[#5062 - #<py> * #<backoff>]
+
+  (slow touch)
+  o130 if [#<f_slow> GT 0]
+    G91
+    F#<f_slow>
+    G38.3 X[#<px> * #<backoff> * 2] Y[#<py> * #<backoff> * 2]
+    G90
+    o131 if [#5070 EQ 0]
+      G53 G0 Z#<z_clear>
+      (ABORT, Camera probe: no contact on the slow touch)
+    o131 endif
+    G1 F[#<f_fast> * 4] X[#5061 - #<px> * #<backoff>] Y[#5062 - #<py> * #<backoff>]
+  o130 endif
+
+  G53 G0 Z#<z_clear>
+  M68 E7 Q#<token>
+o<cam_probe_xy> endsub
+M2
