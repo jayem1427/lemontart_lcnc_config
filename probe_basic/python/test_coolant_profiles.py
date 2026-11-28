@@ -25,6 +25,7 @@ from coolant_profiles import (  # noqa: E402
     recipe_for_tool,
     save_preset,
     save_tool_recipe,
+    set_default_preset,
 )
 
 SHIPPED = os.path.join(HERE, "..", "coolant_tools.ini")
@@ -33,18 +34,18 @@ SHIPPED = os.path.join(HERE, "..", "coolant_tools.ini")
 class CoolantProfileTests(unittest.TestCase):
     def test_shipped_ini_parses(self):
         default, tools = load_profiles(SHIPPED)
-        self.assertEqual(default.freq, 10)
-        self.assertEqual(default.duty, 1)
-        self.assertIn(3, tools)
-        self.assertEqual(tools[3].duty, 2)
+        self.assertGreater(default.freq, 0)      # every tool uses MQL...
+        self.assertGreater(default.duty, 0)
+        self.assertEqual(list(tools), [99])      # ...and the probe is the only exception
         self.assertEqual(tools[99].freq, 0)
         self.assertEqual(tools[99].duty, 0)
 
     def test_inherit_unspecified_keys(self):
+        lib = load_library(SHIPPED)
+        self.assertEqual(lib.presets["Heavy"].pressure, 0)     # Heavy leaves PRESSURE out
         default, tools = load_profiles(SHIPPED)
-        self.assertEqual(tools[3].freq, default.freq)          # Heavy leaves PRESSURE out
-        self.assertEqual(tools[3].pressure, default.pressure)
-        self.assertEqual(recipe_for_tool(default, tools, 9), default)  # no entry
+        for tool in (1, 3, 9, 12, 500):                        # any cutting tool
+            self.assertEqual(recipe_for_tool(default, tools, tool), default)
 
     def test_unknown_tool_uses_default(self):
         default, tools = load_profiles(SHIPPED)
@@ -132,12 +133,11 @@ class PresetTests(unittest.TestCase):
 
     def test_shipped_presets(self):
         lib = load_library(SHIPPED)
-        self.assertIn("Heavy", lib.presets)
-        self.assertEqual(lib.tools[3].preset, "Heavy")
-        self.assertEqual(lib.tools[1].recipe.freq, 1)
-        self.assertEqual(lib.tools[1].recipe.duty, 0.3)
+        self.assertEqual(list(lib.presets), ["Heavy", "Light pulse", "Dry"])
+        self.assertEqual(lib.tools[99].preset, "Dry")
         self.assertEqual(lib.tools[99].recipe, recipe_for_tool(lib.default, {}, 0))
         self.assertFalse(any(e.missing_preset for e in lib.tools.values()))
+        self.assertFalse(lib.default_missing)
 
     def test_tool_resolves_through_preset(self):
         default, tools = load_profiles(self._tmp())
@@ -209,6 +209,42 @@ class PresetTests(unittest.TestCase):
                 save_preset(path, bad, {"FREQ": 1, "DUTY": 1})
         with self.assertRaises(ValueError):
             assign_preset(path, 0, "Heavy")
+
+    def test_one_preset_for_all_tools(self):
+        path = self._tmp()
+        set_default_preset(path, "light PULSE")
+        lib = load_library(path)
+        self.assertEqual(lib.default_preset, "Light pulse")
+        for tool in (1, 9, 55, 4000):                     # tools with no section
+            rec = recipe_for_tool(lib.default, {t: e.recipe for t, e in lib.tools.items()}, tool)
+            self.assertEqual((rec.freq, rec.duty, rec.pressure), (1, 0.3, 0))
+        self.assertEqual(lib.tools[3].recipe.duty, 2)      # an exception still wins
+        self.assertEqual(recipe_for_tool(lib.default, {}, 0).duty, 0)   # T0 dry
+        # editing the preset moves every tool
+        save_preset(path, "Light pulse", {"FREQ": 2, "DUTY": 0.6})
+        self.assertEqual(load_library(path).default.duty, 0.6)
+        # back to [DEFAULT]'s own numbers
+        set_default_preset(path, None)
+        lib = load_library(path)
+        self.assertIsNone(lib.default_preset)
+        self.assertEqual((lib.default.freq, lib.default.duty), (10, 1))
+
+    def test_deleting_the_all_tools_preset_falls_back_to_numbers(self):
+        path = self._tmp()
+        set_default_preset(path, "Heavy")
+        delete_preset(path, "Heavy")
+        lib = load_library(path)
+        self.assertIsNone(lib.default_preset)
+        self.assertFalse(lib.default_missing)
+        self.assertEqual((lib.default.freq, lib.default.duty), (10, 1))
+
+    def test_all_tools_preset_missing_is_flagged(self):
+        path = self._tmp("[DEFAULT]\nPRESET = Nope\nFREQ = 10\nDUTY = 1\n")
+        lib = load_library(path)
+        self.assertTrue(lib.default_missing)
+        self.assertEqual((lib.default.freq, lib.default.duty), (10, 1))
+        with self.assertRaises(KeyError):
+            set_default_preset(path, "Nope")
 
     def test_removing_sections_keeps_one_blank_line_between(self):
         path = self._tmp()

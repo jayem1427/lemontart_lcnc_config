@@ -30,6 +30,7 @@ errors.
 | `ethercat master`: 0 slaves, Tx errors climbing, Tx frames 0 (after changing `DEVICE_MODULES`) | The old driver module is still loaded: `systemctl restart` reads the new config for its stop step. Stop the service, `sudo rmmod ec_generic ec_e1000e ec_master`, then start. See [SETUP.md](SETUP.md#ethercat-driver-and-timing) |
 | `halcmd` says `HAL: ERROR: version code mismatch`, or `linuxcnc.stat()` reads all zeros, from a terminal script | LinuxCNC is the tpnext build. `source ~/src/linuxcnc-tpnext/scripts/rip-environment` first |
 | HAL components "fail to load" (lowpass, limit1, …) | Usually stale LinuxCNC processes from a crash, not the component. Reboot, or `halrun -U` |
+| Launch fails: `Signal 'x-home' can not add OUT pin 'debounce.0.0.out', it already has I/O pin 'joint.0.cia-home'` | The drive-homing branch named its "start drive homing" signals `x-home`…`a-home`, and `x-home` is already the X home switch. Fixed 2026-11-28: they are `x-drive-home`…`a-drive-home`. To check a HAL change before launching, run `scripts/hal_dryrun.sh` (loads the HAL without the GUI; only `iocontrol.0.*` / `halui.*` "pin does not exist" errors are expected) |
 | A HAL file errors on a `net` line | Two writers on one signal, or `count=` and `names=` mixed for one component. See [CONFIG_TOUR.md](CONFIG_TOUR.md#hal-conventions-in-this-config) |
 | "Parameter file out of order" | `linuxcnc.var` must be sorted by number. Sort it, or open the Laser Setter tab once |
 | "Bad character 'o' used on startup" | An O-word call in `RS274NGC_STARTUP_CODE`. Not allowed there |
@@ -42,6 +43,7 @@ errors.
 | Symptom | Cause / fix |
 |---------|-------------|
 | Whole machine shakes violently on enable | DC clock in R2M mode. Use M2R (`refClockSyncCycles="-1"`) |
+| Violent vibration at REF ALL, then on every enable until LinuxCNC is restarted (2026-11-28) | A joint had `DRIVE_HOME_ENABLE = 1`. Bug in `cia402_homecomp`: home-all puts the not-yet-homing drive-homed joints into "recovery", which copies position feedback into the position command every cycle while the drive is enabled. Patched the same day (the installer applies `patches/cia402_homecomp-recovery-while-enabled.patch`; check with `scripts/sim-test-drive-homing.sh`). If it happens anyway: E-stop, **don't re-enable**, restart LinuxCNC, set `DRIVE_HOME_ENABLE = 0` with the switch-homing values. Check: `halcmd getp joint.N.cia-peer-abort` is TRUE on the affected joints. Full write-up: [DRIVE_HOMING.md](DRIVE_HOMING.md#ref-all-vibration-2026-11-28-a-bug-in-cia402_homecomp) |
 | "joint 3 amplifier fault" at startup or mid-tune, drive error `0x8611` (following error) | The unconnected A motor tripped its 0.5° window. A's `6065` is widened to 3641 counts (10°) in `ethercat-conf.xml`. Put it back to 182 when A is reconnected. Read a drive's last error with `ethercat upload -p 3 -t uint16 0x603F 0` |
 | Machine turns off right after enable | Software E-stop open (slave 3 DI1), a drive fault, or a VFD fault code of 64/92 |
 | Drive fault Er47.0 | Following error over 0.5 mm for 250 ms. Tune, or check for binding. See [CONFIG_TOUR.md](CONFIG_TOUR.md#following-error) |
@@ -58,9 +60,18 @@ errors.
 |---------|-------------|
 | No drive input responds | A CN1 cable is unplugged. Really: check it |
 | Axis homes the wrong way | Home input polarity (an inverter on a normally-open sensor), not the velocity sign |
+| An axis on drive homing homes with no fault but exactly 10 mm (one screw turn) off | It took the neighbouring index: the home switch's **release** edge is on the wrong side of, or too close to, an index. Happened on Y 2026-11-28 (switch hysteresis had grown from 0.08 to 1.04 mm). Check with `scripts/y_index_trial.py`; put the axis back on switch homing. [DRIVE_HOMING.md](DRIVE_HOMING.md#y-one-screw-turn-off-2026-11-28) |
 | Y "homes" without moving | The shared Y/Z home switch was already closed. HAL's ignore-until-open logic handles this. Don't add `HOME_IS_SHARED` |
 | Y runs away on REF ALL | `HOME_ABSOLUTE_ENCODER = 1`. Never use it here |
 | Tool setter only works after pressing Z home | It's on a different input than HAL expects. Trip each sensor and watch `halcmd` |
+| `cia402_homecomp: joint N homing aborted: drive fault` (branch `dev-drive-homing`) | **No motion, Y or Z, right at the start:** the shared Y/Z home bus was already closed (HAL guard). Jog whichever of Y/Z sits on its switch off it and home again. **During the move:** the drive alarmed; read the panel code (Er47.0, or a C10.08 homing timeout) |
+| `cia402_homecomp: joint N homing aborted: drive reported homing error` | Statusword bit 13: unsupported method (panel ALF4.2), C10.08 timeout, or the switch was never found (is the DI function 5 set on that drive, and its polarity right? test H1.5). Run `scripts/drive_homing_d0.sh` |
+| A drive-homed axis starts **away** from its home switch | The drive sees the switch as active: polarity (`0x2004` logic, test H1.5), or on Y/Z the other axis is holding the shared bus. E-stop; do not wait for the timeout |
+| Home lands 10 mm off (one screw turn) | The index next to the switch edge is too close to it (`scripts/index_survey.py`, want 2–8 mm). Move the switch flag or re-clock the coupling |
+| A joint shows homed instantly without moving | `DRIVE_HOME_ENABLE = 0` with `HOME_SEARCH_VEL = HOME_LATCH_VEL = 0`: homed in place. Change the three together |
+| `cia402_homecomp: joint N homing aborted: timeout` | Took longer than `DRIVE_HOME_TIMEOUT_MS`. If `joint.N.cia-state` sat at 1, the drive never reported mode 6 in `0x6061` (check `lcec.0.N.opmode-display`). If it sat at 2, the A6 may never set statusword bit 12: log `lcec.0.N.status-word` ([DRIVE_HOMING.md](DRIVE_HOMING.md), H2) |
+| A joint shows homed instantly, without moving (branch `dev-drive-homing`) | `joint.N.request-custom-homing` isn't 1, so LinuxCNC's own homing (search/latch velocity 0) homed it in place. Check `halcmd show pin joint.N.is-custom-homing`. **Don't run anything; unhome and fix the HAL** |
+| `HOMEMOD cia402_homecomp not found` / `cannot load cia402_homecomp`, or `cia402.N.pos-scale` / `stat-homing` not found | Module not built for the LinuxCNC you launched, or lcec is older than 1.49. Run `scripts/install-drive-homing.sh` (stock and tpnext) |
 
 ## Probing and tool changes
 
@@ -86,6 +97,8 @@ errors.
 | Spindle runs backwards | M3/M4 swap in `custom.hal` (look for `REVERT:`) |
 | Program waits too long after M3 | The 5 s at-speed delay in `custom.hal` |
 | RPM gauge in Probe Basic blank | `probe_basic_postgui.hal` must net `spindle-speed-in` |
+| MQL tab FLOW OVERRIDE shows "HAL OFFLINE", buttons greyed | The tab couldn't read `mult2.16.in1` with `halcmd` (LinuxCNC not running, or `coolant.hal` not loaded). It re-reads each time the tab is shown |
+| More or less oil than the program asks for | FLOW OVERRIDE on the MQL tab isn't 100 % (the header pill shows `× N %`). It stays through tool changes until reset or a LinuxCNC restart |
 | Coolant sprays for 5 s then stops | The coil isn't being rewritten. The Microject's watchdog turned it off |
 | Injector never fires | Coil address 0 vs 1 (`FIRST_ELEMENT`), 24 V missing, or the injector is on a different port |
 

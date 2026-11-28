@@ -27,7 +27,7 @@ import argparse, datetime, os, subprocess, sys, time
 import linuxcnc
 
 AX = {'X': 0, 'Y': 1, 'Z': 2, 'A': 3}
-SWITCH = {'X': (-5.0, -1), 'Y': (-2.0, -1), 'Z': (2.0, +1)}   # edge position, end of travel it is at
+SWITCH = {'X': (-5.0, -1), 'Y': (3.593, -1), 'Z': (2.0, +1)}   # edge position, end of travel it is at (Y switch moved 2026-11-28)
 CPR = 131072
 
 ap = argparse.ArgumentParser()
