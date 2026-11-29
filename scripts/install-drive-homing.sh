@@ -73,6 +73,14 @@ stage_homecomp() {
     echo "#define HOMING_BASE $2"
     if grep -q 'double home_search_dist' "$3"; then echo '#define CIA402_HOMING_HAS_DISTANCES 1'; fi
   } > "$b/homing_config.h"
+  # ALWAYS applied: upstream b13bf72 copies position feedback into the position command of an
+  # ENABLED drive ("abort recovery") after Home All or an aborted home. That made X and Y vibrate
+  # violently on this mill (2026-11-28). docs/DRIVE_HOMING.md, "REF ALL vibration".
+  ( cd "$b" && patch -p1 < "$HERE/patches/cia402_homecomp-recovery-while-enabled.patch" ) \
+    || die "recovery patch did not apply (cia402_homecomp moved on from $HOMECOMP_COMMIT? check whether upstream fixed it)"
+  grep -q 'custom_drive_follows_command' "$b/cia402_homecomp.comp" \
+    || die "recovery patch is missing from the staged module"
+  echo "cia402_homecomp: recovery-while-enabled patch applied"
   if [[ "${HOMECOMP_HOME_REF_PATCH:-0}" == 1 ]]; then
     ( cd "$b" && patch -p1 < "$HERE/patches/cia402_homecomp-home-ref.patch" ) \
       || die "home-ref patch did not apply (cia402_homecomp moved on from $HOMECOMP_COMMIT?)"
@@ -140,6 +148,9 @@ install_tpnext() {
     stage_homecomp "$b" "$RIP/src/emc/motion/homing.c" "$RIP/src/emc/motion/homing.h"
     halcompile --install "$b/cia402_homecomp.comp"
   )
+  # The simulator's virtual drive (scripts/sim-test-drive-homing.sh) must never be loadable on
+  # the real machine.
+  rm -f "$RIP/rtlib/cia402_drive.so"
   ls -l "$RIP/rtlib/lcec.so" "$RIP/rtlib/cia402.so" "$RIP/rtlib/cia402_homecomp.so"
 }
 
