@@ -1,10 +1,48 @@
 # Drive homing: home switch, then encoder index, inside the A6-EC drives
 
-**Status (2026-11-28, evening): DRIVE HOMING IS OFF ON EVERY AXIS. Do not turn it on.** The
-first REF ALL with X and Y on drive homing made the machine vibrate violently (see "REF ALL
-vibration" just below). The modules (lcec 1.49, `cia402`, `cia402_homecomp`) stay installed and
-the machine runs on LinuxCNC switch homing through them, which worked for a full session. The
-measured offsets and the DI function/logic settings are kept, ready for when the module is fixed.
+**Status (2026-11-28, late): the module bug is patched, tested in simulation, and the patched
+module is installed. Drive homing is ON for A only (bare motor, bench test) and OFF for X, Y, Z.**
+The first REF ALL with X and Y on drive homing made the machine vibrate violently (see "REF ALL
+vibration" below). Nothing has been drive-homed on the real machine yet. Next: the staged
+bring-up in "Bring-up after the fix".
+
+## Bring-up after the fix
+
+Each step needs someone at the E-stop. Do them in order; stop at the first surprise.
+
+| Step | What | Pass |
+|---|---|---|
+| 0 | `scripts/sim-test-drive-homing.sh` (LinuxCNC closed) | `ALL PASSED on the installed modules` (7 tests) |
+| 1 | Start LinuxCNC, machine on, **don't home**. `halcmd getp joint.N.cia-peer-abort` for N = 0..3 | All FALSE, no vibration |
+| 2 | REF ALL. Z, X, Y home on switches, **A drive-homes** (turns up to one rev to its index). This is the Home All path that failed, with only the bare motor on drive homing | All homed, no vibration, `cia-peer-abort` still FALSE |
+| 3 | `python3 scripts/drive_home_capture.py A --run`, three times | `HOMED`, hand-back verdict `CLEAN`, no drive error. This is the first look at a real A6 handing back from homing mode: its position re-zeros on the index, and the command must be re-synced in the same cycle |
+| 4 | Turn X on (`[JOINT_0]`: `DRIVE_HOME_ENABLE = 1`, `HOME_OFFSET = -3.5782`, search/latch 0), restart. Home Z by its button, jog X to 20–30 mm from its switch, then `drive_home_capture.py X --run` | X goes toward −, reverses, stops; `CLEAN`; then `home_index_repeat.py X --run`: index at −3.578, spread a few counts |
+| 5 | REF ALL with X on | No vibration; X lands where step 4 put it |
+| 6 | The same for Y (`HOME_OFFSET = -1.4833`), Z homed and off the shared bus first | As X. Watch for a 10 mm jump (thin clearance) |
+
+`drive_home_capture.py` homes one axis while recording the drive's own following error (60F4),
+torque and LinuxCNC's command at 1 kHz, and turns the machine off if the drive's following error
+passes a limit or (X/Y/Z) the axis moves more than 1.5 mm away from its switch before reaching it.
+During a drive home LinuxCNC's own following-error check is blind and the limits are ignored, so
+those two watchdogs and the E-stop are all there is.
+
+Failure modes thought through, and what covers each:
+
+| What could go wrong | Covered by |
+|---|---|
+| Recovery copies feedback into the command of an enabled drive (the vibration) | Patch; sim tests `recovery` and `mill` fail on the unpatched module in every scenario and pass on the patched one; steps 1, 2, 5 |
+| The real drive updates its position and its "homed" bits in different cycles, so for a cycle it is in position mode with a target in the old frame (a lunge) | Not provable in sim (the virtual drive is ideal). Step 3 on the bare A motor shows it; the capture reports following error and torque around the hand-back |
+| The drive searches the wrong way (polarity, method) | Polarity verified with `0x60FD` bit 2; watchdog 2; step 4 |
+| The A6 never sets statusword bit 12, so homing never completes | Step 3: times out on A (`DRIVE_HOME_TIMEOUT_MS`), harmlessly |
+| Home lands one screw turn (10 mm) off | Clearances measured (X 1.35, Y 0.45 mm); `home_index_repeat.py` after each first home |
+| E-stop, machine OFF or timeout in the middle of a drive home, then enable again | Sim test `mill` scenarios 2–5 |
+| A joint left in recovery from an earlier session | `drive_home_capture.py` refuses to run if any `cia-peer-abort` is TRUE |
+| The wrong module build is loaded (e.g. after rebuilding tpnext) | `sim-test-drive-homing.sh` tests the installed binaries; the installer always applies the patch and fails if it doesn't apply |
+| The simulator's virtual drive gets loaded on the machine | The test script and the installer both delete `cia402_drive.so` |
+
+Not covered by anything yet: the patch has not been reviewed upstream. It should be sent to
+linuxcnc-ethercat/cia402_homecomp with the two tests
+(`patches/cia402_homecomp-recovery-while-enabled.patch`, `patches/cia402_homecomp-recovery-tests.patch`).
 
 ## REF ALL vibration (2026-11-28): a bug in `cia402_homecomp`
 
@@ -38,14 +76,22 @@ So it is not the drives, the gains, the offsets or the polarity. Any config wher
 joint is unhomed and **not in the first home sequence** will do this on REF ALL. Homing such a
 joint on its own (not home-all) would not hit step 1, but that was not tried.
 
-**What a fix has to do (not done yet; it is realtime homing code, so it needs a test before the
-machine sees it):**
-- `custom_cleanup_idle()` must not enter recovery for a joint that never started
-  (`c->state == CIA_HOME_IDLE`); it is only meant for a joint whose drive home was cut short.
-- Recovery tracking (`motor_pos_cmd = actual` every cycle) must never run while the drive is
-  enabled in CSP. Track only while the drive is disabled or still in homing mode, then stop.
-- Report both upstream (linuxcnc-ethercat/cia402_homecomp) with this write-up.
-- Test in simulation first: the module repo has a sim homing setup (`feat/sim-homing`).
+**The fix (`patches/cia402_homecomp-recovery-while-enabled.patch`, applied by the installer):**
+- `custom_cleanup_idle()` returns at once for a joint that never started
+  (`c->state == CIA_HOME_IDLE`). Recovery is only for a joint whose drive home was cut short.
+- Recovery tracking stops after one final sync as soon as the drive is enabled and out of homing
+  mode (`custom_drive_follows_command()`). It still tracks while the drive is disabled or winding
+  down in mode 6, which is what it was meant for.
+
+**How it was tested (simulation, the module's own harness with a virtual drive):**
+- The virtual drive is ideal (actual = target), so the loop is invisible unless the feedback is
+  disturbed. The new tests add 0.05 mm to a joint's *feedback* for 0.3 s and require that its
+  *command* does not move.
+- Unpatched: Home All put both waiting joints into recovery and the drive walked 7.5 mm in 0.3 s;
+  the same after an E-stop + re-enable, an aborted home, machine OFF mid-home and a timeout.
+  14 failures in the mixed-machine replay.
+- Patched: 0.000000 mm in every case, jog and re-home still work, and the five upstream tests
+  still pass. Run on the exact installed binaries by `scripts/sim-test-drive-homing.sh`.
 
 **If it ever happens again:** E-stop, do not re-enable, restart LinuxCNC (that clears the flag),
 and set `DRIVE_HOME_ENABLE = 0` with the switch-homing values before homing.
