@@ -14,7 +14,7 @@ script arms it over SDO, YOU jog the axis, and it reads the latch (0x60BA).
 The script itself commands no motion and changes nothing but 0x60B8, which it
 sets back to 0.
 
-Run on the SWITCH-homing config (dev-jerk-testing), axis homed this session:
+Run with that axis on SWITCH homing (DRIVE_HOME_ENABLE = 0), homed this session:
 
     source ~/src/linuxcnc-tpnext/scripts/rip-environment
     python3 scripts/index_survey.py X            # then jog X about 25 mm, slowly

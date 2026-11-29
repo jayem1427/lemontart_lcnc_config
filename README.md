@@ -57,7 +57,7 @@ yours:
 - **Scales, limits and homing** in `ethercat_mill.ini`, and the switch wiring in `ethercat_mill.hal`.
 - **Serial ports** in `h100.mb2hal` and `microject.mb2hal` (they use my adapters' `/dev/serial/by-id/` names).
 - **`PROGRAM_PREFIX`** in the INI points at my G-code folder.
-- **The trajectory planner.** This branch (`dev-jerk-testing`) uses an experimental jerk-limited planner build. On stock LinuxCNC 2.9 you need to comment out a few INI lines first. See [SETUP.md](docs/SETUP.md#stock-linuxcnc-vs-the-tpnext-build).
+- **The trajectory planner.** This branch (`dev-main`) uses an experimental jerk-limited planner build. On stock LinuxCNC 2.9 you need to comment out a few INI lines first. See [SETUP.md](docs/SETUP.md#stock-linuxcnc-vs-the-tpnext-build).
 
 Bring the machine up **one subsystem at a time**, in the order in
 [SETUP.md](docs/SETUP.md). Every time I skipped ahead, I lost a weekend.

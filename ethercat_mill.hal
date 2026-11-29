@@ -139,7 +139,7 @@ initf lcec.activate servo-thread
 # the drive moves on its own, and re-syncs LinuxCNC to the drive at the end or on any abort.
 # auto-fault-reset 0 keeps the old behaviour (the old hal-cia402 defaulted to 0; lcec's is 1):
 # a drive fault is NOT cleared automatically by the next Machine On.
-# REVERT (switch homing, old scaling): check out dev-jerk-testing.
+# REVERT (switch homing, old scaling): check out main (2026-11-18), which predates drive homing.
 # --- X AXIS (Slave 0) ---
 setp cia402.0.pos-scale        [JOINT_0]SCALE
 setp cia402.0.auto-fault-reset 0

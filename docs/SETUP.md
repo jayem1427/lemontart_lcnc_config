@@ -81,7 +81,7 @@ the apt version causes hard-to-trace import errors. If you did that already:
 
 ### Stock LinuxCNC vs the tpnext build
 
-The `dev-jerk-testing` branch runs on an experimental jerk-limited trajectory
+The `dev-main` branch runs on an experimental jerk-limited trajectory
 planner ("tpnext"), built separately in `~/src/linuxcnc-tpnext` and started
 with `launch-tpnext.sh`. Its INI has keys that stock 2.9 doesn't understand:
 
