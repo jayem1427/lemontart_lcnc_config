@@ -1,10 +1,96 @@
 # Drive homing: home switch, then encoder index, inside the A6-EC drives
 
-**Status (2026-11-28, late): the module bug is patched, tested in simulation, and the patched
-module is installed. Drive homing is ON for A only (bare motor, bench test) and OFF for X, Y, Z.**
-The first REF ALL with X and Y on drive homing made the machine vibrate violently (see "REF ALL
-vibration" below). Nothing has been drive-homed on the real machine yet. Next: the staged
-bring-up in "Bring-up after the fix".
+**Status (2026-11-28, night): X homes on its encoder index (drive homing). Y and Z home on their
+switches. A homes in place.** The module bug that caused the vibration is patched and tested.
+
+| Axis | Homing now | Why |
+|---|---|---|
+| X | **Drive homing, method 5**, `HOME_OFFSET = -3.5782` | Works. 10 homes land within 0.23 µm (σ 0.07); switch homing was 24.3 µm (σ 6.8). Switch edge to index 1.35 mm, switch hysteresis 0.05–0.1 mm, unchanged all day |
+| Y | Switch | Drive homing ran cleanly but landed exactly 10 mm off, every time. The Y switch now has 1.04 mm of hysteresis and its release edge is 0.45 mm from an index. See "Y: one screw turn off" |
+| Z | Switch | Its switch is not wired to the Z drive (one jumper, see Hardware prep). Index 7.01 mm from the edge: ideal once wired |
+| A | In place | Bare motor. Used as the bench test: drive-homed cleanly alone and inside REF ALL |
+
+## What was measured on the real machine (2026-11-28)
+
+| Test | Result |
+|---|---|
+| Bare A motor, drive home with the command parked 100° from the new zero | Hand-back clean: command stepped 99.997°, drive following error 7 counts, torque 2 %. A real A6 re-zeros and takes the new command in the same cycle. Statusword at the end `0x9637` (bits 10, 12, 15) |
+| REF ALL on the patched module (the path that vibrated) | Clean with A on drive homing, then with X on drive homing, several times. `cia-peer-abort` FALSE on every joint throughout |
+| X drive home under capture | Following error max 24 counts over the home, 19 at the hand-back (command step 3.58 mm), torque 19 % |
+| X, 10 drive homes vs the index (`home_index_repeat.py X`) | Index at G53 −3.5784 every time, range 0.23 µm, σ 0.07 µm. Raw count at X0: 46901–46905 (46900 predicted) |
+| Y drive home | No fault, clean hand-back (command step 134 mm, following error 172 counts), but home is +10.06 mm off |
+| Guarded REF ALL after the final config (`guarded_home_all.py --run`) | All homed in 12 s, guard never tripped. Peak drive following error X 27, Y 507, Z 1630 counts (Z and Y are their normal fast switch searches) |
+
+`home_index_repeat.py` measures against the encoder the drive homes with, so it shows how well
+the *homing* repeats, not thermal growth or anything between the motor and the table. The block
+probe test across power cycles (Repeatability test plan, below) is still the whole-machine check.
+
+## Y: one screw turn off (2026-11-28)
+
+**Symptom.** Y drive-homed without any fault and stopped exactly 10 mm from where it should.
+After each home the switch closed at Y −12.07 where it should close at −2.01.
+
+**What it is not** (each tested with `scripts/y_index_trial.py`, one guarded home + a check of
+which index was taken):
+
+| Tried | Result |
+|---|---|
+| Baseline (DI4 filter 1.5 ms, creep 1 mm/s) | Wrong index, 11.6 mm of creep after the turn-around |
+| DI4 filter 8 ms (`2004:0F = 800`), to rule out noise on the shared Y/Z bus | Wrong index, same creep |
+| Creep 0.25 mm/s (`lcec.0.1.home-speed-slow 3277`), to rule out a time delay | Wrong index |
+| Braking distance after a fast exit from the switch | Not it: the position log shows a steady 1.00 mm/s all the way out |
+| A drive parameter that masks an index near the switch | None in group C10 |
+| Y's switch being on the wrong input for homing | No: `FunIN.5` works on any DI. Only the touch-probe latch needs DI4/DI5, and Y is on DI4 |
+
+**What it is.** Logging the raw encoder position against the switch during a home, and the
+drive's own view of the input (`0x60FD` bit 2 and bit 19): LinuxCNC's `yz-home`, the raw
+`lcec.0.1.di-4` and the drive's "home active" bit all flip at the same place.
+
+| Y switch edge, relative to the near index N | This afternoon (before the vibration) | Now |
+|---|---|---|
+| Closes (moving −) | −0.53 mm | −0.59 mm |
+| Opens (moving +) | **−0.45 mm** (before N) | **+0.45 mm** (after N) |
+| Hysteresis | 0.08 mm | **1.04 mm** |
+
+Six plain position sweeps (slow and 16.7 mm/s approach, 0.5 and 0.8 mm deep, with and without a
+3 s wait, exit at 0.5 and 1 mm/s) all gave the "now" numbers within 0.02 mm, so it is repeatable
+and does not depend on speed. The drive does what its manual says for mode 5: after the switch
+goes ON→OFF it takes the nearest Z pulse ahead. With the switch releasing 0.45 mm *after* N, that
+is the next index, 9.55 mm on. My first plan assumed the release edge was before N (that was
+true when I measured it at 16:40).
+
+The same sweeps on X: closes −5.03, opens −4.94, as in the afternoon. So the method is sound and
+the change is on Y only. Y's closing edge also moved 68 µm against the index over the day
+(index at G53 −1.4833 at 16:36, −1.4151 at 17:58, both on switch homing). A switch whose release
+point moves 0.9 mm in an afternoon has probably come loose, or its flag has; the vibration is the
+obvious suspect. **Nobody has looked at the switch yet.**
+
+**Why Y is back on switch homing and not "fixed" in software.** Switch homing latches on the
+closing edge, which moved only 68 µm. Drive homing depends on the release edge, which sits
+0.45 mm from an index and has already moved 0.9 mm once: a 10 mm error with no warning. No filter
+or speed setting changes where a switch releases. The other method that uses the closing edge
+(mode 6) takes the index 9.4 mm *inside* the switch zone, toward the hard stop, with unknown room.
+
+**To turn Y on later:** look at the switch and flag, then `home_index_repeat.py Y --run` and
+sweep the edges (the trial block in `y_index_trial.py` shows how). Wanted: hysteresis back near
+0.1 mm and the release edge 2–8 mm from an index (move the flag about 4 mm). Then the
+`[JOINT_1]` comment lists the values.
+
+## Tools added during the bring-up
+
+| Script | Use |
+|---|---|
+| `scripts/sim-test-drive-homing.sh` | The seven sim tests against the installed module binaries. Run after every install |
+| `scripts/drive_home_capture.py <axis> --run` | Home one drive-homed axis with a 1 kHz capture and two watchdogs; judges the hand-back |
+| `scripts/guarded_home_all.py --run` | REF ALL with an oscillation guard on every axis. Trips (machine off) on 6 reversals of ±150 counts within 100 ms, or 3000 counts. Checked offline: silent on six real drive homes and 7 minutes of hard reversals; catches a synthetic ±15 µm oscillation in 14–78 ms |
+| `scripts/home_index_repeat.py <axis> --run` | Homing repeatability against the index, switch or drive homing |
+| `scripts/y_index_trial.py "label"` | One guarded Y drive home, then finds which index it took |
+| `scripts/hal_dryrun.sh` | Load the HAL without GUI or task, to catch HAL errors before a launch |
+
+Restarting LinuxCNC from a script: turn the machine off, then `kill -KILL` the `probe_basic`
+process. The launcher script then runs its normal cleanup (Probe Basic ignores TERM and INT, and
+the launcher does not act on a signal while it waits for the GUI). Start it again with
+`DISPLAY=:0.0 setsid nohup ./launch-tpnext.sh &`.
 
 ## Bring-up after the fix
 
