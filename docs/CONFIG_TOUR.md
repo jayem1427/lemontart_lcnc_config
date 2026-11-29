@@ -121,6 +121,68 @@ and final velocity and `HOME_OFFSET` all to 0. **Don't** use
 
 ---
 
+## Jog unstick
+
+**Symptom it fixes:** after a job (or sometimes an MDI command) the pendant
+and jog buttons are dead until you re-home.
+
+**Why.** LinuxCNC's task controller refuses any mode change while
+`motion.jog-is-active` is TRUE (`emcTaskSetMode`: "Ignoring task mode change
+while jogging"). The per-joint wheel-jog flags behind that pin are only
+cleared while motion is in joint (free) mode, and the per-axis ones only in
+teleop mode or on an abort. If a flag is still set when motion goes to
+coordinated mode, nothing clears it, so Manual can never be entered again.
+Homing "fixed" it only because it forces joint mode. This config is more
+exposed than most because the pendant counts are wired to both `axis.*` and
+`joint.*` jog pins and the counts are low-pass filtered, so counts can still
+arrive as a mode change starts.
+
+How the flag gets left set has not been caught on the machine yet; the
+refusal mechanism is read straight from the LinuxCNC 2.9 source
+(`emctask.cc`, `control.c`, `axis.c`).
+
+**The fix** (the JOG UNSTICK block in `custom.hal`):
+
+```
+motion.jog-is-active AND NOT halui.mode.is-manual, for 1 s  ->  motion.jog-stop
+```
+
+`motion.jog-stop` is LinuxCNC's own input for cancelling jogs. It clears the
+joint and axis jog flags and nothing else: no mode change, no effect on a
+running program (it only acts on jog planners, which are idle outside Manual),
+no commanded motion. It lets go as soon as `jog-is-active` drops. LinuxCNC
+prints "Jog aborted by jog-stop" once when it acts.
+
+| Case | What happens |
+|------|--------------|
+| Normal jog in Manual | `is-manual` is TRUE, logic never fires |
+| Program running, flag stuck | Flag cleared after 1 s, program unaffected |
+| Job ends, you turn the wheel | Flag already clear, pendant switches to Manual as designed |
+| Mode change while a jog is still coasting | LinuxCNC already refuses the change. If one slips through, the jog is cancelled 1 s later |
+| You switch to Manual and jog at once | `halui.mode.is-manual` can lag the real switch by a few tenths of a second. That is what the 1 s delay is for. If the UI ever stalls longer, the worst case is one jog stopping with "Jog aborted by jog-stop" |
+| A program left spindle override off (`M51 P0`) | LinuxCNC ignores `jog-stop` until `M51 P1` (its code tests the spindle-override bit). Nothing in this config uses `M51`, so this is only a note |
+| Pendant HAL file removed | `pdnt.mode.is-manual` has no writer: net `halui.mode.is-manual` in the block instead, or delete the block |
+
+**Before pulling this onto the machine**, check the pin exists on the build
+you launch (it does on 2.9; the tpnext build should have it too):
+`halcmd show pin motion.jog-stop`. If it is missing, LinuxCNC will not start
+with this block: delete the block.
+
+**Test, in order:**
+
+1. Start LinuxCNC. `halcmd show pin jog-unstick` lists the `jog-unstick-logic`
+   and `jog-unstick-delay` pins, and `motion.jog-stop` is FALSE.
+2. Home, jog every axis with the pendant and the screen buttons. No "Jog
+   aborted" message, jogging feels the same.
+3. Run a short program to `M30`. Turn the wheel: it jogs without re-homing.
+4. Force it: in Manual, `halcmd setp jog-unstick-logic.function 0xA` makes the
+   logic ignore the mode. Start a slow continuous jog: it stops after 1 s
+   with "Jog aborted by jog-stop". Put it back: `setp ... function 0x2`.
+5. Run M600 and a probe cycle once each. Nothing should change.
+
+**If it happens again anyway**, run `scripts/jog_stuck_check.sh` before
+touching anything and keep the output.
+
 ## Following error
 
 Following error is checked in two places, on purpose:
