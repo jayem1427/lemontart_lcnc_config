@@ -338,6 +338,38 @@ One-click also saves timestamped `pre_one_click_*` (backup) and
 
 ---
 
+## Torque limits
+
+Branch `dev-main` (2026-11-29) sets the drives' maximum torque, `0x6072`, in
+`ethercat-conf.xml` (block `REVERT: TORQUE LIMIT`). The factory value is
+3000 = 300 % of rated, the motors' full peak.
+
+| Axis | Limit | Peak seen (Nov 25 job, 50 ms filtered) |
+|------|-------|------------------------------------------|
+| X | 150 % | 33 % |
+| Y | 150 % | 39 % |
+| Z | 200 % | 57 % (gravity plus acceleration) |
+| A | 300 % (unchanged) | bare motor |
+
+What it does: in a crash, a runaway or an oscillation, the motor can push at
+most this hard. It does not stop the moving mass hitting something. If an axis
+asks for more than the limit, it lags, and the drive trips Er47.0 (following
+error over 0.5 mm for 250 ms), which turns the machine off.
+
+The one-click tuner's torque guard follows it: 80 % of `0x6072`, so 120 % on
+X/Y and 160 % on Z.
+
+**Still to check:** the Nov 25 job may not include the hardest moves. Run
+full-speed G0 strokes on each axis (long X/Y moves, Z up and down) with the
+realtime capture (`rt_capture.py`), and confirm the peak torque stays under
+half the limit. Er47.0 on a fast rapid, with no binding, means the limit is
+too low for that axis.
+
+To change a limit, edit the `6072` line for that slave (little-endian hex,
+0.1 % units: 1500 = `DC 05`, 2000 = `D0 07`) and restart LinuxCNC. To undo,
+set it back to `B8 0B` (3000). Deleting the line isn't enough, because the A6
+keeps the last value written.
+
 ## Drive parameters reference
 
 | SDO | Panel | Meaning |
@@ -348,6 +380,7 @@ One-click also saves timestamped `pre_one_click_*` (backup) and
 | `0x2001:02` | C01.01 | Speed loop gain, 0.1 Hz |
 | `0x2001:03` | C01.02 | Speed integral, 0.01 ms |
 | `0x2001:31` | C01.30 | Adaptive notch mode |
+| `0x6072` | — | Max torque, 0.1 % rated. Set in `ethercat-conf.xml` on `dev-main` (see Torque limits) |
 | `0x2013:05` | C13.04 | EtherCAT sync loss count (read only) |
 | `0x2013:0A` | C13.09 | Invalid EtherCAT frames (read only). Slave 0 read 24 064 on 2026-11-28, the others 0. Watch whether it grows |
 | `0x2013:11` | C13.10 | EtherCAT parameter storage: 1 = SDO writes go to EEPROM (default) |

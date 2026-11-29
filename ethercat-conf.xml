@@ -10,6 +10,12 @@
       <sdoConfig idx="6065" subIdx="00"><sdoDataRaw data="9A 19 00 00"/></sdoConfig>
       <!-- 6066: ms deviation must persist before Er47.0 (250 ms) -->
       <sdoConfig idx="6066" subIdx="00"><sdoDataRaw data="FA 00"/></sdoConfig>
+      <!-- START REVERT: TORQUE LIMIT (2026-11-29). 6072 max torque, 0.1 % rated: 1500 = 150 %.
+           Factory 3000 = 300 %. The Nov 25 job peaked at 33 % on X (50 ms filtered), so this is about
+           4.5x headroom. Not yet checked against full-speed rapids (docs/SERVO_TUNING.md, "Torque limits").
+           The A6 keeps SDO writes: REVERT = data="B8 0B" (3000), not deleting the line. -->
+      <sdoConfig idx="6072" subIdx="00"><sdoDataRaw data="DC 05"/></sdoConfig>
+      <!-- END REVERT: TORQUE LIMIT -->
       <!-- DO NOT push C00/C01 loop gains here. lcec sdoConfig runs on EVERY
            bus claim and was overwriting bench tuning (pos/speed/integral/inertia).
            Tune via Servo Tuning tab (or ethercat download). The drive stores
@@ -79,6 +85,12 @@
       <sdoConfig idx="6065" subIdx="00"><sdoDataRaw data="9A 19 00 00"/></sdoConfig>
       <!-- 6066: ms deviation must persist before Er47.0 (250 ms) -->
       <sdoConfig idx="6066" subIdx="00"><sdoDataRaw data="FA 00"/></sdoConfig>
+      <!-- START REVERT: TORQUE LIMIT (2026-11-29). 6072 max torque, 0.1 % rated: 1500 = 150 %.
+           Factory 3000 = 300 %. The Nov 25 job peaked at 39 % on Y (50 ms filtered), so this is about
+           3.8x headroom. Not yet checked against full-speed rapids (docs/SERVO_TUNING.md, "Torque limits").
+           The A6 keeps SDO writes: REVERT = data="B8 0B" (3000), not deleting the line. -->
+      <sdoConfig idx="6072" subIdx="00"><sdoDataRaw data="DC 05"/></sdoConfig>
+      <!-- END REVERT: TORQUE LIMIT -->
       <!-- DO NOT push C00/C01 loop gains here. lcec sdoConfig runs on EVERY
            bus claim and was overwriting bench tuning (pos/speed/integral/inertia).
            Tune via Servo Tuning tab (or ethercat download). The drive stores
@@ -143,6 +155,12 @@
       <sdoConfig idx="6065" subIdx="00"><sdoDataRaw data="9A 19 00 00"/></sdoConfig>
       <!-- 6066: ms deviation must persist before Er47.0 (250 ms) -->
       <sdoConfig idx="6066" subIdx="00"><sdoDataRaw data="FA 00"/></sdoConfig>
+      <!-- START REVERT: TORQUE LIMIT (2026-11-29). 6072 max torque, 0.1 % rated: 2000 = 200 %.
+           Factory 3000 = 300 %. The Nov 25 job peaked at 57 % on Z (50 ms filtered), so this is about
+           3.5x headroom. Not yet checked against full-speed rapids (docs/SERVO_TUNING.md, "Torque limits").
+           The A6 keeps SDO writes: REVERT = data="B8 0B" (3000), not deleting the line. -->
+      <sdoConfig idx="6072" subIdx="00"><sdoDataRaw data="D0 07"/></sdoConfig>
+      <!-- END REVERT: TORQUE LIMIT -->
       <!-- DO NOT push C00/C01 loop gains here. lcec sdoConfig runs on EVERY
            bus claim and was overwriting bench tuning (pos/speed/integral/inertia).
            Tune via Servo Tuning tab (or ethercat download). The drive stores

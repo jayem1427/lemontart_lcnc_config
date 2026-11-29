@@ -61,7 +61,8 @@ their own machine: plain language, short sections, real values from the config.
 6. **Drive gains (C00/C01 SDOs) don't go in `ethercat-conf.xml`.** They
    overwrite bench tuning every time LinuxCNC starts, and Jon lost work to this
    twice. The only exceptions he approved are `0x2001:0x11 = 3` (speed
-   observer) and the 6065/6066 fault windows.
+   observer), the 6065/6066 fault windows, and the 6072 torque limits (2026-11-29,
+   branch `dev-main`: X/Y 150 %, Z 200 %).
 7. **DC clock mode is M2R (`refClockSyncCycles="-1"`).** R2M made the whole
    machine vibrate violently on enable.
 8. **Before any `net`/`setp` change, check who already owns the pin or signal**
