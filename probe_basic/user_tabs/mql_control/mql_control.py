@@ -8,13 +8,19 @@ holding registers; M8/M9 switch the injector coil. See docs/COOLANT.md.
 Presets are named formulas stored as [PRESET <name>] in
 [COOLANT]PROFILE_FILE (coolant_tools.ini). They are not tied to tools: every
 tool uses MQL, and M202 gives any tool the recipe in [DEFAULT], which the
-ALL TOOLS card can point at a preset. M202 re-reads the file on every call. The old probe_basic/mql_presets.json is
+STANDARD RECIPE card can point at a preset. M202 re-reads the file on every call.
+
+FLOW OVERRIDE scales the duty live, like feed override: it rewrites the HAL
+gain mult2.16.in1 (0.01 = 100 %, see coolant.hal) with halcmd, not MDI, so it
+works while a program runs and stays across tool changes. It is back at 100 %
+after a LinuxCNC restart. The old probe_basic/mql_presets.json is
 imported once into the file and renamed *.imported.
 MDI dispatch uses linuxcnc.command() directly (same as Laser Setter).
 """
 
 import json
 import os
+import subprocess
 import sys
 
 import linuxcnc
@@ -88,6 +94,14 @@ POLL_MS = 250
 LIVE_DEBOUNCE_MS = 300
 MDI_WAIT_S = 3.0
 
+# Flow override: coolant.hal turns duty % into a fraction with this gain pin.
+# 0.01 = 100 %. Nothing else drives it, so the tab may setp it at any time.
+OVERRIDE_PIN = "mult2.16.in1"
+OVERRIDE_BASE = 0.01
+OVERRIDE_MIN = 0
+OVERRIDE_MAX = 300
+OVERRIDE_STEP = 10
+
 ACCENT = QColor("#5ec8ff")
 IDLE_TRACE = QColor("#8a9aa8")
 
@@ -110,6 +124,19 @@ def _ini_float(ini, section, key, fallback):
         return float(ini.find(section, key))
     except (TypeError, ValueError):
         return float(fallback)
+
+
+def _halcmd(*args):
+    """Run halcmd (as the Laser Setter tab does). Returns stdout, or None on failure."""
+    try:
+        res = subprocess.run(["halcmd"] + list(args), capture_output=True, text=True, timeout=2)
+    except (OSError, subprocess.SubprocessError) as exc:
+        LOG.debug("mql: halcmd %s failed: %s", args, exc)
+        return None
+    if res.returncode != 0:
+        LOG.debug("mql: halcmd %s: %s", args, (res.stderr or res.stdout).strip())
+        return None
+    return res.stdout.strip()
 
 
 def _pulse_ms(freq, duty):
@@ -422,6 +449,12 @@ class UserTab(QWidget):
         self._tool_in_spindle = 0
         self._lib = None
         self._presets = []
+        self._override = 100      # flow override, percent
+        self._override_ok = False  # False = HAL pin not reachable (LinuxCNC not running)
+        self._override_timer = QTimer(self)
+        self._override_timer.setSingleShot(True)
+        self._override_timer.setInterval(120)
+        self._override_timer.timeout.connect(self._write_override)
         self._import_legacy_presets()
         self._reload_library()
 
@@ -624,19 +657,48 @@ class UserTab(QWidget):
         preset_box.addLayout(preset_btns)
         right.addWidget(preset_card, 3)
 
-        # Every tool uses MQL: one recipe for all of them, applied by M202.
-        tool_card, tool_box = self._card("toolCard", "ALL TOOLS \u00b7 M202")
-        hint = QLabel("M202 RUNS AT EVERY TOOL CHANGE AND LOADS THIS FOR ANY TOOL")
-        hint.setObjectName("setpointHint")
-        hint.setWordWrap(True)
-        tool_box.addWidget(hint)
+        # Flow override: live trim of the duty, also while a program runs.
+        # One row, so the tab still fits Probe Basic's 619 px tab area.
+        ovr_card, ovr_box = self._card("toolCard")
+        ovr_row = QHBoxLayout()
+        ovr_row.setSpacing(8)
+        ovr_title = QLabel("FLOW OVERRIDE")
+        ovr_title.setObjectName("cardTitle")
+        ovr_title.setToolTip("Scales the duty now, even while a program runs. "
+                             "Stays across tool changes; 100 % after a restart.")
+        self.btn_ovr_minus = QPushButton("\u2212")
+        self.btn_ovr_plus = QPushButton("+")
+        for btn in (self.btn_ovr_minus, self.btn_ovr_plus):
+            btn.setObjectName("btnStep")
+            btn.setAutoRepeat(True)
+            btn.setAutoRepeatDelay(350)
+            btn.setAutoRepeatInterval(120)
+            btn.setFixedSize(52, 44)
+        self.lbl_override = QLabel()
+        self.lbl_override.setObjectName("lblOverride")
+        self.lbl_override.setAlignment(Qt.AlignCenter)
+        self.lbl_override.setMinimumSize(120, 44)
+        self.btn_ovr_reset = QPushButton("100 %")
+        self.btn_ovr_reset.setToolTip("Back to the recipe as programmed")
+        self.btn_ovr_reset.setFixedHeight(44)
+        ovr_row.addWidget(ovr_title)
+        ovr_row.addStretch(1)
+        ovr_row.addWidget(self.btn_ovr_minus)
+        ovr_row.addWidget(self.lbl_override)
+        ovr_row.addWidget(self.btn_ovr_plus)
+        ovr_row.addWidget(self.btn_ovr_reset)
+        ovr_box.addLayout(ovr_row)
+        right.addWidget(ovr_card, 0)
+
+        # Every tool uses MQL: one standard recipe for all of them, applied by M202.
+        tool_card, tool_box = self._card("toolCard", "STANDARD RECIPE \u00b7 EVERY TOOL (M202)")
         self.lbl_tool_info = QLabel()
         self.lbl_tool_info.setObjectName("lblToolInfo")
         self.lbl_tool_info.setWordWrap(True)
         tool_box.addWidget(self.lbl_tool_info)
         tool_btns = QHBoxLayout()
         self.btn_tool_load = QPushButton("LOAD")
-        self.btn_tool_load.setToolTip("Put the all-tools recipe on the sliders")
+        self.btn_tool_load.setToolTip("Put the standard recipe on the sliders")
         self.btn_tool_assign = QPushButton("USE SELECTED PRESET")
         self.btn_tool_assign.setObjectName("btnAssign")
         self.btn_tool_assign.setToolTip(
@@ -660,11 +722,15 @@ class UserTab(QWidget):
         self.preset_list.currentRowChanged.connect(self._on_preset_selected)
         self.btn_tool_load.clicked.connect(self._load_tool_recipe)
         self.btn_tool_assign.clicked.connect(self._use_preset_for_all_tools)
+        self.btn_ovr_minus.clicked.connect(lambda: self._nudge_override(-OVERRIDE_STEP))
+        self.btn_ovr_plus.clicked.connect(lambda: self._nudge_override(OVERRIDE_STEP))
+        self.btn_ovr_reset.clicked.connect(lambda: self._set_override(100))
 
     # ---- visibility ------------------------------------------------------
 
     def showEvent(self, event):  # noqa: N802
         super(UserTab, self).showEvent(event)
+        self._read_override()
         self._poll()
         self._poll_timer.start()
 
@@ -698,11 +764,10 @@ class UserTab(QWidget):
         if self._active is None:
             self._set_pill(self.lbl_active, "MACHINE: NOT SET", "warn")
         else:
-            self._set_pill(
-                self.lbl_active,
-                "MACHINE: {} HZ \u00b7 {} %".format(_fmt(self._active[0]), _fmt(self._active[1])),
-                "pending" if self._is_pending() else "",
-            )
+            text = "MACHINE: {} HZ \u00b7 {} %".format(_fmt(self._active[0]), _fmt(self._active[1]))
+            if self._override != 100:
+                text += " \u00d7 {} %".format(self._override)
+            self._set_pill(self.lbl_active, text, "pending" if self._is_pending() else "")
         if self._spraying:
             self._set_pill(self.lbl_spray, "SPRAY ON", "on")
         else:
@@ -892,7 +957,7 @@ class UserTab(QWidget):
             # No tool numbers here: a preset is a formula, good for any tool.
             item = QListWidgetItem("{}{}\n{} HZ  \u00b7  {} %  \u00b7  {:.2f} MS PULSE".format(
                 preset["name"],
-                "  \u00b7  ALL TOOLS (M202)" if self._is_all_tools_preset(preset["name"]) else "",
+                "  \u00b7  STANDARD (M202)" if self._is_all_tools_preset(preset["name"]) else "",
                 _fmt(preset["freq"]), _fmt(preset["duty"]), pulse))
             self.preset_list.addItem(item)
             if select_name is not None and preset["name"].lower() == select_name.lower():
@@ -976,7 +1041,55 @@ class UserTab(QWidget):
         self._message("DELETED PRESET \"{}\"{}".format(
             preset["name"], " - M202 BACK ON [DEFAULT] NUMBERS" if was_all else ""), "ok")
 
-    # ---- all tools (M202) --------------------------------------------------
+    # ---- flow override (HAL, live) -----------------------------------------
+
+    def _read_override(self):
+        """Sync from HAL (once per show). Leaves the display usable if HAL is down."""
+        raw = _halcmd("getp", OVERRIDE_PIN)
+        try:
+            gain = float(raw)
+        except (TypeError, ValueError):
+            self._override_ok = False
+        else:
+            self._override_ok = True
+            self._override = int(round(gain / OVERRIDE_BASE * 100.0))
+        self._show_override()
+
+    def _show_override(self):
+        if not self._override_ok:
+            self.lbl_override.setText("HAL OFFLINE")
+            state = "warn"
+        else:
+            self.lbl_override.setText("{} %".format(self._override))
+            state = "" if self._override == 100 else "on"
+        if self.lbl_override.property("state") != state:
+            self.lbl_override.setProperty("state", state)
+            _repolish(self.lbl_override)
+        for btn in (self.btn_ovr_minus, self.btn_ovr_plus, self.btn_ovr_reset):
+            btn.setEnabled(self._override_ok)
+
+    def _nudge_override(self, delta):
+        self._set_override(self._override + delta)
+
+    def _set_override(self, percent):
+        percent = int(max(OVERRIDE_MIN, min(OVERRIDE_MAX, percent)))
+        if percent == self._override:
+            return
+        self._override = percent
+        self._show_override()
+        self._override_timer.start()   # debounce held +/- into one halcmd
+
+    def _write_override(self):
+        gain = OVERRIDE_BASE * self._override / 100.0
+        if _halcmd("setp", OVERRIDE_PIN, "{:.6f}".format(gain)) is None:
+            self._override_ok = False
+            self._show_override()
+            self._message("ERROR: cannot write {} (halcmd)".format(OVERRIDE_PIN), "error")
+            return
+        self._message("FLOW OVERRIDE {} %{}".format(
+            self._override, "" if self._override != 100 else " - RECIPE AS PROGRAMMED"), "ok")
+
+    # ---- standard recipe for all tools (M202) -------------------------------
 
     def _refresh_tool_info(self, *_args):
         lib = self._lib
@@ -1005,7 +1118,7 @@ class UserTab(QWidget):
             return
         rec = self._lib.default
         self._set_controls(max(FREQ_MIN, rec.freq), rec.duty)
-        self._message("LOADED THE ALL-TOOLS RECIPE", "info")
+        self._message("LOADED THE STANDARD RECIPE", "info")
         self._on_committed()
 
     def _use_preset_for_all_tools(self):
@@ -1020,7 +1133,7 @@ class UserTab(QWidget):
             self._message("ERROR: {}".format(exc), "error")
             return
         self._after_file_change(select_name=preset["name"])
-        self._message("ALL TOOLS NOW USE \"{}\" - M202 USES IT NEXT CALL".format(
+        self._message("STANDARD RECIPE IS NOW \"{}\" - M202 USES IT NEXT CALL".format(
             preset["name"]), "ok")
 
     # ---- status line -----------------------------------------------------

@@ -143,7 +143,9 @@ their own machine: plain language, short sections, real values from the config.
   **Every tool uses MQL and presets aren't tied to tools** (2026-11-28): `[PRESET <name>]`
   sections in `probe_basic/coolant_tools.ini` are plain formulas; M202 gives any tool what
   `[DEFAULT]` says (its numbers, or `PRESET = <name>`). Don't show or build per-tool preset
-  lists in the UI. The only `[T<n>]` exception is T99 (probe) → Dry. Matching presets to
+  lists in the UI. The only `[T<n>]` exception is T99 (probe) → Dry. To change flow mid-program
+  the tab has **FLOW OVERRIDE** (0–300 %, like feed override): it `halcmd setp`s the duty gain
+  `mult2.16.in1` (0.01 = 100 %) in `coolant.hal`, so don't net or re-setp that pin elsewhere. Matching presets to
   Fusion operations is still to do (Jon will reconcile it).
   The python remap is imported at LinuxCNC start, so changes to
   `coolant_profiles.py` / `coolant_remap.py` need a LinuxCNC restart. Edits to the ini don't.
