@@ -208,16 +208,23 @@ their own machine: plain language, short sections, real values from the config.
   driver, but that's not proven (it was rare on generic too). Not yet run on X
   or Z, or with a microphone. The drive's C13.09 invalid-frame counter read
   24 064 on slave 0 (others 0) on 2026-11-28. Check whether it grows.
-- **Index (drive) homing, 2026-11-28: X is on it, Y and Z are not.** `dev-drive-homing` is
+- **Index (drive) homing, 2026-11-28: X and Y are on it, Z is not.** `dev-drive-homing` is
   merged: lcec v1.49.0 + its `cia402` + `cia402_homecomp` (b13bf72, **patched**, see below),
   built for the tpnext RIP by `scripts/install-drive-homing.sh tpnext`. `[JOINT_n]DRIVE_HOME_ENABLE`
-  picks drive or switch homing per joint. X: method 5, `HOME_OFFSET = -3.5782`, 10 homes within
-  0.23 µm (switch: 24 µm). Y: back on its switch, because the Y home switch now has 1.04 mm of
-  hysteresis (0.08 mm that afternoon) and releases 0.45 mm past an index, so drive homing lands
-  exactly 10 mm off; the switch or flag is probably loose and nobody has looked. Z: its switch is
-  not wired to the Z drive (jumper to slave 2 CN1 pin 8). A: in place. Home inputs are **active
-  low** (`2004:06` / `2004:0e` = 0), and the DI function can only be written with the drive
-  disabled. Everything is in `docs/DRIVE_HOMING.md`.
+  picks drive or switch homing per joint. X: method 5, `HOME_OFFSET = -3.5782`, 20 homes within
+  0.30 µm (switch: 24 µm). Y: method 5, `HOME_OFFSET = 8.5167`, 20 homes within 0.46 µm (switch:
+  22–29 µm). Z: on its switch; the switch is not wired to the Z drive (jumper to slave 2 CN1
+  pin 8). A: in place. Home inputs are **active low** (`2004:06` / `2004:0e` = 0), and the DI
+  function can only be written with the drive disabled. Everything is in `docs/DRIVE_HOMING.md`.
+- **The Y home switch was moved 5.617 mm toward +Y on 2026-11-28** (it had come loose; it now
+  hangs on one bolt, the other is stripped). It closes below Y 3.59 and opens above 4.68, so
+  **Y parks at Y10 after homing** (`HOME = 10`, and `go_to_home.ngc` uses Y10), and whenever Y is
+  below ~4.7 it holds the shared Y/Z home bus closed: Z's switch home would then ignore its
+  switch and keep going up. Jog Y past 5 before REF ALL. Machine Y zero itself did not move.
+  If a drive-homed axis ever homes exactly 10 mm off, the switch moved: `home_index_repeat.py`.
+- **Oscillation guard: planned, not built** (`docs/OSCILLATION_GUARD.md`, which also lists every
+  vibration and loss of control so far). A cloud agent is meant to implement it. Prototype:
+  `scripts/guarded_home_all.py`.
 - **Never run an unpatched `cia402_homecomp` with a drive-homed joint.** Upstream b13bf72 copies
   position feedback into the position command of an enabled drive after Home All or an aborted
   home ("recovery"); X and Y vibrated violently on 2026-11-28 and kept doing it on every enable.
