@@ -192,7 +192,9 @@ their own machine: plain language, short sections, real values from the config.
   Keep new work on these on their own branch until Jon has run it. Jog fix:
   `motion.jog-is-active AND NOT manual` for 1 s pulses `motion.jog-stop`
   (`custom.hal`, `REVERT: JOG UNSTICK`); how the flag gets stuck is still unproven.
-  Camera probing (`docs/CAMERA_PROBING.md`): head-mounted camera, no fiducials; the
+  Camera probing (`docs/CAMERA_PROBING.md`): Logitech webcam fixed on top of the enclosure,
+  tied to the table by fiducial marks (touch with a tool tip, then click); the tab's SIMULATE
+  button runs the whole flow on a pretend camera and machine with no link to LinuxCNC; the
   only motion is `cam_probe_xy.ngc` / `cam_probe_z.ngc` (every descent and approach is
   `G38.3`, rapids only go up); results come back through `M68 E7` + `stat.probed_position`;
   tests in `probe_basic/user_tabs/cam_probe/tests/run_all.py` must stay green.
