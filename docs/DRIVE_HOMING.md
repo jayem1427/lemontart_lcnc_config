@@ -22,6 +22,22 @@ Done so far:
 | Static check | Every `cia402.N.*`, `joint.N.cia-*` and `lcec.0.N.*` pin the HAL uses exists in the new modules; no other HAL file uses anything the merge removed |
 | First launch | Failed in HAL: the branch's new `x-home` signal (`joint.0.cia-home` ↔ `cia402.0.home`) collided with the X home **switch** signal of the same name. Renamed the four to `x/y/z/a-drive-home`. `scripts/hal_dryrun.sh` now loads the merged HAL cleanly up to the first task-only pin |
 | A | Back to home-in-place (`DRIVE_HOME_ENABLE = 0`): it is a bare motor |
+| First start on lcec 1.49 | All four drives OP, DC converged, 0 lost frames, servo thread 42 µs typical. Switch homing through the new module works (REF ALL) |
+| Index signal (`home_index_repeat.py`, 10 homes each) | **Latched index count identical on all 10 passes on X, Y and Z (spread 0 counts).** The index is a clean, exact signal |
+| Switch-homing repeatability against the index (same runs) | X range 24.3 µm (σ 6.8), Y 22.1 µm (σ 6.1), Z 7.1 µm (σ 2.1), within one session. This is the baseline index homing has to beat |
+| Switch edges (0.5 mm/s sweeps, 3 each) | X closes −4.977, opens −4.923 (hysteresis 0.054 mm). Y closes −2.011, opens −1.930 (0.081 mm) |
+| Clearance, opening edge → index the drive takes | **X 1.345 mm, Y 0.447 mm (both under the 2 mm guideline), Z 7.01 mm** (from the closing edge; Z's switch isn't on its drive yet) |
+| `HOME_OFFSET` (index in today's machine coordinates) | X −3.5782, Y −1.4833, Z −5.0130 |
+| DI polarity | **Logic 0 (active low) on X DI2 and Y DI4**, not the logic 1 this page assumed: `0x60FD` bit 2 = 0 off the switch, 1 on it. The function (`2004:05` / `2004:0d` = 5) can only be written with the drive disabled; the logic can be written any time. Both are now in the drives' EEPROM and in `ethercat-conf.xml` |
+| Config | **X and Y: drive homing ON** (method 5, offsets above). Z: switch homing until the jumper. A: in place |
+
+**Y's clearance is thin.** 0.447 mm is about 20× the edge scatter seen (±0.012 mm in the sweeps,
+22 µm range over ten homes) and about 7× the worst power-up shift seen in November (64 µm), so it
+should hold. But a wrong index is exactly 10 mm, with no warning. If Y ever homes 10 mm off, this is
+the cause: move the Y home flag about 4 mm (toward mid-turn) or re-clock the motor coupling, then
+re-measure with `home_index_repeat.py Y`. X has three times the margin.
+
+Raw data: `logs/drive_homing/2026-11-28_16*_home_index_{X,Y,Z}.csv`.
 
 `~/linuxcnc-ethercat` was not on upstream: it was a fork (`grandixximo`, branch `tpnext-lcec`,
 v1.44.0 + 4 commits for the 64-bit HAL API). All four are in upstream v1.49.0, so nothing is

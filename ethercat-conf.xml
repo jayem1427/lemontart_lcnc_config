@@ -23,10 +23,11 @@
            (0x60FD bit 2 must be 1 ON the switch and 0 off it) before any drive home; if it is
            inverted, use "00 00". lcec.0.0.di-2 keeps reading the raw input.
            The A6 stores SDO writes: REVERT = both lines back to data="00 00", not deletion.
-           STAGE 0 (2026-11-28): both lines are "00 00" (no drive function, as before the merge)
-           while X is still on LinuxCNC switch homing. Set them to "05 00" and "01 00" together
-           with DRIVE_HOME_ENABLE = 1 in [JOINT_0]. -->
-      <sdoConfig idx="2004" subIdx="05"><sdoDataRaw data="00 00"/></sdoConfig>
+           VERIFIED 2026-11-28: logic is 0 (ACTIVE LOW), not 1. The switch pulls the input low
+           when X is on it. With function 5 + logic 0, 0x60FD bit 2 read 0 off the switch and 1 on
+           it. Logic 1 would have sent a drive home the wrong way. The drive only accepts the
+           function write while disabled (PREOP at startup is fine; in OP, machine off). -->
+      <sdoConfig idx="2004" subIdx="05"><sdoDataRaw data="05 00"/></sdoConfig>
       <sdoConfig idx="2004" subIdx="06"><sdoDataRaw data="00 00"/></sdoConfig>
       <!-- DRIVE-HOMING END -->
       <sdoConfig idx="2004" subIdx="09"><sdoDataRaw data="00 00"/></sdoConfig>
@@ -88,10 +89,13 @@
       <sdoConfig idx="2004" subIdx="01"><sdoDataRaw data="00 00"/></sdoConfig>
       <sdoConfig idx="2004" subIdx="05"><sdoDataRaw data="00 00"/></sdoConfig>
       <sdoConfig idx="2004" subIdx="09"><sdoDataRaw data="00 00"/></sdoConfig>
-      <!-- DRIVE-HOMING stage 2 (test H5, Y): DI4 = shared Y/Z home bus. To let the Y drive home on
-           it, change the next line to data="05 00" and add
-           <sdoConfig idx="2004" subIdx="0e"><sdoDataRaw data="01 00"/></sdoConfig> (logic as found for X). -->
-      <sdoConfig idx="2004" subIdx="0d"><sdoDataRaw data="00 00"/></sdoConfig>
+      <!-- DRIVE-HOMING START (Y, on since 2026-11-28): DI4 = shared Y/Z home bus gets drive function
+           5 = home switch, logic 0 = active low (VERIFIED: 0x60FD bit 2 is 0 off the switch, 1 on
+           it, with Z off its switch). lcec.0.1.di-4 keeps reading the raw input.
+           REVERT: both lines to data="00 00" (the A6 stores SDO writes, so don't just delete). -->
+      <sdoConfig idx="2004" subIdx="0d"><sdoDataRaw data="05 00"/></sdoConfig>
+      <sdoConfig idx="2004" subIdx="0e"><sdoDataRaw data="00 00"/></sdoConfig>
+      <!-- DRIVE-HOMING END -->
       <sdoConfig idx="2004" subIdx="11"><sdoDataRaw data="00 00"/></sdoConfig>
       <syncManager idx="2" dir="out">
         <pdo idx="1600">
@@ -150,7 +154,8 @@
       <sdoConfig idx="2004" subIdx="05"><sdoDataRaw data="00 00"/></sdoConfig>
       <!-- DRIVE-HOMING stage 3 (test H6, Z): after the jumper from the shared home bus to this
            drive's DI3 (CN1 pin 8), change the next line to data="05 00" and add
-           <sdoConfig idx="2004" subIdx="0a"><sdoDataRaw data="01 00"/></sdoConfig>. -->
+           <sdoConfig idx="2004" subIdx="0a"><sdoDataRaw data="00 00"/></sdoConfig>
+           (logic 0 = active low, as verified on X and Y 2026-11-28; check 0x60FD bit 2 on Z too). -->
       <sdoConfig idx="2004" subIdx="09"><sdoDataRaw data="00 00"/></sdoConfig>
       <sdoConfig idx="2004" subIdx="0d"><sdoDataRaw data="00 00"/></sdoConfig>
       <sdoConfig idx="2004" subIdx="11"><sdoDataRaw data="00 00"/></sdoConfig>
