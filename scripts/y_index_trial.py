@@ -17,7 +17,7 @@ import numpy as np
 
 GUARD = 800          # counts = 61 um on X/Y/Z; a clean Y drive home peaks near 230
 SCALE = 13107.2
-EDGE_OK = -2.011     # where the Y switch closes when machine zero is right
+EDGE_OK = 3.593      # where the Y switch closes when machine zero is right (switch moved 2026-11-28; was -2.011)
 label = sys.argv[1] if len(sys.argv) > 1 else ""
 c, s = linuxcnc.command(), linuxcnc.stat()
 def hc(*a): return subprocess.run(["halcmd"] + list(a), capture_output=True, text=True).stdout.strip()
@@ -84,7 +84,7 @@ if len(x):
 
 edge = None
 if homed and not trip:
-    c.mode(linuxcnc.MODE_MDI); c.wait_complete(); c.mdi("G53 G1 Y-13.0 F120")
+    c.mode(linuxcnc.MODE_MDI); c.wait_complete(); c.mdi("G53 G1 Y%.3f F120" % (EDGE_OK - 11.0))   # 1 mm past where a one-turn-off edge would be
     t = time.time()
     while time.time() - t < 15:
         s.poll()
@@ -93,7 +93,7 @@ if homed and not trip:
         if s.inpos and s.interp_state == linuxcnc.INTERP_IDLE and time.time() - t > 0.5: break
     c.wait_complete(); time.sleep(0.3)
     if not trip:
-        c.mode(linuxcnc.MODE_MDI); c.wait_complete(); c.mdi("G53 G0 Y0"); c.wait_complete(20); wait_idle()
+        c.mode(linuxcnc.MODE_MDI); c.wait_complete(); c.mdi("G53 G0 Y10"); c.wait_complete(20); wait_idle()
 stop.set(); ov = stream.overruns(); stream.stop()
 s.poll()
 turns = None if edge is None else round((edge - EDGE_OK) / 10.0)
