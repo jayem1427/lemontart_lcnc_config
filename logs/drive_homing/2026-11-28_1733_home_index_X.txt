@@ -1,0 +1,8 @@
+# home vs index, X, 2026-11-28T17:33:39
+note: X on DRIVE (index) homing, patched cia402_homecomp
+cycles: 10
+switch-to-index clearance: mean 1.4216 mm, range 0.23 um, std 0.07 um
+  -> this spread is the switch-homing repeatability
+index residue (latched count mod 131072): 0 .. 0, spread 0 counts (0.00 um)  OK
+clearance verdict for drive homing: MARGINAL - home could jump one turn (want 2.0 to 8.0 mm)
+HOME_OFFSET that keeps machine zero where it is now: -3.5784
