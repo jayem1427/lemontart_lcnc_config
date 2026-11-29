@@ -1,8 +1,59 @@
 # Drive homing: home switch, then encoder index, inside the A6-EC drives
 
-**Status (2026-11-28): merged into `dev-jerk-testing` at "stage 0" and installed for the tpnext
-build. NOT yet started on the machine.** Work through the tests below in order; each one gates
-the next.
+**Status (2026-11-28, evening): DRIVE HOMING IS OFF ON EVERY AXIS. Do not turn it on.** The
+first REF ALL with X and Y on drive homing made the machine vibrate violently (see "REF ALL
+vibration" just below). The modules (lcec 1.49, `cia402`, `cia402_homecomp`) stay installed and
+the machine runs on LinuxCNC switch homing through them, which worked for a full session. The
+measured offsets and the DI function/logic settings are kept, ready for when the module is fixed.
+
+## REF ALL vibration (2026-11-28): a bug in `cia402_homecomp`
+
+**What happened.** X and Y had `DRIVE_HOME_ENABLE = 1`. Jon pressed REF ALL with the machine on.
+The whole machine vibrated violently at once; he E-stopped. After that it vibrated **every time
+the machine was enabled**, until LinuxCNC was restarted. No drive fault was logged (`603F` = 0).
+
+**Why (read from the module source at b13bf72 and confirmed on the live pins).**
+1. On "home all", LinuxCNC's `homing.c` sets `joint_in_sequence = 1` for **every** joint at
+   `HOME_SEQUENCE_START`, before it narrows down to the first sequence (Z).
+2. For a drive-homed ("custom") joint that is in sequence, the module runs
+   `custom_1joint_state_machine()`. X and Y are idle at that moment (`home_state == HOME_IDLE`),
+   so it calls `custom_cleanup_idle()`, which, for an **unhomed** joint, sets
+   `recover_position = 1`.
+3. While `recover_position` is set and the joint is idle, `write_homing_out_pins()` calls
+   `custom_sync_position()` **every servo cycle**: `joint->motor_pos_cmd = actual`. The position
+   command becomes a copy of the position feedback, one or two cycles late.
+4. The machine is enabled (Z is homing), so the X and Y drives are in CSP chasing their own
+   delayed feedback: `target(t) = actual(t − d)`. Position error is `actual(t − d) − actual(t)`,
+   which has gain 2 and the wrong sign at `f = 1/(2d)`, a few hundred Hz. With the stiff new X/Y
+   gains that oscillates hard.
+5. E-stop does not clear `recover_position`. Only a jog (`free_tp.enable`) or a new home start
+   does, and you can't jog because enabling starts the oscillation again.
+
+Evidence on the stopped machine: `joint.0.cia-peer-abort` and `joint.1.cia-peer-abort` TRUE
+(the flag set together with `recover_position`), and `joint.N.motor-pos-cmd` equal to
+`joint.N.motor-pos-fb` to the last digit on joints 0 and 1 only. Joints 2 and 3 (not custom)
+were normal.
+
+So it is not the drives, the gains, the offsets or the polarity. Any config where a drive-homed
+joint is unhomed and **not in the first home sequence** will do this on REF ALL. Homing such a
+joint on its own (not home-all) would not hit step 1, but that was not tried.
+
+**What a fix has to do (not done yet; it is realtime homing code, so it needs a test before the
+machine sees it):**
+- `custom_cleanup_idle()` must not enter recovery for a joint that never started
+  (`c->state == CIA_HOME_IDLE`); it is only meant for a joint whose drive home was cut short.
+- Recovery tracking (`motor_pos_cmd = actual` every cycle) must never run while the drive is
+  enabled in CSP. Track only while the drive is disabled or still in homing mode, then stop.
+- Report both upstream (linuxcnc-ethercat/cia402_homecomp) with this write-up.
+- Test in simulation first: the module repo has a sim homing setup (`feat/sim-homing`).
+
+**If it ever happens again:** E-stop, do not re-enable, restart LinuxCNC (that clears the flag),
+and set `DRIVE_HOME_ENABLE = 0` with the switch-homing values before homing.
+
+---
+
+Earlier status, kept for the record: merged into `dev-jerk-testing` at "stage 0" and installed
+for the tpnext build. Work through the tests below in order; each one gates the next.
 
 Stage 0 is the branch as written, except that **X is still on LinuxCNC switch homing**
 (`DRIVE_HOME_ENABLE = 0`, `HOME_OFFSET = -5.0`, the old search and latch speeds, and slave 0 DI2
