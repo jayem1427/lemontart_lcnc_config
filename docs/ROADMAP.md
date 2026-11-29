@@ -1,5 +1,13 @@
 # Roadmap: branches waiting for the machine
 
+**`dev-main` (2026-11-29): everything together, for testing as one machine.**
+It is `dev-jerk-testing` (jerk limiting, servo tuning, drive homing on X and
+Y, MQL, VISE STOP, everything done on the machine so far) + `dev-tab-hub` (the
+MORE tab) + torque limits (`0x6072`: X/Y 150 %, Z 200 %;
+[SERVO_TUNING.md](SERVO_TUNING.md#torque-limits)). It does **not** include
+`fix-jog-after-job`, `dev-camera-probing` or `dev-teach-points`.
+`dev-drive-homing` is fully contained in `dev-jerk-testing` and can be deleted.
+
 What has been built but not yet run on the mill, in the order to test it, and
 what is still only a plan. Written 2026-11-28. Update it when a branch is
 merged or dropped.
