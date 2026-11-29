@@ -110,6 +110,7 @@ clearance; under 2 mm either way means move it or change `HOME_OFFSET` to the ot
 | `scripts/drive_home_capture.py <axis> --run` | Home one drive-homed axis with a 1 kHz capture and two watchdogs; judges the hand-back |
 | `scripts/guarded_home_all.py --run` | REF ALL with an oscillation guard on every axis. Trips (machine off) on 6 reversals of ±150 counts within 100 ms, or 3000 counts. Checked offline: silent on six real drive homes and 7 minutes of hard reversals; catches a synthetic ±15 µm oscillation in 14–78 ms |
 | `scripts/home_index_repeat.py <axis> --run` | Homing repeatability against the index, switch or drive homing |
+| `scripts/plot_homing_repeatability.py` | Builds `logs/drive_homing/homing_repeatability.html` from those CSVs: switch runs and index runs charted separately, then on one scale |
 | `scripts/y_index_trial.py "label"` | One guarded Y drive home, then finds which index it took |
 | `scripts/hal_dryrun.sh` | Load the HAL without GUI or task, to catch HAL errors before a launch |
 
