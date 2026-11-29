@@ -5,10 +5,10 @@ Sliders set M201 P<Hz> Q<duty %>. coolant.hal turns analog E4/E5 into
 period_ms = 1000 / Hz and pulse_ms = period_ms * duty / 100 on the Modbus
 holding registers; M8/M9 switch the injector coil. See docs/COOLANT.md.
 
-Presets are tool-agnostic named recipes stored as [PRESET <name>] in
-[COOLANT]PROFILE_FILE (coolant_tools.ini). Any preset can be assigned to any
-tool ([T<n>] PRESET = <name>); editing a preset changes every tool using it.
-M202 re-reads the file on every call. The old probe_basic/mql_presets.json is
+Presets are named formulas stored as [PRESET <name>] in
+[COOLANT]PROFILE_FILE (coolant_tools.ini). They are not tied to tools: every
+tool uses MQL, and M202 gives any tool the recipe in [DEFAULT], which the
+ALL TOOLS card can point at a preset. M202 re-reads the file on every call. The old probe_basic/mql_presets.json is
 imported once into the file and renamed *.imported.
 MDI dispatch uses linuxcnc.command() directly (same as Laser Setter).
 """
@@ -56,13 +56,12 @@ if PYTHON_DIR not in sys.path:
     sys.path.insert(0, PYTHON_DIR)
 
 from coolant_profiles import (  # noqa: E402
-    assign_preset,
     check_preset_name,
-    clear_tool,
     delete_preset,
     import_presets,
     load_library,
     save_preset,
+    set_default_preset,
 )
 
 # Old tab-only preset store; imported into coolant_tools.ini once, then renamed.
@@ -439,8 +438,6 @@ class UserTab(QWidget):
         self._refresh_preset_list()
         self._poll()
         self._load_active_into_controls()
-        if self._tool_in_spindle > 0:
-            self.spin_tool.setValue(self._tool_in_spindle)
         self._refresh_tool_info()
         self._update_derived()
 
@@ -627,47 +624,25 @@ class UserTab(QWidget):
         preset_box.addLayout(preset_btns)
         right.addWidget(preset_card, 3)
 
-        tool_card, tool_box = self._card("toolCard", "TOOL \u00b7 M202")
-        hint = QLabel("ANY PRESET ON ANY TOOL: PICK A PRESET ABOVE, THEN ASSIGN")
+        # Every tool uses MQL: one recipe for all of them, applied by M202.
+        tool_card, tool_box = self._card("toolCard", "ALL TOOLS \u00b7 M202")
+        hint = QLabel("M202 RUNS AT EVERY TOOL CHANGE AND LOADS THIS FOR ANY TOOL")
         hint.setObjectName("setpointHint")
         hint.setWordWrap(True)
         tool_box.addWidget(hint)
-        tool_row = QHBoxLayout()
-        t_lbl = QLabel("T")
-        t_lbl.setObjectName("setpointCode")
-        t_lbl.setAlignment(Qt.AlignCenter)
-        t_lbl.setFixedSize(48, 48)
-        self.spin_tool = QSpinBox()
-        self.spin_tool.setObjectName("spinTool")
-        self.spin_tool.setRange(1, 9999)
-        self.spin_tool.setButtonSymbols(QAbstractSpinBox.NoButtons)
-        self.spin_tool.setAlignment(Qt.AlignCenter)
-        self.spin_tool.setFixedHeight(48)
-        tool_edit = self.spin_tool.lineEdit()
-        if tool_edit is not None:
-            tool_edit.setAlignment(Qt.AlignCenter)
-            tool_edit.setMinimumHeight(36)
-        self.btn_in_spindle = QPushButton("IN SPINDLE")
-        tool_row.addWidget(t_lbl)
-        tool_row.addWidget(self.spin_tool, 1)
-        tool_row.addWidget(self.btn_in_spindle, 1)
-        tool_box.addLayout(tool_row)
         self.lbl_tool_info = QLabel()
         self.lbl_tool_info.setObjectName("lblToolInfo")
         self.lbl_tool_info.setWordWrap(True)
         tool_box.addWidget(self.lbl_tool_info)
         tool_btns = QHBoxLayout()
         self.btn_tool_load = QPushButton("LOAD")
-        self.btn_tool_load.setToolTip("Put this tool's recipe on the sliders")
-        self.btn_tool_assign = QPushButton("ASSIGN PRESET")
+        self.btn_tool_load.setToolTip("Put the all-tools recipe on the sliders")
+        self.btn_tool_assign = QPushButton("USE SELECTED PRESET")
         self.btn_tool_assign.setObjectName("btnAssign")
-        self.btn_tool_assign.setToolTip("Give this tool the preset selected above")
-        self.btn_tool_clear = QPushButton("CLEAR")
-        self.btn_tool_clear.setObjectName("btnDelete")
-        self.btn_tool_clear.setToolTip("Remove this tool's entry: it goes back to [DEFAULT]")
+        self.btn_tool_assign.setToolTip(
+            "M202 will give every tool the preset selected above")
         tool_btns.addWidget(self.btn_tool_load, 1)
         tool_btns.addWidget(self.btn_tool_assign, 2)
-        tool_btns.addWidget(self.btn_tool_clear, 1)
         tool_box.addLayout(tool_btns)
         right.addWidget(tool_card, 0)
 
@@ -683,11 +658,8 @@ class UserTab(QWidget):
         self.btn_delete.clicked.connect(self._delete_selected_preset)
         self.preset_list.itemDoubleClicked.connect(lambda _item: self._load_selected_preset())
         self.preset_list.currentRowChanged.connect(self._on_preset_selected)
-        self.spin_tool.valueChanged.connect(self._refresh_tool_info)
-        self.btn_in_spindle.clicked.connect(self._select_spindle_tool)
         self.btn_tool_load.clicked.connect(self._load_tool_recipe)
-        self.btn_tool_assign.clicked.connect(self._assign_preset_to_tool)
-        self.btn_tool_clear.clicked.connect(self._clear_tool)
+        self.btn_tool_assign.clicked.connect(self._use_preset_for_all_tools)
 
     # ---- visibility ------------------------------------------------------
 
@@ -735,12 +707,6 @@ class UserTab(QWidget):
             self._set_pill(self.lbl_spray, "SPRAY ON", "on")
         else:
             self._set_pill(self.lbl_spray, "SPRAY OFF", "")
-
-        self.btn_in_spindle.setText(
-            "IN SPINDLE (T{})".format(self._tool_in_spindle) if self._tool_in_spindle > 0
-            else "IN SPINDLE (EMPTY)"
-        )
-        self.btn_in_spindle.setEnabled(self._tool_in_spindle > 0)
 
         blocked = self._mdi_blocked_reason()
         for btn in (self.btn_apply, self.btn_spray_on, self.btn_spray_off):
@@ -913,9 +879,9 @@ class UserTab(QWidget):
         except Exception as exc:
             LOG.error("mql: preset import from %s failed: %s", LEGACY_PRESETS_PATH, exc)
 
-    def _users_text(self, name):
-        users = self._lib.tools_using(name) if self._lib else []
-        return " ".join("T{}".format(t) for t in users)
+    def _is_all_tools_preset(self, name):
+        return bool(self._lib and self._lib.default_preset
+                    and self._lib.default_preset.lower() == name.lower())
 
     def _refresh_preset_list(self, select_name=None):
         self.preset_list.blockSignals(True)
@@ -923,10 +889,11 @@ class UserTab(QWidget):
         select_row = -1
         for row, preset in enumerate(self._presets):
             pulse = _pulse_ms(preset["freq"], preset["duty"])
-            users = self._users_text(preset["name"])
-            item = QListWidgetItem("{}\n{} HZ  \u00b7  {} %  \u00b7  {:.2f} MS PULSE{}".format(
-                preset["name"], _fmt(preset["freq"]), _fmt(preset["duty"]), pulse,
-                "  \u00b7  " + users if users else ""))
+            # No tool numbers here: a preset is a formula, good for any tool.
+            item = QListWidgetItem("{}{}\n{} HZ  \u00b7  {} %  \u00b7  {:.2f} MS PULSE".format(
+                preset["name"],
+                "  \u00b7  ALL TOOLS (M202)" if self._is_all_tools_preset(preset["name"]) else "",
+                _fmt(preset["freq"]), _fmt(preset["duty"]), pulse))
             self.preset_list.addItem(item)
             if select_name is not None and preset["name"].lower() == select_name.lower():
                 select_row = row
@@ -958,8 +925,8 @@ class UserTab(QWidget):
             return
         existed = self._lib is not None and self._lib.preset_named(name) is not None
         try:
-            users = save_preset(self._profile_path, name,
-                                {"FREQ": self.freq.value(), "DUTY": self.duty.value()})
+            save_preset(self._profile_path, name,
+                        {"FREQ": self.freq.value(), "DUTY": self.duty.value()})
         except Exception as exc:
             LOG.error("mql: save preset %s failed: %s", name, exc)
             self._message("ERROR: {}".format(exc), "error")
@@ -969,7 +936,7 @@ class UserTab(QWidget):
         if self._lib is not None:
             stored = self._lib.preset_named(name) or name
         self._refresh_preset_list(select_name=stored)
-        follow = " - {} FOLLOW".format(" ".join("T{}".format(t) for t in users)) if users else ""
+        follow = " - M202 NOW USES IT FOR ALL TOOLS" if self._is_all_tools_preset(stored) else ""
         self._message("{} PRESET \"{}\": {}{}".format(
             "UPDATED" if existed else "SAVED", stored, self._gcode(), follow), "ok")
 
@@ -988,10 +955,11 @@ class UserTab(QWidget):
         if preset is None:
             self._message("SELECT A PRESET FIRST", "error")
             return
-        users = self._users_text(preset["name"])
+        was_all = self._is_all_tools_preset(preset["name"])
         text = "Delete preset \"{}\"?".format(preset["name"])
-        if users:
-            text += "\n\nUsed by {}. Those tools go back to [DEFAULT].".format(users)
+        if was_all:
+            text += ("\n\nM202 uses it for all tools. It will go back to the "
+                     "[DEFAULT] numbers in the file.")
         answer = QMessageBox.question(
             self, "Delete preset", text, QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
         )
@@ -1006,79 +974,54 @@ class UserTab(QWidget):
         self.le_name.clear()
         self._after_file_change()
         self._message("DELETED PRESET \"{}\"{}".format(
-            preset["name"], " - {} NOW ON [DEFAULT]".format(users) if users else ""), "ok")
+            preset["name"], " - M202 BACK ON [DEFAULT] NUMBERS" if was_all else ""), "ok")
 
-    # ---- tools (M202) ------------------------------------------------------
-
-    def _tool_recipe(self, tool):
-        """(resolved recipe, ToolEntry or None) for one tool."""
-        if self._lib is None:
-            raise RuntimeError("cannot read {}".format(os.path.basename(self._profile_path)))
-        entry = self._lib.tools.get(tool)
-        return (entry.recipe if entry is not None else self._lib.default), entry
+    # ---- all tools (M202) --------------------------------------------------
 
     def _refresh_tool_info(self, *_args):
-        tool = self.spin_tool.value()
-        try:
-            recipe, entry = self._tool_recipe(tool)
-        except Exception as exc:
-            self.lbl_tool_info.setText(str(exc).upper())
+        lib = self._lib
+        if lib is None:
+            self.lbl_tool_info.setText("CANNOT READ {}".format(
+                os.path.basename(self._profile_path).upper()))
             return
-        nums = "{} HZ \u00b7 {} %".format(_fmt(recipe.freq), _fmt(recipe.duty))
-        if entry is None:
-            where = "[DEFAULT]"
-        elif entry.missing_preset:
-            where = "PRESET \"{}\" MISSING, USES [DEFAULT]".format(entry.preset)
-        elif entry.preset is not None:
-            where = entry.preset.upper()
-            if entry.overrides:
-                where += " + OWN " + "/".join(sorted(entry.overrides))
+        nums = "{} HZ \u00b7 {} %".format(_fmt(lib.default.freq), _fmt(lib.default.duty))
+        if lib.default_missing:
+            text = "PRESET \"{}\" MISSING - USING {}".format(lib.default_preset, nums)
+        elif lib.default_preset:
+            text = "{}  ({})".format(lib.default_preset.upper(), nums)
         else:
-            where = "OWN VALUES"
-        self.lbl_tool_info.setText("T{} \u2192 {}  ({})".format(tool, where, nums))
-
-    def _select_spindle_tool(self):
-        if self._tool_in_spindle > 0:
-            self.spin_tool.setValue(self._tool_in_spindle)
+            text = "{}  (NO PRESET CHOSEN)".format(nums)
+        # Tool sections in the file are exceptions (the probe stays dry).
+        if lib.tools:
+            text += "\nEXCEPT " + ", ".join(
+                "T{} {}".format(t, (e.preset or "OWN VALUES").upper())
+                for t, e in sorted(lib.tools.items()))
+        self.lbl_tool_info.setText(text)
 
     def _load_tool_recipe(self):
-        tool = self.spin_tool.value()
-        try:
-            recipe, _entry = self._tool_recipe(tool)
-        except Exception as exc:
-            self._message("ERROR: {}".format(exc), "error")
+        if self._lib is None:
+            self._message("ERROR: cannot read {}".format(
+                os.path.basename(self._profile_path)), "error")
             return
-        self._set_controls(max(FREQ_MIN, recipe.freq), recipe.duty)
-        self._message("LOADED T{} RECIPE".format(tool), "info")
+        rec = self._lib.default
+        self._set_controls(max(FREQ_MIN, rec.freq), rec.duty)
+        self._message("LOADED THE ALL-TOOLS RECIPE", "info")
         self._on_committed()
 
-    def _assign_preset_to_tool(self):
-        tool = self.spin_tool.value()
+    def _use_preset_for_all_tools(self):
         _row, preset = self._selected_preset()
         if preset is None:
             self._message("SELECT A PRESET IN THE LIST FIRST", "error")
             return
         try:
-            assign_preset(self._profile_path, tool, preset["name"])
+            set_default_preset(self._profile_path, preset["name"])
         except Exception as exc:
-            LOG.error("mql: assign %s to T%d failed: %s", preset["name"], tool, exc)
+            LOG.error("mql: set all-tools preset %s failed: %s", preset["name"], exc)
             self._message("ERROR: {}".format(exc), "error")
             return
         self._after_file_change(select_name=preset["name"])
-        self._message("T{} NOW USES \"{}\" - M202 USES IT NEXT CALL".format(
-            tool, preset["name"]), "ok")
-
-    def _clear_tool(self):
-        tool = self.spin_tool.value()
-        try:
-            found = clear_tool(self._profile_path, tool)
-        except Exception as exc:
-            self._message("ERROR: {}".format(exc), "error")
-            return
-        _row, sel = self._selected_preset()
-        self._after_file_change(select_name=sel["name"] if sel else None)
-        self._message("T{} {}".format(
-            tool, "BACK ON [DEFAULT]" if found else "HAD NO ENTRY (ALREADY [DEFAULT])"), "ok")
+        self._message("ALL TOOLS NOW USE \"{}\" - M202 USES IT NEXT CALL".format(
+            preset["name"]), "ok")
 
     # ---- status line -----------------------------------------------------
 
