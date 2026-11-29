@@ -1,0 +1,11 @@
+o<teach_go_xy> sub
+(Teach Points tab, GO XY: rapid to a taught spot in X and Y only.)
+(#1 = G53 X, #2 = G53 Y. Z goes to G53 Z0, the top of travel, first,)
+(and stays there. Called only by the tab, which checks homed and idle.)
+  o100 if [#<_task> EQ 0]
+    o<teach_go_xy> return
+  o100 endif
+  G53 G0 Z0
+  G53 G0 X#1 Y#2
+o<teach_go_xy> endsub
+M2
