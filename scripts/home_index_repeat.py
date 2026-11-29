@@ -40,7 +40,8 @@ import linuxcnc
 AX = {"X": 0, "Y": 1, "Z": 2}
 # machine coordinate of the switch edge after a switch home (= HOME_OFFSET), and
 # which end of travel it is at. Same table as scripts/index_survey.py.
-SWITCH = {"X": (-5.0, -1), "Y": (-2.0, -1), "Z": (2.0, +1)}
+# Y: the switch was moved on 2026-11-28; its closing edge is at 3.593 in the machine frame.
+SWITCH = {"X": (-5.0, -1), "Y": (3.593, -1), "Z": (2.0, +1)}
 CPR = 131072
 SCALE = 13107.2          # counts per mm
 SWEEP = 12.0             # mm: more than one screw turn (10 mm), so one index is always crossed
