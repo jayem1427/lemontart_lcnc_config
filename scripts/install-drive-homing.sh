@@ -49,6 +49,9 @@ fi
 mkdir -p "$BACKUP"
 git -C "$LCEC_DIR" rev-parse HEAD > "$BACKUP/lcec_prev_head"
 git -C "$LCEC_DIR" fetch --tags origin
+# This mill's checkout has origin = a fork (grandixximo, branch tpnext-lcec, v1.44 + the 64-bit
+# HAL API commits, all of which are in upstream v1.49.0). The release tags live upstream.
+git -C "$LCEC_DIR" fetch --tags https://github.com/linuxcnc-ethercat/linuxcnc-ethercat.git
 git -C "$LCEC_DIR" checkout -q "$LCEC_TAG"
 echo "linuxcnc-ethercat: $(git -C "$LCEC_DIR" describe --tags) (was $(cut -c1-9 "$BACKUP/lcec_prev_head"))"
 

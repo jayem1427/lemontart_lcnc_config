@@ -1,8 +1,39 @@
 # Drive homing: home switch, then encoder index, inside the A6-EC drives
 
-**Status (2026-11-28): branch `dev-drive-homing`, rebased on `dev-jerk-testing`. NOT yet run on
-the machine.** Work through the tests below in order; each one gates the next. Until X has
-passed H3, home with `dev-jerk-testing`.
+**Status (2026-11-28): merged into `dev-jerk-testing` at "stage 0" and installed for the tpnext
+build. NOT yet started on the machine.** Work through the tests below in order; each one gates
+the next.
+
+Stage 0 is the branch as written, except that **X is still on LinuxCNC switch homing**
+(`DRIVE_HOME_ENABLE = 0`, `HOME_OFFSET = -5.0`, the old search and latch speeds, and slave 0 DI2
+left without a drive function). The branch had X drive homing on with a placeholder
+`HOME_OFFSET = 0.0`, which would have moved machine zero by the switch-to-index distance. So
+after the merge X, Y and Z home exactly as before, through the new modules, and only A (the
+disconnected motor) drive-homes. X is switched over once its `HOME_OFFSET` is measured: the
+`[JOINT_0]` comment lists the five things to change together.
+
+Done so far:
+
+| Step | Result |
+|---|---|
+| H0c drive survey (`scripts/drive_homing_d0.sh`) | All four drives list methods 1–14, 17–30, 33–35: 5, 3 and 34 are there, −1/−2 (torque) are not. No DI has a drive function. `logs/drive_homing/2026-11-28_1604_H0c.txt` |
+| Index latch | `0x60B8 = 0x15` is accepted over SDO on slaves 0, 1, 2 (status `0x60B9 = 1`, armed) |
+| Install | `scripts/install-drive-homing.sh tpnext`: lcec v1.49.0, in-tree `cia402`, `cia402_homecomp` b13bf72 built for `~/src/linuxcnc-tpnext`. Old modules in `~/drive-homing-backup/20261128-161417/`. Stock 2.9.8 not installed |
+| Static check | Every `cia402.N.*`, `joint.N.cia-*` and `lcec.0.N.*` pin the HAL uses exists in the new modules; no other HAL file uses anything the merge removed |
+
+`~/linuxcnc-ethercat` was not on upstream: it was a fork (`grandixximo`, branch `tpnext-lcec`,
+v1.44.0 + 4 commits for the 64-bit HAL API). All four are in upstream v1.49.0, so nothing is
+lost. The install script now fetches the tags from upstream as well.
+
+**Instead of the hand-jogged index survey (H0b), use `scripts/home_index_repeat.py <axis> --run`.**
+It re-homes the axis on its switch N times and latches the index on a 12 mm creep each time.
+It prints the same three numbers as `index_survey.py` (index residue spread, switch-to-index
+clearance, the `HOME_OFFSET` to use), plus the **spread of the clearance over the homes, which
+is the switch-homing repeatability measured against the index** (one count = 0.076 µm). That
+number is the baseline drive homing has to beat, with no probing.
+
+**Rollback of the whole merge:** close LinuxCNC, `cp ~/drive-homing-backup/20261128-161417/tpnext/*.so
+~/src/linuxcnc-tpnext/rtlib/` (and `lcec_conf` to `bin/`), `git revert -m 1 e1ae85a`.
 
 ## The plan in one page
 
