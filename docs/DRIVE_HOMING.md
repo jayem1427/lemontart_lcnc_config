@@ -20,6 +20,8 @@ Done so far:
 | Index latch | `0x60B8 = 0x15` is accepted over SDO on slaves 0, 1, 2 (status `0x60B9 = 1`, armed) |
 | Install | `scripts/install-drive-homing.sh tpnext`: lcec v1.49.0, in-tree `cia402`, `cia402_homecomp` b13bf72 built for `~/src/linuxcnc-tpnext`. Old modules in `~/drive-homing-backup/20261128-161417/`. Stock 2.9.8 not installed |
 | Static check | Every `cia402.N.*`, `joint.N.cia-*` and `lcec.0.N.*` pin the HAL uses exists in the new modules; no other HAL file uses anything the merge removed |
+| First launch | Failed in HAL: the branch's new `x-home` signal (`joint.0.cia-home` ↔ `cia402.0.home`) collided with the X home **switch** signal of the same name. Renamed the four to `x/y/z/a-drive-home`. `scripts/hal_dryrun.sh` now loads the merged HAL cleanly up to the first task-only pin |
+| A | Back to home-in-place (`DRIVE_HOME_ENABLE = 0`): it is a bare motor |
 
 `~/linuxcnc-ethercat` was not on upstream: it was a fork (`grandixximo`, branch `tpnext-lcec`,
 v1.44.0 + 4 commits for the 64-bit HAL API). All four are in upstream v1.49.0, so nothing is
