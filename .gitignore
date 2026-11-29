@@ -81,3 +81,7 @@ logs/laser_hits/**/*.csv
 
 # Clunk / EtherCAT timing captures: committed compressed (plots, reports kept as-is)
 !logs/clunk/*.csv.gz
+
+# Drive homing surveys and home-vs-index repeatability runs (small, kept)
+!logs/drive_homing/
+!logs/drive_homing/*.csv
