@@ -13,7 +13,7 @@ homing, MQL flow override), so each one is a complete config you can launch.
 |---|--------|------------|--------------------|-------|
 | 1 | `fix-jog-after-job` | Clears the stuck jog flag so you can jog after a job without re-homing | No (HAL logic only) | Nothing |
 | 2 | `dev-tab-hub` | MORE tab that holds extra tabs; Teach Points is its first page | No | Nothing |
-| 3 | `dev-camera-probing` | Camera probe tab + two guarded probe macros | Yes, probe moves | T99 for the macro tests; camera, mount and `python3-opencv` for the rest |
+| 3 | `dev-camera-probing` | Camera probe tab (overhead camera, fiducials, SIMULATE mode) + two guarded probe macros | Yes, probe moves. SIMULATE moves nothing | Nothing for SIMULATE; T99 for the macro tests; the webcam on the enclosure, 9 marks and `python3-opencv` for the rest |
 
 `dev-teach-points` is the Teach Points tab on its own, as a top-level tab. Use
 it instead of #2 if you do not want the hub. Do not merge both: they put the
@@ -63,10 +63,12 @@ When a branch passes: `git checkout dev-jerk-testing && git merge <branch>`.
 
 - Changes: `user_tabs/cam_probe/`, `cam_probe_xy.ngc`, `cam_probe_z.ngc`,
   `num_aio=8` in `ethercat_mill.hal`, docs.
-- Test plan: nine steps in [CAMERA_PROBING.md](CAMERA_PROBING.md#test-plan-on-the-machine).
-  Steps 1 to 6 need no camera: they prove the macros in the air with a finger
-  on the stylus. Do those any time. Steps 7 to 9 need the camera mounted.
-- 30 tests run off the machine (`python3 probe_basic/user_tabs/cam_probe/tests/run_all.py`).
+- Test plan: steps 0 to 9 in [CAMERA_PROBING.md](CAMERA_PROBING.md#test-plan-on-the-machine).
+  Step 0 is SIMULATE: the whole flow on the real screen with a pretend camera
+  and machine, nothing moving. Steps 1 to 6 need no camera: they prove the
+  macros in the air with a finger on the stylus. Steps 7 to 9 need the camera
+  mounted and the marks on the table.
+- 36 tests run off the machine (`python3 probe_basic/user_tabs/cam_probe/tests/run_all.py`).
 - When the hub is in, this tab is a good candidate to live in MORE.
 
 ## Already on `dev-jerk-testing`, still not run on the machine
@@ -97,15 +99,18 @@ Each of these would have shown up on the machine as a confusing fault.
 
 | Plan | State | Waiting on |
 |------|-------|------------|
-| Camera probing: camera-only offset for thin sheet, bores and single edges, automatic outline | Listed in CAMERA_PROBING.md, not started | Phase 1 working on the machine |
+| Camera probing: bores and single edges, automatic outline, automatic fiducial finding, PARK button | Listed in CAMERA_PROBING.md, not started | Phase 1 working on the machine |
 | MQL ml/h readout from frequency and duty | Formula needs two measured points | The P/Q settings of the 3 mL in 3 min 27 s run, and one more timed run at a different setting |
-| MetalMusings/ecat issue "StepperOnline A6-EC field notes" | Text written, not posted | Your go-ahead |
 | Oscillation guard | Planned in OSCILLATION_GUARD.md | Separate work |
+
+## Decided
+
+- Camera: Logitech webcam fixed on top of the enclosure, so fiducials (2026-11-28).
+- Thinnest vacuum-table stock is 1/8 in: edge probing works, no camera-only mode needed.
+- MetalMusings/ecat issue: not posting.
 
 ## Questions only you can answer
 
-1. Camera: which webcam and where on the head it mounts. Needs manual focus
-   and exposure; everything else is flexible.
-2. Thinnest part you expect on the vacuum table. Under about 1.5 mm the 2 mm
-   stylus cannot get on the edge and the camera-only mode moves up the list.
-3. Hub or no hub, once you have seen MORE on the real screen.
+1. Hub or no hub, once you have seen MORE on the real screen.
+2. Where the nine fiducial marks go, and whether to make them permanent
+   (spot-drilled dimples) or tape.
