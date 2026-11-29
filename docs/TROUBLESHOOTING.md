@@ -60,6 +60,7 @@ errors.
 |---------|-------------|
 | No drive input responds | A CN1 cable is unplugged. Really: check it |
 | Axis homes the wrong way | Home input polarity (an inverter on a normally-open sensor), not the velocity sign |
+| An axis on drive homing homes with no fault but exactly 10 mm (one screw turn) off | It took the neighbouring index: the home switch's **release** edge is on the wrong side of, or too close to, an index. Happened on Y 2026-11-28 (switch hysteresis had grown from 0.08 to 1.04 mm). Check with `scripts/y_index_trial.py`; put the axis back on switch homing. [DRIVE_HOMING.md](DRIVE_HOMING.md#y-one-screw-turn-off-2026-11-28) |
 | Y "homes" without moving | The shared Y/Z home switch was already closed. HAL's ignore-until-open logic handles this. Don't add `HOME_IS_SHARED` |
 | Y runs away on REF ALL | `HOME_ABSOLUTE_ENCODER = 1`. Never use it here |
 | Tool setter only works after pressing Z home | It's on a different input than HAL expects. Trip each sensor and watch `halcmd` |
