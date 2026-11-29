@@ -5,7 +5,7 @@ Each cycle: lift Z, move a random few mm away, unhome and home Z, X, Y (one at a
 time), come back over the block, touch its top (Z), then run Probe Basic's ridge
 probes for the X and Y centers. Everything is logged in G54 with measure-only
 probing, so a shift of machine zero shows up 1:1 and no offset is changed.
-The same script on dev-jerk-testing (switch homing) gives the baseline.
+With DRIVE_HOME_ENABLE = 0 (switch homing) the same script gives the baseline.
 
 Setup (machine homed, block clamped in the vise, G54 roughly on the block):
   1. Load the touch probe (T99).

@@ -1,33 +1,26 @@
-# Roadmap: branches waiting for the machine
+# Roadmap: what is waiting for the machine
 
-**`dev-main` (2026-11-29): everything together, for testing as one machine.**
-It is `dev-jerk-testing` (jerk limiting, servo tuning, drive homing on X and
-Y, MQL, VISE STOP, everything done on the machine so far) + `dev-tab-hub` (the
-MORE tab with Teach Points) + `fix-jog-after-job` (JOG UNSTICK) + torque limits
-(`0x6072` = 80 % on every axis; [SERVO_TUNING.md](SERVO_TUNING.md#torque-limits)).
-Not included: `dev-camera-probing`. `dev-teach-points` and `dev-drive-homing`
-are covered by the above and were deleted.
+**Working branch: `dev-main` (2026-11-29).** Everything tested together:
+jerk limiting, servo tuning, drive homing on X and Y, MQL, VISE STOP, the
+MORE tab with Teach Points, JOG UNSTICK, and torque limits (`0x6072` = 80 % on
+every axis; [SERVO_TUNING.md](SERVO_TUNING.md#torque-limits)). It replaces
+`dev-jerk-testing`, `dev-tab-hub`, `fix-jog-after-job`, `dev-teach-points` and
+`dev-drive-homing`, which were all merged into it and deleted on 2026-11-29
+(`dev-jerk-testing`'s last commit was `a42ca8c`). `main` is the 2026-11-18
+state and has none of this.
 
-What has been built but not yet run on the mill, in the order to test it, and
-what is still only a plan. Written 2026-11-28. Update it when a branch is
-merged or dropped.
-
-Every branch below already contains the current `dev-jerk-testing` (drive
-homing, MQL flow override), so each one is a complete config you can launch.
+The one feature branch left is `dev-camera-probing` (based on the old
+`dev-jerk-testing`, so it lacks the torque limits, the MORE tab and JOG
+UNSTICK; merge `dev-main` into it before testing).
 
 ## Test order
 
-| # | Branch | What it is | Moves the machine? | Needs |
-|---|--------|------------|--------------------|-------|
-| 1 | `fix-jog-after-job` | Clears the stuck jog flag so you can jog after a job without re-homing | No (HAL logic only) | Nothing |
-| 2 | `dev-tab-hub` | MORE tab that holds extra tabs; Teach Points is its first page | No | Nothing |
-| 3 | `dev-camera-probing` | Camera probe tab (overhead camera, fiducials, SIMULATE mode) + two guarded probe macros | Yes, probe moves. SIMULATE moves nothing | Nothing for SIMULATE; T99 for the macro tests; the webcam on the enclosure, 9 marks and `python3-opencv` for the rest |
-
-`dev-teach-points` is the Teach Points tab on its own, as a top-level tab. Use
-it instead of #2 if you do not want the hub. Do not merge both: they put the
-same tab in two places.
-
-Smallest and safest first. Each can be merged without the others.
+| # | What | Where | Moves the machine? | Needs |
+|---|------|-------|--------------------|-------|
+| 1 | JOG UNSTICK: jog after a job without re-homing | `dev-main` | No (HAL logic only) | Nothing |
+| 2 | MORE tab with Teach Points | `dev-main` | No | Nothing |
+| 3 | Torque limits 80 % | `dev-main` | Yes: full-speed rapids in the air | Hand on the E-stop; see SERVO_TUNING.md |
+| 4 | Camera probe tab (overhead camera, fiducials, SIMULATE mode) + two guarded probe macros | `dev-camera-probing` | Yes, probe moves. SIMULATE moves nothing | Nothing for SIMULATE; T99 for the macro tests; the webcam on the enclosure, 9 marks and `python3-opencv` for the rest |
 
 ### How to try one, and how to back out
 
@@ -36,14 +29,14 @@ cd ~/linuxcnc/configs/ethercat_mill
 git fetch && git checkout <branch>        # try it
 scripts/hal_dryrun.sh                     # optional: HAL loads? (LinuxCNC closed)
 ./launch-tpnext.sh
-git checkout dev-jerk-testing             # back out: nothing else to undo
+git checkout dev-main                     # back out: nothing else to undo
 ```
 
 The launchers now delete leftover tab folders after a branch switch
 (`scripts/clean_stale_tabs.sh`), so switching back and forth does not stop
 Probe Basic from starting.
 
-When a branch passes: `git checkout dev-jerk-testing && git merge <branch>`.
+When a branch passes: `git checkout dev-main && git merge <branch>`.
 
 ### 1. `fix-jog-after-job`
 
@@ -51,7 +44,7 @@ When a branch passes: `git checkout dev-jerk-testing && git merge <branch>`.
   script, docs.
 - Before launching: `halcmd show pin motion.jog-stop` on the running tpnext
   build must list the pin. If it does not, LinuxCNC will not start on this
-  branch: stay on `dev-jerk-testing` and say so.
+  branch: delete the JOG UNSTICK block and say so.
 - Tests: five steps in [CONFIG_TOUR.md](CONFIG_TOUR.md#jog-unstick).
 - Not proven: *how* the flag gets stuck. If the problem comes back, run
   `scripts/jog_stuck_check.sh` before touching anything and keep the output.
@@ -79,7 +72,7 @@ When a branch passes: `git checkout dev-jerk-testing && git merge <branch>`.
 - 36 tests run off the machine (`python3 probe_basic/user_tabs/cam_probe/tests/run_all.py`).
 - When the hub is in, this tab is a good candidate to live in MORE.
 
-## Already on `dev-jerk-testing`, still not run on the machine
+## Already on `dev-main`, still not run on the machine
 
 | Feature | Check |
 |---------|-------|

@@ -73,7 +73,7 @@ their own machine: plain language, short sections, real values from the config.
 | Item | Value |
 |---|---|
 | Config repo | `/home/jon/linuxcnc/configs/ethercat_mill` → GitHub `jayem1427/lemontart_lcnc_config` (older Cursor paths say `~/Desktop/ethercat_mill`) |
-| Branches | `main` and `dev-jerk-testing` were consolidated on 2026-11-18 (same commit; both carry the tpnext INI). Work on `dev-jerk-testing`. `dev` was deleted (fully merged). `dev-no-limit-switches` is a local WIP snapshot. Old work is in `archive/*` tags. **Feature branches waiting for a machine test** (each already contains `dev-jerk-testing`): `fix-jog-after-job`, `dev-tab-hub` (includes Teach Points), `dev-teach-points`, `dev-camera-probing`. Test order and status: `docs/ROADMAP.md` |
+| Branches | **Work on `dev-main`** (2026-11-29): it merged `dev-jerk-testing`, `dev-tab-hub`, `fix-jog-after-job`, `dev-teach-points` and `dev-drive-homing`, which were then deleted (`dev-jerk-testing` ended at `a42ca8c`). `main` is the 2026-11-18 state. Feature branch waiting for a machine test: `dev-camera-probing` (merge `dev-main` into it first). `dev-no-limit-switches` is a local WIP snapshot. Old work is in `archive/*` tags. Status: `docs/ROADMAP.md` |
 | LinuxCNC | stock apt **2.9.8** (`launch.sh`, Desktop "Launch_Mill") **and** experimental **tpnext-ma** run-in-place build at `~/src/linuxcnc-tpnext` (`launch-tpnext.sh`, Desktop "EtherCAT Mill (tpnext / jerk)") |
 | OS / RT | Debian, PREEMPT_RT kernel 6.12.x-rt |
 | UI | Probe Basic 0.6.6 / QtPyVCP 5.1.0 (Debian pkg). Log: `~/qtpyvcp.log` |
@@ -271,5 +271,5 @@ their own machine: plain language, short sections, real values from the config.
   they're prox sensors, warm-up or supply voltage). Next tests: a fixed reference every session, a warm-up
   re-home with no restart, and restart vs power-cycle. The likely fix is index homing. Write-up:
   `logs/metrology/20261123_block/plots.html`. The T99 length (45.0422) is still unverified.
-- **The INI on `dev-jerk-testing` uses tpnext-only keys** (`TPMOD=tpnextmod`,
+- **The INI on `dev-main` uses tpnext-only keys** (`TPMOD=tpnextmod`,
   `PLANNER_TYPE`, `MAX_JERK`). Check that the stock `launch.sh` still starts before relying on it.

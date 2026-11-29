@@ -14,7 +14,7 @@ Channel layout (must match the ``cfg=`` string and nets in custom.hal):
       base+2  606C velocity, counts/s        (s32)  <- <ax>-vel-s32
       base+3  joint motor-pos-cmd, mm or deg (float)<- <ax>-pos-float-cmd
 
-Those signals exist on both dev-jerk-testing and dev-drive-homing, so the
+Those signals exist with and without drive homing, so the
 capture does not depend on how homing is done.
 
 ``sampler.0.enable`` is FALSE at rest so the FIFO stays empty. A capture
