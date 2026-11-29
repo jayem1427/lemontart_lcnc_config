@@ -139,8 +139,10 @@ def main():
         problems.append("machine is not ON")
     if s.interp_state != linuxcnc.INTERP_IDLE:
         problems.append("a program is running")
-    if not all(s.homed[:3]):
-        problems.append("X, Y and Z must all be homed first (REF ALL)")
+    if not s.homed[ax.n]:
+        problems.append("%s must be homed first (machine coordinates must be valid)" % a.axis)
+    elif not all(s.homed[:3]):
+        print("note: not every axis is homed; only %s moves, so that is fine" % a.axis)
     if s.spindle[0]["enabled"]:
         problems.append("spindle is on")
     if not lo <= far <= hi:
@@ -227,7 +229,8 @@ def main():
         "cycles: %d" % len(rows),
         "switch-to-index clearance: mean %.4f mm, range %.2f um, std %.2f um" % (mean, rng_um, sd_um),
         "  -> %s" % ("this is the latch's own noise floor" if a.no_rehome else
-                     "this spread is the switch-homing repeatability"),
+                     "this spread is the homing repeatability (switch or drive/index, "
+                     "whichever [JOINT_n] uses) measured against the index"),
         "index residue (latched count mod %d): %d .. %d, spread %d counts (%.2f um)  %s" % (
             CPR, min(res), max(res), max(res_c) - min(res_c), (max(res_c) - min(res_c)) / SCALE * 1000,
             "OK" if max(res_c) - min(res_c) <= 8 else "<-- NOT repeatable"),
