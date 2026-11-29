@@ -1,6 +1,6 @@
 /* VISE STOP - Probe Basic look, matched to the CONVERSATIONAL page:
-   page = PB's tab grey #818584, panels = the conversational panel gradient
-   with a 2px black border. PB grey gradient buttons with black borders, white
+   page = PB's tab grey #818584, panels = flat #636666 with a 2px black border
+   (the gradient is only on buttons). PB grey gradient buttons with black borders, white
    entry fields with black text, BebasKai.
    Colour only means state: green text = selected, amber = attention, red = blocked.
    REVERT: dark look (2026-11-27) was page #2e3436, panel #363b3d with a
@@ -15,10 +15,7 @@ QWidget#VISE {
 QFrame#panel {
     border: 2px solid black;
     border-radius: 6px;
-    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgb(81, 86, 85), stop:0.160246 rgb(83, 84, 91),
-        stop:0.489795 rgb(99, 102, 102), stop:0.699799 rgb(85, 88, 94),
-        stop:0.90444 rgb(77, 84, 86), stop:1 rgb(109, 115, 118));
+    background-color: #636666;  /* flat: gradients are for buttons only */
 }
 QFrame#panel QLabel { background: transparent; border: none; }
 

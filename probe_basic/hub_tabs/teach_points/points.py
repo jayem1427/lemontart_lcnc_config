@@ -6,7 +6,9 @@ No Qt and no LinuxCNC imports here, so it runs anywhere.
 
 Each point: group, name, codes (where the value lives), teach (how it gets
 set), used (what reads it), value(ctx) -> text, taught(ctx) -> True/False/None
-(None = always valid, nothing to teach).
+(None = always valid, nothing to teach). Points with an XY spot also have
+goto(ctx) -> (x, y) in G53 mm, or None while it isn't set; the tab's GO XY
+button rapids there (Z to G53 Z0 first, XY only).
 """
 
 import os
@@ -76,6 +78,33 @@ def _set(ctx, *nums):
     return any(abs(ctx.v(n)) > 1e-4 for n in nums)
 
 
+def _num(text):
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _var_xy(x, y, need=None):
+    """goto for a point stored in two #params (G53). None until taught."""
+    def go(c):
+        if not _set(c, *(need or (x, y))):
+            return None
+        return c.v(x), c.v(y)
+    return go
+
+
+def _wcs_origin(base):
+    """Where X0 Y0 of that work offset is, in G53 (adds an active G92)."""
+    def go(c):
+        if not _set(c, base, base + 1, base + 2):
+            return None
+        g92 = c.v(5210) >= 0.5
+        return (c.v(base) + (c.v(5211) if g92 else 0.0),
+                c.v(base + 1) + (c.v(5212) if g92 else 0.0))
+    return go
+
+
 def _wcs_point(i):
     base = 5221 + 20 * i
     name = WCS[i]
@@ -87,6 +116,7 @@ def _wcs_point(i):
         value=lambda c, b=base: _xyz(c, b, b + 1, b + 2) + (
             "  R {:.3f}".format(c.v(b + 9)) if abs(c.v(b + 9)) > 1e-6 else ""),
         taught=lambda c, b=base: _set(c, b, b + 1, b + 2),
+        goto=_wcs_origin(base),
         active=lambda c, n=i + 1: int(round(c.v(5220))) == n,
         optional=True)
 
@@ -97,11 +127,11 @@ POINTS = [
          teach="REF ALL. A joint with DRIVE_HOME_ENABLE = 1 homes on its encoder index, "
                "the rest on their switch. Offsets are measured, see DRIVE_HOMING.md",
          used="Everything in G53",
-         value=lambda c: "OFFSETS  X {}  Y {}  Z {}   INDEX HOMING  X {}  Y {}  Z {}".format(
+         value=lambda c: "X {}  Y {}  Z {}   INDEX: {}".format(
              c.ini("JOINT_0", "HOME_OFFSET"), c.ini("JOINT_1", "HOME_OFFSET"),
              c.ini("JOINT_2", "HOME_OFFSET"),
-             *[{"1": "ON", "0": "OFF"}.get(c.ini("JOINT_%d" % j, "DRIVE_HOME_ENABLE", "0"), "?")
-               for j in (0, 1, 2)]),
+             " ".join(a for j, a in enumerate("XYZ")
+                      if c.ini("JOINT_%d" % j, "DRIVE_HOME_ENABLE", "0") == "1") or "NONE"),
          taught=lambda c: None),
     dict(group="MACHINE", name="PARK AFTER HOMING",
          codes="INI [JOINT_n] HOME",
@@ -109,6 +139,8 @@ POINTS = [
          used="Where each axis stops after REF ALL",
          value=lambda c: "X {}  Y {}  Z {}".format(
              c.ini("JOINT_0", "HOME"), c.ini("JOINT_1", "HOME"), c.ini("JOINT_2", "HOME")),
+         goto=lambda c: (lambda x, y: (x, y) if x is not None and y is not None else None)(
+             _num(c.ini("JOINT_0", "HOME")), _num(c.ini("JOINT_1", "HOME"))),
          taught=lambda c: None),
     dict(group="MACHINE", name="SOFT LIMITS",
          codes="INI [AXIS_*] MIN_LIMIT / MAX_LIMIT",
@@ -126,12 +158,14 @@ POINTS = [
          used="M600: where the spindle waits for you to swap the tool",
          value=lambda c: "X {:.3f}  Y {:.3f}  Z {:.3f}".format(
              c.load.get("x", 0), c.load.get("y", 0), c.load.get("z", 0)) if c.load else "?",
+         goto=lambda c: (c.load["x"], c.load["y"]) if "x" in c.load and "y" in c.load else None,
          taught=lambda c: bool(c.load)),
     dict(group="TOOL CHANGE (G53 MM)", name="TOOL SETTER POSITION",
          codes="#5181 #5182 #5183  (G30)",
          teach="Jog over the setter, Tool page: SET TOOL TOUCH OFF POS (G30.1)",
          used="M600 length probe, GO TO G30",
          value=lambda c: _xyz(c, 5181, 5182, 5183),
+         goto=_var_xy(5181, 5182),
          taught=lambda c: _set(c, 5181) and _set(c, 5182)),
     dict(group="TOOL CHANGE (G53 MM)", name="SPINDLE NOSE ZERO",
          codes="#3010",
@@ -144,6 +178,7 @@ POINTS = [
          teach="MDI G28.1 at the spot (unused here: GO TO HOME goes to the park position)",
          used="G28 in a program",
          value=lambda c: _xyz(c, 5161, 5162, 5163),
+         goto=_var_xy(5161, 5162, need=(5161, 5162, 5163)),
          taught=lambda c: _set(c, 5161, 5162, 5163), optional=True),
 
     dict(group="PROBE (T99)", name="PROBE TOOL NUMBER",
@@ -164,6 +199,7 @@ POINTS = [
          teach="Laser Setter tab: CAPTURE BEAM",
          used="Laser diameter measurement",
          value=lambda c: _xyz(c, 5501, 5502),
+         goto=_var_xy(5501, 5502),
          taught=lambda c: _set(c, 5501) and _set(c, 5502)),
     dict(group="LASER SETTER (G53 MM)", name="BEAM Z",
          codes="#5504",
@@ -218,11 +254,12 @@ def markdown():
     lines = []
     for title, pts in groups():
         lines += ["", "## " + title.title().replace("G53 Mm", "G53 mm").replace("T99", "T99"), "",
-                  "| Point | Code | How to teach it | Used by | Value in the repo |",
-                  "|---|---|---|---|---|"]
+                  "| Point | Code | How to teach it | Used by | GO XY | Value in the repo |",
+                  "|---|---|---|---|---|---|"]
         for p in pts:
-            lines.append("| {} | `{}` | {} | {} | {} |".format(
+            lines.append("| {} | `{}` | {} | {} | {} | {} |".format(
                 p["name"].title(), p["codes"], p["teach"], p["used"],
+                "yes" if "goto" in p else "",
                 p["value"](ctx) if state(p, ctx) != "empty" else "not set"))
     return "\n".join(lines) + "\n"
 

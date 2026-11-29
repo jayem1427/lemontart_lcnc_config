@@ -1,6 +1,7 @@
 /* TEACH POINTS - Probe Basic CONVERSATIONAL look (same as vise_stop.qss):
-   page #818584, gradient panels with a 2px black border, BebasKai.
-   Colour only means state: white = taught, amber = needs teaching,
+   page #818584, flat #636666 panels with a 2px black border, BebasKai.
+   Gradient only on buttons.
+   Colour only means state: white = taught, amber = needs teaching (or a GO XY waiting for CONFIRM),
    grey = optional and unset, green = the active work offset. */
 
 QWidget#TEACH { background-color: #818584; color: rgb(238, 238, 236); font: 13pt "BebasKai"; }
@@ -9,10 +10,7 @@ QScrollArea, QWidget#scrollBody { background: transparent; border: none; }
 QFrame#panel {
     border: 2px solid black;
     border-radius: 6px;
-    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgb(81, 86, 85), stop:0.160246 rgb(83, 84, 91),
-        stop:0.489795 rgb(99, 102, 102), stop:0.699799 rgb(85, 88, 94),
-        stop:0.90444 rgb(77, 84, 86), stop:1 rgb(109, 115, 118));
+    background-color: #636666;  /* flat: gradients are for buttons only */
 }
 QFrame#panel QLabel { background: transparent; border: none; }
 
@@ -21,12 +19,11 @@ QLabel#panelTitle {
     padding: 4px 12px 2px 12px;
     border-bottom: 1px solid black;
 }
-QLabel#colHead { color: #babdb6; font: 11pt "BebasKai"; }
-QLabel#ptName  { color: white; font: 13pt "BebasKai"; }
-QLabel#ptCode  { color: #8ae234; font: 12pt "DejaVu Sans Mono"; }
-QLabel#ptTeach { color: #d3d7cf; font: 11pt "BebasKai"; }
+QLabel#panelNote { color: #d3d7cf; font: 11pt "BebasKai"; padding: 2px 12px 0 12px; }
+QLabel#ptName  { color: white; font: 12pt "BebasKai"; }
+QLabel#ptMeta  { color: #d3d7cf; font: 10pt "BebasKai"; }
 
-QLabel#ptValue { color: white; font: 14pt "BebasKai"; }
+QLabel#ptValue { color: white; font: 13pt "BebasKai"; }
 QLabel#ptValue[state="missing"] { color: #fcaf3e; }
 QLabel#ptValue[state="empty"]   { color: #9a9e9f; }
 QLabel#ptValue[state="active"]  { color: #8ae234; }
@@ -42,3 +39,6 @@ QPushButton {
     font: 13pt "BebasKai"; min-height: 30px;
 }
 QPushButton:pressed { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #5a5f61, stop:1 #2e3436); }
+QPushButton:disabled { color: #6e7273; }
+QPushButton#btnGo { font: 12pt "BebasKai"; min-height: 24px; max-height: 24px; padding: 0 10px; min-width: 64px; }
+QPushButton#btnGo[armed="true"] { color: #fcaf3e; }
