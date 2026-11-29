@@ -48,7 +48,8 @@ class W(object, metaclass=_Meta):
     def checkedId(self):
         on = [i for w, i in self._children if w.isChecked()]
         return on[0] if on else -1
-    def addWidget(self, w, *a): self._children.append((w, None))
+    def addWidget(self, w, *a):
+        self._children.append((w, None)); return len(self._children) - 1
     def isVisible(self): return True
     def width(self): return 1100
     def height(self): return 603

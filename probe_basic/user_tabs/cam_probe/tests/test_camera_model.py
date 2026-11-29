@@ -75,19 +75,65 @@ def test_head_rejects_bad_input():
     m = cm.fit_head_camera(target, zs, shots)
     expect_error(lambda: m.pixel_to_machine((1, 1), (0, 0), z1, zs + 200), "above the lens")
 
-def test_fixed_camera():
-    H = np.array([[0.31, 0.02, -40.0], [-0.015, -0.30, 330.0], [1e-5, 2e-5, 1.0]])
-    px = np.array([[200, 150], [1700, 180], [1650, 950], [250, 900], [960, 540], [600, 300]], float)
-    xy = cm._apply_h(H, px)
-    m = cm.fit_fixed_camera(px, xy, table_z=-180.0, cam_height=600.0)
-    assert np.allclose(m.pixel_to_machine((1000, 400)), cm._apply_h(H, (1000, 400))[0], atol=1e-6)
-    top = m.pixel_to_machine((1500, 300), surface_z=-150.0)        # 30 mm tall part
-    flat = m.pixel_to_machine((1500, 300))
-    cam = np.array(m.d["cam_xy"])
-    assert np.allclose(top - cam, (flat - cam) * 570.0 / 600.0)
-    assert np.allclose(m.machine_to_pixel(top, surface_z=-150.0), (1500, 300), atol=1e-6)
-    expect_error(lambda: cm.fit_fixed_camera(px[:3], xy[:3], 0, 600), "at least 4")
-    expect_error(lambda: cm.fit_fixed_camera(px, xy, 0, 0.6), "in mm")
+def fixed_setup(look_at=(58.0, 45.0), k1=-0.06):
+    import cam_sim
+    w = cam_sim.SimWorld()                 # only its marks and table height are used here
+    cam = cam_sim.TrueCamera((60.0, -40.0, w.table_z + 760.0), (look_at[0], look_at[1], w.table_z), k1=k1)
+    px = cam.project([(x, y, w.table_z) for x, y in w.marks])
+    return w, cam, px
+
+def test_fixed_exact_with_lens_term_and_tilt():
+    w, cam, px = fixed_setup()
+    m = cm.fit_fixed_camera(px, w.marks, w.table_z, cam_height=760.0)
+    assert abs(m.d["k1"] + 0.06) < 1e-4 and m.d["rms_mm"][0] < 1e-4 and m.d["position_from"] == "tilt"
+    assert np.allclose(m.d["cam_xy"], (60.0, -40.0), atol=0.05)
+    # points on the table and on top of parts of different heights, anywhere in view
+    for pt in ((100, 100, 0.0), (250, -150, 25.0), (-180, 220, 12.7), (330, 280, 3.2)):
+        z = w.table_z + pt[2]
+        p = cam.project([(pt[0], pt[1], z)])[0]
+        assert np.linalg.norm(m.pixel_to_machine(p, surface_z=z) - pt[:2]) < 0.01
+        assert np.linalg.norm(m.machine_to_pixel(pt[:2], surface_z=z) - p) < 0.01
+    assert 0.4 < m.mm_per_pixel() < 0.7
+
+def test_fixed_parallax_matters():
+    w, cam, px = fixed_setup()
+    m = cm.fit_fixed_camera(px, w.marks, w.table_z, cam_height=760.0)
+    p = cam.project([(300.0, 250.0, w.table_z + 25.0)])[0]            # top of a 25 mm part, far corner
+    wrong = m.pixel_to_machine(p)                                      # treated as if on the table
+    assert np.linalg.norm(wrong - (300.0, 250.0)) > 5.0                # that is why the top is touched first
+
+def test_fixed_straight_down_uses_centre():
+    w, cam, px = fixed_setup(look_at=(60.0, -39.9))
+    m = cm.fit_fixed_camera(px, w.marks, w.table_z, cam_height=760.0)
+    assert m.d["position_from"] == "centre" and np.allclose(m.d["cam_xy"], (60.0, -40.0), atol=1.0)
+
+def test_fixed_click_noise_stays_inside_probe_clearance():
+    w, cam, px = fixed_setup()
+    worst = 0.0
+    for trial in range(60):
+        m = cm.fit_fixed_camera(px + rng.normal(0, 1.0, px.shape), w.marks, w.table_z, cam_height=740.0)
+        for pt in ((250, -150, 25.0), (-180, 220, 12.7), (70, 40, 3.2)):
+            z = w.table_z + pt[2]
+            worst = max(worst, np.linalg.norm(m.pixel_to_machine(cam.project([(pt[0], pt[1], z)])[0],
+                                                                  surface_z=z) - pt[:2]))
+    assert worst < 4.0, worst            # 1 px clicks, tape 20 mm off: still half the 8 mm clearance
+
+def test_fixed_four_marks_and_rejections():
+    w, cam, px = fixed_setup(k1=0.0)
+    idx = [0, 2, 6, 8]
+    m = cm.fit_fixed_camera(px[idx], [w.marks[i] for i in idx], w.table_z, cam_height=760.0)
+    assert m.d["k1"] == 0.0 and m.d["n_shots"] == 4
+    assert np.linalg.norm(m.pixel_to_machine(cam.project([(60, 30, w.table_z)])[0]) - (60, 30)) < 0.01
+    expect_error(lambda: cm.fit_fixed_camera(px[:3], w.marks[:3], w.table_z, 760.0), "at least 4")
+    expect_error(lambda: cm.fit_fixed_camera(px, w.marks, w.table_z, None), "camera height")
+    expect_error(lambda: cm.fit_fixed_camera(px, w.marks, w.table_z, 7.6), "camera height")
+    near = [(x * 0.1, y * 0.1) for x, y in w.marks]
+    expect_error(lambda: cm.fit_fixed_camera(px, near, w.table_z, 760.0), "too close together")
+    bad = px.copy(); bad[4] += (60.0, -45.0)                           # one mark clicked in the wrong place
+    expect_error(lambda: cm.fit_fixed_camera(bad, w.marks, w.table_z, 760.0), "disagree")
+    swapped = px.copy(); swapped[[0, 1]] = swapped[[1, 0]]             # two marks clicked in the wrong order
+    expect_error(lambda: cm.fit_fixed_camera(swapped, w.marks, w.table_z, 760.0), "disagree")
+    expect_error(lambda: m.pixel_to_machine((900, 500), surface_z=w.table_z + 800.0), "above the camera")
 
 def test_save_load():
     M, p0, c, D1, target, zs, z1, shots = truth_head()

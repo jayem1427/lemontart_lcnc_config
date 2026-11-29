@@ -94,7 +94,10 @@ errors.
 | CAMERA PROBE: "no contact - the edge is not where it was drawn" | Box drawn too far out, or the calibration is off. Click the calibration mark on the CALIBRATE page to check it; raise SEARCH PAST EDGE |
 | CAMERA PROBE: "part is too thin to probe on its edge" | The stylus ball cannot get below the top edge without going within 0.3 mm of the table. See [CAMERA_PROBING.md](CAMERA_PROBING.md#thin-parts-on-the-vacuum-table) |
 | CAMERA PROBE: "tripped off its line", nothing set | The probe did not travel the planned direction. Stop and run test-plan steps 4 and 5 in CAMERA_PROBING.md before trusting it |
-| CAMERA PROBE outline lands beside the part after the camera was bumped or refocused | Recalibrate (CALIBRATE page, 5 minutes) |
+| CAMERA PROBE outline lands beside the part after the camera was bumped or refocused | Recalibrate (CALIBRATE page). With permanent dimple marks it is only the clicking. If it drifts on its own, autofocus is still on |
+| CAMERA PROBE: "marks disagree by ... mm" when solving | Two marks were clicked out of order, or one was touched in the wrong place. START OVER, or UNDO back to the wrong click |
+| CAMERA PROBE: "no contact" on a part that sits at an angle | A dragged box cannot hug a turned part. Click its four corners instead |
+| CAMERA PROBE: "the picture size changed since calibration" | The camera is now giving a different resolution (another program had it, or a different USB port or mode). Fix that or calibrate again |
 
 ## Spindle and coolant
 
