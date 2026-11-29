@@ -62,7 +62,7 @@ their own machine: plain language, short sections, real values from the config.
    overwrite bench tuning every time LinuxCNC starts, and Jon lost work to this
    twice. The only exceptions he approved are `0x2001:0x11 = 3` (speed
    observer), the 6065/6066 fault windows, and the 6072 torque limits (2026-11-29,
-   branch `dev-main`: X/Y 150 %, Z 200 %).
+   branch `dev-main`: 80 % on every axis).
 7. **DC clock mode is M2R (`refClockSyncCycles="-1"`).** R2M made the whole
    machine vibrate violently on enable.
 8. **Before any `net`/`setp` change, check who already owns the pin or signal**

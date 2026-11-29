@@ -3,10 +3,10 @@
 **`dev-main` (2026-11-29): everything together, for testing as one machine.**
 It is `dev-jerk-testing` (jerk limiting, servo tuning, drive homing on X and
 Y, MQL, VISE STOP, everything done on the machine so far) + `dev-tab-hub` (the
-MORE tab) + torque limits (`0x6072`: X/Y 150 %, Z 200 %;
-[SERVO_TUNING.md](SERVO_TUNING.md#torque-limits)). It does **not** include
-`fix-jog-after-job`, `dev-camera-probing` or `dev-teach-points`.
-`dev-drive-homing` is fully contained in `dev-jerk-testing` and can be deleted.
+MORE tab with Teach Points) + `fix-jog-after-job` (JOG UNSTICK) + torque limits
+(`0x6072` = 80 % on every axis; [SERVO_TUNING.md](SERVO_TUNING.md#torque-limits)).
+Not included: `dev-camera-probing`. `dev-teach-points` and `dev-drive-homing`
+are covered by the above and were deleted.
 
 What has been built but not yet run on the mill, in the order to test it, and
 what is still only a plan. Written 2026-11-28. Update it when a branch is

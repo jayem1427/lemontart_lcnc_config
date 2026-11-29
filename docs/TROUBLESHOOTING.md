@@ -47,7 +47,7 @@ errors.
 | "joint 3 amplifier fault" at startup or mid-tune, drive error `0x8611` (following error) | The unconnected A motor tripped its 0.5° window. A's `6065` is widened to 3641 counts (10°) in `ethercat-conf.xml`. Put it back to 182 when A is reconnected. Read a drive's last error with `ethercat upload -p 3 -t uint16 0x603F 0` |
 | Machine turns off right after enable | Software E-stop open (slave 3 DI1), a drive fault, or a VFD fault code of 64/92 |
 | Drive fault Er47.0 | Following error over 0.5 mm for 250 ms. Tune, or check for binding. See [CONFIG_TOUR.md](CONFIG_TOUR.md#following-error) |
-| Er47.0 on fast rapids only, axis moves freely by hand (`dev-main`) | The axis needed more than its torque limit (`0x6072`: X/Y 150 %, Z 200 %). Raise that axis's limit, see [SERVO_TUNING.md](SERVO_TUNING.md#torque-limits) |
+| Er47.0 on fast rapids only, axis moves freely by hand (`dev-main`) | The axis needed more than its torque limit (`0x6072`: 80 % on every axis). Raise that axis's limit, see [SERVO_TUNING.md](SERVO_TUNING.md#torque-limits) |
 | Drive tuning lost on every restart | Gain SDOs in `ethercat-conf.xml`. Remove them |
 | Can't jog Z before homing | The saved position (`position.txt`) is outside the soft limits |
 | A 100 mm move never reaches full speed | Stock 2.9 planner gives only half acceleration under `G64`. Test with `G61` |
