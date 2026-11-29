@@ -159,7 +159,7 @@ net x-amp-enable       joint.0.cia-enable-out       => cia402.0.enable
 # If the machine faults at enable with no drive alarm, comment these four drv-fault nets out.
 net x-amp-fault        cia402.0.drv-fault           => joint.0.amp-fault-in
 
-net x-home             joint.0.cia-home            <=> cia402.0.home
+net x-drive-home       joint.0.cia-home            <=> cia402.0.home
 net x-stat-homed       cia402.0.stat-homed          => joint.0.cia-stat-homed
 net x-stat-homing      cia402.0.stat-homing         => joint.0.cia-stat-homing
 net x-stat-home-err    cia402.0.stat-homing-error   => joint.0.cia-stat-homing-error
@@ -197,7 +197,7 @@ net y-amp-enable       joint.1.cia-enable-out       => cia402.1.enable
 # If the machine faults at enable with no drive alarm, comment these four drv-fault nets out.
 net y-amp-fault        cia402.1.drv-fault           => joint.1.amp-fault-in
 
-net y-home             joint.1.cia-home            <=> cia402.1.home
+net y-drive-home       joint.1.cia-home            <=> cia402.1.home
 net y-stat-homed       cia402.1.stat-homed          => joint.1.cia-stat-homed
 net y-stat-homing      cia402.1.stat-homing         => joint.1.cia-stat-homing
 net y-stat-home-err    cia402.1.stat-homing-error   => joint.1.cia-stat-homing-error
@@ -239,7 +239,7 @@ net z-amp-enable       joint.2.cia-enable-out       => cia402.2.enable
 # If the machine faults at enable with no drive alarm, comment these four drv-fault nets out.
 net z-amp-fault        cia402.2.drv-fault           => joint.2.amp-fault-in
 
-net z-home             joint.2.cia-home            <=> cia402.2.home
+net z-drive-home       joint.2.cia-home            <=> cia402.2.home
 net z-stat-homed       cia402.2.stat-homed          => joint.2.cia-stat-homed
 net z-stat-homing      cia402.2.stat-homing         => joint.2.cia-stat-homing
 net z-stat-home-err    cia402.2.stat-homing-error   => joint.2.cia-stat-homing-error
@@ -280,7 +280,7 @@ net a-amp-enable       joint.3.cia-enable-out       => cia402.3.enable
 # If the machine faults at enable with no drive alarm, comment these four drv-fault nets out.
 net a-amp-fault        cia402.3.drv-fault           => joint.3.amp-fault-in
 
-net a-home             joint.3.cia-home            <=> cia402.3.home
+net a-drive-home       joint.3.cia-home            <=> cia402.3.home
 net a-stat-homed       cia402.3.stat-homed          => joint.3.cia-stat-homed
 net a-stat-homing      cia402.3.stat-homing         => joint.3.cia-stat-homing
 net a-stat-home-err    cia402.3.stat-homing-error   => joint.3.cia-stat-homing-error
