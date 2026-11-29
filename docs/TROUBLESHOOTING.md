@@ -86,6 +86,8 @@ errors.
 | Spindle runs backwards | M3/M4 swap in `custom.hal` (look for `REVERT:`) |
 | Program waits too long after M3 | The 5 s at-speed delay in `custom.hal` |
 | RPM gauge in Probe Basic blank | `probe_basic_postgui.hal` must net `spindle-speed-in` |
+| MQL tab FLOW OVERRIDE shows "HAL OFFLINE", buttons greyed | The tab couldn't read `mult2.16.in1` with `halcmd` (LinuxCNC not running, or `coolant.hal` not loaded). It re-reads each time the tab is shown |
+| More or less oil than the program asks for | FLOW OVERRIDE on the MQL tab isn't 100 % (the header pill shows `× N %`). It stays through tool changes until reset or a LinuxCNC restart |
 | Coolant sprays for 5 s then stops | The coil isn't being rewritten. The Microject's watchdog turned it off |
 | Injector never fires | Coil address 0 vs 1 (`FIRST_ELEMENT`), 24 V missing, or the injector is on a different port |
 
