@@ -1,0 +1,16 @@
+# drive home A, 2026-11-28T17:22:30
+result: HOMED
+capture: 30456 samples at 1000 Hz, ok
+drive following error (60F4): max 873 counts = 2.3978 deg over the whole home
+torque: max 4 % rated
+hand-back (command re-synced at t = 29.881 s, step 99.9973 deg, expected: the drive's new zero):
+  in the 50 ms before / 250 ms after it: drive following error max 7 counts (0.0192 deg), torque max 2 %
+  verdict: CLEAN
+drive position after homing, before LinuxCNC's final move would be 0 counts at the index;
+  now (after the move to HOME): raw 4 counts, joint -0.0082 deg, homed=True
+statusword at the end: 0x9637 (bit10 1, bit12 1, bit13 0, bit15 1); last drive error 603F: 0x0000 0
+events:
+    0.372 s  home requested
+    0.381 s  cia-state 2, drive opmode 6
+   29.908 s  cia-state 0, drive opmode 8
+   29.909 s  homed, final move finished
