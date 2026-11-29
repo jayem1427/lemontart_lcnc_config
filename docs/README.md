@@ -36,6 +36,7 @@ you're working on.
 | [ONE_CLICK_TUNING.md](ONE_CLICK_TUNING.md) | How the automatic tuner works and how to read its journal |
 | [INERTIA_TUNING.md](INERTIA_TUNING.md) | Measuring the inertia ratio (work in progress) |
 | [SERVO_TUNING_LLM.md](SERVO_TUNING_LLM.md) | Prompt to give an AI for tuning help |
+| [OSCILLATION_GUARD.md](OSCILLATION_GUARD.md) | Plan for a realtime guard that turns the machine off when an axis oscillates (not built), and the record of every vibration and loss of control so far |
 | [SERVO_SWAP.md](SERVO_SWAP.md) | Using a different servo drive (e.g. Leadshine EL8-EC): what's A6-specific and what to replace |
 
 ## For AI assistants (and the curious)

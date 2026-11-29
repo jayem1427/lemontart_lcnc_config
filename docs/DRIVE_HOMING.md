@@ -1,12 +1,12 @@
 # Drive homing: home switch, then encoder index, inside the A6-EC drives
 
-**Status (2026-11-28, night): X homes on its encoder index (drive homing). Y and Z home on their
-switches. A homes in place.** The module bug that caused the vibration is patched and tested.
+**Status (2026-11-28, late night): X and Y home on their encoder index (drive homing). Z homes on
+its switch. A homes in place.** The module bug that caused the vibration is patched and tested.
 
 | Axis | Homing now | Why |
 |---|---|---|
 | X | **Drive homing, method 5**, `HOME_OFFSET = -3.5782` | Works. 10 homes land within 0.23 µm (σ 0.07); switch homing was 24.3 µm (σ 6.8). Switch edge to index 1.35 mm, switch hysteresis 0.05–0.1 mm, unchanged all day |
-| Y | Switch | Drive homing ran cleanly but landed exactly 10 mm off, every time. The Y switch now has 1.04 mm of hysteresis and its release edge is 0.45 mm from an index. See "Y: one screw turn off" |
+| Y | **Drive homing, method 5**, `HOME_OFFSET = 8.5167`, parks at `HOME = 10` | Works since the home switch was re-fixed 5.617 mm toward +Y that evening. 20 homes within 0.46 µm (σ 0.11); switch homing was 22–29 µm. Release edge to index 3.83 mm, previous index 6.17 mm behind. Its first attempt landed 10 mm off: see "Y: one screw turn off" |
 | Z | Switch | Its switch is not wired to the Z drive (one jumper, see Hardware prep). Index 7.01 mm from the edge: ideal once wired |
 | A | In place | Bare motor. Used as the bench test: drive-homed cleanly alone and inside REF ALL |
 
@@ -19,7 +19,11 @@ switches. A homes in place.** The module bug that caused the vibration is patche
 | X drive home under capture | Following error max 24 counts over the home, 19 at the hand-back (command step 3.58 mm), torque 19 % |
 | X, 10 drive homes vs the index (`home_index_repeat.py X`) | Index at G53 −3.5784 every time, range 0.23 µm, σ 0.07 µm. Raw count at X0: 46901–46905 (46900 predicted) |
 | Y drive home | No fault, clean hand-back (command step 134 mm, following error 172 counts), but home is +10.06 mm off |
-| Guarded REF ALL after the final config (`guarded_home_all.py --run`) | All homed in 12 s, guard never tripped. Peak drive following error X 27, Y 507, Z 1630 counts (Z and Y are their normal fast switch searches) |
+| Guarded REF ALL with X on its drive, Y on its switch | All homed in 12 s, guard never tripped. Peak drive following error X 27, Y 507, Z 1630 counts (Z and Y are their normal fast switch searches) |
+| Y drive home after the switch was moved (`y_index_trial.py`) | Correct index: switch closes at Y 3.591 (3.593 predicted). 6.3 s, 6.45 mm creep, following error max 233 counts |
+| Guarded REF ALL with X and Y on their drives | All homed in 22 s, guard never tripped. Peak X 21, Y 204, Z 1626 counts. Raw at home: X 46902 (46900), Y 19445 (19442) |
+| X, 20 drive homes vs the index | Range 0.30 µm, σ 0.09 µm |
+| Y, 20 drive homes vs the index | Range 0.46 µm, σ 0.11 µm |
 
 `home_index_repeat.py` measures against the encoder the drive homes with, so it shows how well
 the *homing* repeats, not thermal growth or anything between the motor and the table. The block
@@ -71,10 +75,32 @@ closing edge, which moved only 68 µm. Drive homing depends on the release edge,
 or speed setting changes where a switch releases. The other method that uses the closing edge
 (mode 6) takes the index 9.4 mm *inside* the switch zone, toward the hard stop, with unknown room.
 
-**To turn Y on later:** look at the switch and flag, then `home_index_repeat.py Y --run` and
-sweep the edges (the trial block in `y_index_trial.py` shows how). Wanted: hysteresis back near
-0.1 mm and the release edge 2–8 mm from an index (move the flag about 4 mm). Then the
-`[JOINT_1]` comment lists the values.
+**How it was resolved (same evening).** Jon found the switch loose (one of its two bolts is
+stripped), moved it a few mm toward +Y and tightened the remaining bolt. The Y drive had stayed
+powered, so its position count still held the old frame (`y = (raw + 131072) / 13107.2 − 1.4833`):
+
+| Measured after the move, in the unchanged machine frame | Value |
+|---|---|
+| Switch moved | +5.617 mm |
+| Closes / opens | 3.593 / 4.684 mm. Hysteresis still 1.09 mm |
+| Indexes | −1.4833 and 8.5167 |
+| Index the drive takes (first after the switch opens) | 8.5167, 3.83 mm ahead; the previous one is 6.17 mm behind |
+
+So the ~1 mm of hysteresis is how this switch behaves, not a sign of looseness, and my 0.08 mm
+reading that afternoon was wrong (X's switch really is 0.05–0.1 mm). It did not matter once the
+release edge was mid-turn. `HOME_OFFSET = 8.5167` put machine Y zero back where it was (the
+switch closes at 3.591 after a drive home, 3.593 predicted), so stored Y positions stayed valid.
+
+Two side effects of the move:
+- **Y parks at `HOME = 10`**, and GO TO HOME (`go_to_home.ngc`) goes to `G53 X0 Y10`. The old Y0
+  is 3.6 mm inside the switch zone.
+- **Below about Y 4.7 the Y switch holds the shared Y/Z home bus closed.** If Y sits there at
+  REF ALL, Z's HAL logic ignores the bus "until it opens" and Z keeps searching upward. Y's
+  drive home is guarded against a closed bus; **Z's switch home is not**. Jog Y past 5 before a
+  REF ALL, or add the same abort for Z (not done).
+
+If the switch moves again (one bolt): `scripts/home_index_repeat.py Y --run` gives the new
+clearance; under 2 mm either way means move it or change `HOME_OFFSET` to the other index.
 
 ## Tools added during the bring-up
 
