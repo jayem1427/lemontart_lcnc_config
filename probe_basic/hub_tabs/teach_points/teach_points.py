@@ -1,9 +1,9 @@
 """
 TEACH POINTS - every taught position on the mill on one page.
 
-Shows each point's current value, the code it lives in (a #param in
-linuxcnc.var, an INI key or a macro constant) and how to teach it. Nothing here
-changes a value.
+One line per point: name, value, GO XY. Tap a line and the bar at the bottom
+shows the code it lives in (a #param in linuxcnc.var, an INI key or a macro
+constant) and how to teach it. Nothing here changes a value.
 
 GO XY (points with an XY spot): tap once, the button turns to CONFIRM for 3 s,
 tap again to move. It runs o<teach_go_xy>: G53 Z0 (top of travel) first, then a
@@ -28,8 +28,8 @@ import linuxcnc
 from qtpy import uic
 from qtpy.QtCore import Qt, QTimer
 from qtpy.QtGui import QFontDatabase
-from qtpy.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
-                            QScrollArea, QVBoxLayout, QWidget)
+from qtpy.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+                            QVBoxLayout, QWidget)
 
 from qtpyvcp.utilities import logger
 
@@ -44,12 +44,34 @@ _spec = importlib.util.spec_from_file_location("teach_points_data", os.path.join
 points = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(points)
 
-# Three columns: machine + tool change | probe + laser + vise stop | work offsets.
+# Three equal columns: machine + tool change | probe + laser + vise stop | work offsets.
 COLUMNS = (("MACHINE", "TOOL CHANGE (G53 MM)"),
            ("PROBE (T99)", "LASER SETTER (G53 MM)", "VISE STOP"),
            ("WORK OFFSETS (G53 MM)",))
-COLUMN_STRETCH = (30, 33, 22)
-WCS_NOTE = "GREEN = ACTIVE.  TEACH: PROBE SCREEN, SET Z OR G10 L2.  GO XY GOES TO X0 Y0 OF THAT OFFSET"
+NAME_W, CELL_W, GO_W, ROW_H = 112, 96, 72, 44     # px; same in every panel so values line up
+DIM = "#babdb6"
+NOTE = "VALUES FROM LINUXCNC.VAR.  JUST TAUGHT SOMETHING?  PRESS REFRESH."
+
+
+class Row(QFrame):
+    """One point. A tap anywhere on it selects it."""
+
+    def __init__(self, on_click):
+        super(Row, self).__init__()
+        self.setObjectName("row")
+        self._on_click = on_click
+
+    def mousePressEvent(self, ev):
+        self._on_click(self)
+        super(Row, self).mousePressEvent(ev)
+
+
+def _cell_html(part):
+    """'X 275.231' -> dim label + value. Parts with no label stay plain."""
+    head, _, rest = part.partition(" ")
+    if rest and head.isalpha():
+        return "<span style='color:{}'>{}</span>&nbsp;{}".format(DIM, head, rest)
+    return part
 
 
 class UserTab(QWidget):
@@ -73,7 +95,8 @@ class UserTab(QWidget):
             self._stat = None
         self._cmd = None
         self._ctx = points.Context()
-        self._rows = []          # (point, name label, value label, GO button or None)
+        self._rows = []          # Row frames; each has .point .name .cells .wide .go
+        self._sel = None         # selected Row
         self._armed = None       # GO button waiting for its confirm tap
         self._moving = None      # point name while its GO XY runs
         self._msg = ""
@@ -100,83 +123,130 @@ class UserTab(QWidget):
         lbl.setWordWrap(wrap)
         return lbl
 
-    def _panel(self, title, pts, note=None):
-        """One group. Per point: NAME  VALUE  [GO XY], and under it, small,
-        the code it lives in and how to teach it (when there is a note
-        for the whole group instead, the second line is left out)."""
+    def _row(self, p, last):
+        row = Row(self._select)
+        row.setFixedHeight(ROW_H)
+        row.setProperty("last", last)
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(12, 0, 10, 0)
+        lay.setSpacing(6)
+        row.point = p
+        row.name = self._label(p["name"], "ptName")
+        row.name.setFixedWidth(NAME_W)
+        lay.addWidget(row.name)
+        row.cells = []
+        for _ in range(3):
+            cell = self._label("", "ptValue")
+            cell.setTextFormat(Qt.RichText)
+            cell.setFixedWidth(CELL_W)
+            lay.addWidget(cell)
+            row.cells.append(cell)
+        row.wide = self._label("", "ptValue")      # values that don't split into 3 cells
+        row.wide.setTextFormat(Qt.RichText)
+        row.wide.hide()
+        lay.addWidget(row.wide)
+        lay.addStretch(1)
+        row.go = None
+        if "goto" in p:
+            go = QPushButton("GO XY")
+            go.setObjectName("btnGo")
+            go.setFixedWidth(GO_W)
+            go.setFocusPolicy(Qt.NoFocus)
+            policy = go.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)
+            go.setSizePolicy(policy)
+            go.clicked.connect(lambda *_, r=row: self._on_go(r))
+            lay.addWidget(go)
+            row.go = go
+        self._rows.append(row)
+        return row
+
+    def _panel(self, title, pts):
         panel = QFrame()
         panel.setObjectName("panel")
         outer = QVBoxLayout(panel)
-        outer.setContentsMargins(0, 0, 0, 6)
-        outer.setSpacing(2)
+        outer.setContentsMargins(0, 0, 0, 2)
+        outer.setSpacing(0)
         outer.addWidget(self._label(title, "panelTitle"))
-        if note:
-            outer.addWidget(self._label(note, "panelNote", wrap=True))
-        grid = QGridLayout()
-        grid.setContentsMargins(12, 4, 10, 0)
-        grid.setHorizontalSpacing(14)
-        grid.setVerticalSpacing(1)
-        row = 0
         for p in pts:
-            name = self._label(p["name"], "ptName")
-            value = self._label("", "ptValue", wrap=True)
-            grid.addWidget(name, row, 0)
-            grid.addWidget(value, row, 1)
-            go = None
-            if "goto" in p:
-                go = QPushButton("GO XY")
-                go.setObjectName("btnGo")
-                go.setFocusPolicy(Qt.NoFocus)
-                go.clicked.connect(lambda *_, pt=p, b=go: self._on_go(pt, b))
-                grid.addWidget(go, row, 2, Qt.AlignRight)
-            self._rows.append((p, name, value, go))
-            row += 1
-            if not note:
-                meta = self._label("{}   ·   {}".format(p["codes"], p["teach"]), "ptMeta", wrap=True)
-                meta.setTextInteractionFlags(Qt.TextSelectableByMouse)
-                grid.addWidget(meta, row, 0, 1, 3)
-                grid.setRowMinimumHeight(row, 0)
-                row += 1
-                if p is not pts[-1]:
-                    grid.setRowMinimumHeight(row, 6)
-                    row += 1
-        grid.setColumnStretch(1, 1)
-        outer.addLayout(grid)
+            outer.addWidget(self._row(p, p is pts[-1]))
         return panel
 
     def _build_ui(self):
         root = self.layout()
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        body = QWidget()
-        body.setObjectName("scrollBody")
-        cols = QHBoxLayout(body)
-        cols.setContentsMargins(0, 0, 0, 0)
+        cols = QHBoxLayout()
         cols.setSpacing(8)
         groups = dict(points.groups())
-        for titles, stretch in zip(COLUMNS, COLUMN_STRETCH):
+        for titles in COLUMNS:
             col = QVBoxLayout()
-            col.setSpacing(6)
+            col.setSpacing(8)
             for title in titles:
                 if title in groups:
-                    note = WCS_NOTE if title.startswith("WORK OFFSETS") else None
-                    col.addWidget(self._panel(title, groups[title], note))
+                    col.addWidget(self._panel(title, groups[title]))
             col.addStretch(1)
-            cols.addLayout(col, stretch)
-        scroll.setWidget(body)
-        root.addWidget(scroll, 1)
+            cols.addLayout(col, 1)
+        root.addLayout(cols, 1)
 
         foot = QHBoxLayout()
-        self.lblStatus = self._label("", "lblStatus")
-        foot.addWidget(self.lblStatus, 1)
+        foot.setSpacing(8)
+        detail = QFrame()
+        detail.setObjectName("detail")
+        dl = QVBoxLayout(detail)
+        dl.setContentsMargins(12, 6, 12, 6)
+        dl.setSpacing(2)
+        self.lblTitle = self._label("", "detailTitle")
+        self.lblTitle.setTextFormat(Qt.RichText)
+        self.lblTitle.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.lblStatus = self._label("", "detailBody", wrap=True)
+        dl.addWidget(self.lblTitle)
+        dl.addWidget(self.lblStatus)
+        foot.addWidget(detail, 1)
         btn = QPushButton("REFRESH")
+        btn.setObjectName("btnRefresh")
+        btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
         btn.clicked.connect(lambda *_: self._on_refresh())
         foot.addWidget(btn)
         root.addLayout(foot)
 
+    # ------------------------------------------------------------ detail
+    def _restyle(self, widget, prop, value):
+        if widget.property(prop) != value:
+            widget.setProperty(prop, value)
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+
+    def _select(self, row, keep_msg=False):
+        if self._sel is not None and self._sel is not row:
+            self._restyle(self._sel, "sel", False)
+        self._sel = row
+        if row is not None:
+            self._restyle(row, "sel", True)
+        if not keep_msg:
+            self._msg = ""
+        self._show_detail()
+
+    def _show_detail(self):
+        row = self._sel
+        if row is None:
+            self.lblTitle.setText("TAP A POINT FOR ITS CODE AND HOW TO TEACH IT")
+            body = NOTE
+            missing = sum(1 for r in self._rows if points.state(r.point, self._ctx) == "missing")
+            if missing:
+                body = "{} POINT{} NOT TAUGHT (AMBER).  ".format(
+                    missing, "" if missing == 1 else "S") + body
+        else:
+            p = row.point
+            self.lblTitle.setText(
+                "{}&nbsp;&nbsp;&nbsp;<span style=\"color:#8ae234; font-family:'DejaVu Sans Mono'; "
+                "font-size:11pt\">{}</span>".format(p["name"], p["codes"].replace("<", "&lt;")))
+            body = p["teach"]
+            if "detail" in p:
+                body += ".  " + p["detail"](self._ctx)
+        self._restyle(self.lblStatus, "msg", bool(self._msg))
+        self.lblStatus.setText(self._msg or body)
+
     def _on_refresh(self):
-        self._msg = ""
+        self._select(None)
         """Have LinuxCNC write linuxcnc.var now (interpreter sync), then re-read it.
 
         Sync is what LinuxCNC itself does on every mode change. It is only asked
@@ -229,7 +299,9 @@ class UserTab(QWidget):
             self._armed.style().polish(self._armed)
         self._armed = None
 
-    def _on_go(self, p, btn):
+    def _on_go(self, row):
+        p, btn = row.point, row.go
+        self._select(row, keep_msg=True)
         target = p["goto"](self._ctx)
         why = self._blocked(target)
         if why:
@@ -282,7 +354,7 @@ class UserTab(QWidget):
 
     def _set_msg(self, text):
         self._msg = text
-        self.lblStatus.setText(text)
+        self._show_detail()
 
     # ------------------------------------------------------------- values
     def _active_wcs(self):
@@ -308,29 +380,28 @@ class UserTab(QWidget):
         live = self._active_wcs()
         if live:
             self._ctx.vars[5220] = float(live)
-        missing = 0
-        for p, name, value, go in self._rows:
-            if go is not None and go is not self._armed:
-                go.setEnabled(p["goto"](self._ctx) is not None)
+        for row in self._rows:
+            p = row.point
             st = points.state(p, self._ctx)
+            if row.go is not None and row.go is not self._armed:
+                row.go.setVisible(p["goto"](self._ctx) is not None)
             if st == "missing":
-                missing += 1
-            text = p["value"](self._ctx) if st != "empty" else "NOT SET"
-            if st == "missing":
-                text = "NOT TAUGHT   " + text
-            if "active" in p and p["active"](self._ctx):
-                st = "active"      # shown in green; the panel note says so
-            # wrap only between X/Y/Z pairs, never inside one
-            value.setText("\u2002".join(part.replace(" ", "\u00a0")
-                                         for part in text.split("  ") if part.strip()))
-            for w in (name, value):
-                if w.property("state") != st:
-                    w.setProperty("state", st)
-                    w.style().unpolish(w)
-                    w.style().polish(w)
-        if self._msg:
-            return
-        note = "VALUES FROM LINUXCNC.VAR.  JUST TAUGHT SOMETHING?  PRESS REFRESH.  GO XY: Z TO THE TOP, THEN X Y."
-        if missing:
-            note = "{} POINT{} NOT TAUGHT (AMBER).  ".format(missing, "" if missing == 1 else "S") + note
-        self.lblStatus.setText(note)
+                parts, wide = [], "NOT TAUGHT"
+            elif st == "empty":
+                parts, wide = [], "\u2014"
+            else:
+                parts = [t for t in p["value"](self._ctx).split("  ") if t.strip()]
+                wide = ""
+                if len(parts) > 3 or any(len(t) > 9 for t in parts):
+                    parts, wide = [], "&nbsp;&nbsp;".join(_cell_html(t) for t in parts)
+                if "active" in p and p["active"](self._ctx):
+                    st = "active"      # the active work offset is green
+            for i, cell in enumerate(row.cells):
+                cell.setVisible(not wide)
+                cell.setText(_cell_html(parts[i]) if i < len(parts) else "")
+            row.wide.setVisible(bool(wide))
+            row.wide.setText(wide)
+            for w in [row.name, row.wide] + row.cells:
+                self._restyle(w, "state", st)
+        if not self._msg:
+            self._show_detail()
