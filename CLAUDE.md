@@ -200,7 +200,7 @@ their own machine: plain language, short sections, real values from the config.
   `G38.3`, rapids only go up); results come back through `M68 E7` + `stat.probed_position`;
   tests in `probe_basic/user_tabs/cam_probe/tests/run_all.py` must stay green.
   New tabs that are not needed while cutting go in `probe_basic/hub_tabs/` (the MORE
-  hub, shown as TEACH POINTS), not in `user_tabs/`. `[DISPLAY]HIDE_TABS` hides main tabs (now SETTINGS, STATUS, LASER SETTER).
+  hub, shown as TEACH POINTS), not in `user_tabs/`. `[DISPLAY]HIDE_TABS` hides main tabs (now SETTINGS, STATUS, LASER SETTER, USER).
 - **`linuxcnc.var` is only written on an interpreter sync** (mode change, abort, exit,
   `task_plan_synch`), not when an MDI macro ends. A tab that shows values from the file
   must sync first or say they may be stale.

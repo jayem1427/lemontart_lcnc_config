@@ -17,7 +17,7 @@ button, five custom tabs, and a few fixes to Probe Basic's own macros.
 | `ATC_TAB_DISPLAY` | `0` | Hides the ATC tab. `[ATC] POCKETS = 1` is still set because Probe Basic's macros read it |
 | `MAX_FEED_OVERRIDE` | `2.5` | 250 % instead of 200 % |
 | `USER_TABS_PATH` | `probe_basic/user_tabs/` | Custom tabs |
-| `HIDE_TABS` | `SETTINGS, STATUS, LASER SETTER` | Not a Probe Basic setting: the TEACH POINTS tab (`user_tabs/shop_hub/`) reads it and hides those main tabs to make room on the tab bar. Hidden, not deleted (the tab is still built). Use the tab's text as shown; delete a name and restart to get it back |
+| `HIDE_TABS` | `SETTINGS, STATUS, LASER SETTER, USER` | Not a Probe Basic setting: the TEACH POINTS tab (`user_tabs/shop_hub/`) reads it and hides those main tabs to make room on the tab bar. Hidden, not deleted (the tab is still built). Use the tab's text as shown; delete a name and restart to get it back |
 | `CONFIG_FILE` | `probe_basic/custom_config.yml` | Swaps in the custom tool-change dialog |
 
 `[TRAJ] AXES = 4` is required too. Probe Basic's go-to-zero / go-to-home
