@@ -11,7 +11,8 @@ GO TO XY  Tap once, it turns to CONFIRM for 3 s, tap again. Runs
 GO TO Z   Only once X and Y are at the point. Asks first, then feeds Z
           (o<teach_go_z>, G53 G1 F1000). For a work zero (work offsets and
           fixtures) the loaded tool's length is added, so the tool TIP goes to
-          Z0. Never above machine Z0 or below the Z soft minimum.
+          Z0. Never above machine Z0 or below the Z soft minimum. Refused
+          while the touch probe (T99 / #3014) is loaded.
 TEACH HERE  Points with teach_here (JOB PARK): stores the current machine X Y,
           after asking. Refused below Y 5 or outside the soft limits.
 SAVE/SET  Fixtures only: SAVE copies the active work offset into the fixture,
@@ -370,6 +371,12 @@ class UserTab(QWidget):
         z = p["z"](self._ctx)
         why = self._ready()
         what = "spindle nose to machine Z {:.3f}".format(z)
+        # START REVERT: NO GO TO Z WITH THE TOUCH PROBE (2026-11-30). A plain G1 would crash it.
+        if not why:
+            probe = int(round(self._ctx.v(3014) or 99))
+            if self._tool()[0] in (probe, 99):
+                why = "TOUCH PROBE T{} IS LOADED - Z MOVES ARE BLOCKED".format(self._tool()[0])
+        # END REVERT: NO GO TO Z WITH THE TOUCH PROBE
         if not why:
             xy = p["goto"](self._ctx) if "goto" in p else None
             pos = self._stat.actual_position
