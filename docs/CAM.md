@@ -22,6 +22,32 @@ new file in, and select it again.
 | **Fourth axis mounted along** | X | Enables A output. Set to None only if you want 3-axis output |
 | **4th axis is a table** | On | Matches `trivkins coordinates=XYZA` |
 | **G93 inverse time** | On | Used only for simultaneous moves that actually turn A |
+| **Park after job** | On | Ends the program with `o<park_after_job> call` (see below). Off = Z to the top only |
+
+## End of the program
+
+With **Park after job** on, the program ends with:
+
+```
+G53 G0 Z0.
+o<park_after_job> call
+M30
+```
+
+`park_after_job.ngc` stops the spindle and coolant, makes sure Z is at the top,
+then rapids X and Y to the **job park** position so the part is easy to reach:
+
+- `#5593 #5594` (machine X Y) when taught: jog there, then Teach Points →
+  JOB PARK → **TEACH HERE**;
+- otherwise the INI park position (`[JOINT_0]HOME`, `[JOINT_1]HOME`, today
+  X 0 Y 10).
+- `#5595 = 0` turns the XY move off (Z up only) without re-posting.
+
+It refuses to park Y below 5 (the Y home switch would hold the shared Y/Z home
+bus closed and break the next Z home) or outside the soft limits; it then only
+raises Z and says why. Stop / abort never parks: `on_abort.ngc` must not move
+(CLAUDE.md rule 5). Programs posted before this setting existed, or written by
+hand, end where they are, as before.
 
 ### Tool change command options
 

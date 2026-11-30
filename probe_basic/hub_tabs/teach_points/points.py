@@ -12,6 +12,9 @@ z(ctx) -> Z in G53 mm or None (GO TO Z). With tip=True that Z is a work zero:
 the tab adds the loaded tool's length so the tool TIP goes there. Without it
 the Z is a machine position of the spindle nose.
 
+A point with teach_here=(x param, y param, enable param) gets a TEACH HERE
+button that stores the current machine X Y there (and sets the enable to 1).
+
 FIXTURES are named work zeros kept in permanent #params (a vise or plate that
 always sits in the same place). SAVE copies the active work offset into one,
 SET copies it back into the active work offset.
@@ -149,7 +152,8 @@ def _wcs_point(i):
 
 # (short name for the row, full description, first of three #params: X Y Z in G53)
 # Machine specific. To add another, pick three free numbers below 5600 and add
-# them to linuxcnc.var (sorted) so LinuxCNC keeps them.
+# them to linuxcnc.var (sorted) so LinuxCNC keeps them. 5593-5595 are the job
+# park (JOB PARK above); 5596-5599 are free.
 FIXTURES = [
     ("H67 LEFT", "LEFT 52MM PLATE, H67 JAWS ALONG Y", 5590),
 ]
@@ -189,6 +193,19 @@ POINTS = [
          goto=lambda c: (lambda x, y: (x, y) if x is not None and y is not None else None)(
              _num(c.ini("JOINT_0", "HOME")), _num(c.ini("JOINT_1", "HOME"))),
          z=lambda c: _num(c.ini("JOINT_2", "HOME")),
+         taught=lambda c: None),
+
+    dict(group="MACHINE", name="JOB PARK",
+         codes="#5593 #5594  (#5595 = 0: off)",
+         teach="Jog there, tap the row, TEACH HERE. Not taught: the PARK position. Y must be 5 or more",
+         used="End of every job posted with 'Park after job' (o<park_after_job>)",
+         value=lambda c: "OFF: Z UP ONLY" if c.v(5595) < 0.5 else (
+             _xyz(c, 5593, 5594) if _set(c, 5593, 5594) else
+             "X {}  Y {}  (PARK)".format(c.ini("JOINT_0", "HOME"), c.ini("JOINT_1", "HOME"))),
+         goto=lambda c: (c.v(5593), c.v(5594)) if _set(c, 5593, 5594) else (
+             lambda x, y: (x, y) if x is not None and y is not None else None)(
+             _num(c.ini("JOINT_0", "HOME")), _num(c.ini("JOINT_1", "HOME"))),
+         teach_here=(5593, 5594, 5595),
          taught=lambda c: None),
 
     dict(group="TOOL CHANGE (G53 MM)", name="TOOL LOAD",
