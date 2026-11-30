@@ -2,7 +2,7 @@
 
     python3 make_zero_images.py [OUT_DIR]
 
-OUT_DIR defaults to probe_basic/hub_tabs/vise_zero/images.  Meshes come from
+OUT_DIR defaults to probe_basic/user_tabs/vise_zero/images.  Meshes come from
 meshes/ (see make_meshes.py).  Same renderer, camera, size and +X/+Y indicator
 as the VISE STOP pictures (make_images.py), jaws along machine Y, vise on the
 52 mm zero-point plate.

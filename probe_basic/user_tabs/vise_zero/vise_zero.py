@@ -18,8 +18,10 @@ G38 probing moves and the ridge macros' own positioning, and change no offset.
 Results come back through #4901-#4905 in linuxcnc.var. Nothing is saved until
 SAVE, which asks first.
 
-Pictures: images/<key>.png for the keys in STEPS (720x400). A missing picture
-just shows its name, so the page works before the renders exist.
+Pictures: images/*.png (720x400, tools/vise_render/make_zero_images.py). Each
+step shows its own set, changing every few seconds; while a block probe runs it
+steps through the four touches (block_<side>_a/b). A missing picture just
+shows its name.
 """
 
 import os
@@ -49,18 +51,20 @@ P_HINT_X, P_HINT_Y, P_MODE, P_MAX_Z = 3028, 3029, 3030, 3020
 HINT_MARGIN = 2.0                   # mm added to the block size for the ridge probe's hint
 WARN_OFFSET = 0.5                   # mm: block further off-center than this gets a note
 PROBE_TOOL = 99
+SIDES = ("Xneg", "Xpos", "Yneg", "Ypos")     # touch order of probe_ridge_x then probe_ridge_y
+PIC_MS, PROBE_PIC_MS = 3000, 1500
 
 # (key, title, picture, what to do)
 STEPS = (
-    ("jaw", "1  JAW TOP", "jaw_z",
+    ("jaw", "1  JAW TOP", ("jaw_z",),
      "EMPTY VISE ON THE PLATE.  JOG THE PROBE OVER THE TOP OF A JAW, ABOUT 5 MM ABOVE IT."),
-    ("a", "2  BLOCK", "probe_a",
+    ("a", "2  BLOCK", ("clamp_block", "probe_a"),
      "CLAMP THE 1-2-3 BLOCK, LONG SIDE ALONG THE JAWS, AND TORQUE THE VISE TO SPEC.  "
      "JOG THE PROBE OVER THE MIDDLE OF THE BLOCK, LESS THAN {maxz:g} MM ABOVE IT."),
-    ("b", "3  TURN 180", "rotate",
+    ("b", "3  TURN 180", ("rotate",),
      "LIFT THE VISE, TURN IT HALF A TURN, SEAT IT AGAIN.  DO NOT TOUCH THE BLOCK.  "
      "JOG THE PROBE OVER THE MIDDLE OF THE BLOCK, LESS THAN {maxz:g} MM ABOVE IT."),
-    ("done", "4  RESULT", "done",
+    ("done", "4  RESULT", ("done",),
      "CHECK THE NUMBERS, THEN SAVE.  USE IT FROM TEACH POINTS: H67 LEFT, SET G5x."),
 )
 
@@ -111,11 +115,15 @@ class UserTab(QWidget):
         self._vars = read_var()
         self._pending = None        # (step key, params to restore) while a probe runs
         self._msg = ""
-        self._build_ui()
-        self._show()
+        self._pics = {}             # file name -> QPixmap (or None when missing)
+        self._frame = 0
         self._timer = QTimer(self)
         self._timer.setInterval(200)
         self._timer.timeout.connect(self._watch)
+        self._pic_timer = QTimer(self)
+        self._pic_timer.timeout.connect(self._next_frame)
+        self._build_ui()
+        self._show()
 
     # ------------------------------------------------------------------ UI
     def _label(self, text, name, wrap=False):
@@ -172,7 +180,7 @@ class UserTab(QWidget):
         sizes = QHBoxLayout()
         sizes.setSpacing(8)
         sizes.addWidget(self._label("BLOCK ACROSS JAWS (X)", "fieldLabel"))
-        self.spnX = self._spin(50.8)
+        self.spnX = self._spin(25.4)
         sizes.addWidget(self.spnX)
         sizes.addSpacing(12)
         sizes.addWidget(self._label("ALONG JAWS (Y)", "fieldLabel"))
@@ -261,9 +269,36 @@ class UserTab(QWidget):
                             3: "SAVE TO FIXTURE"}[step])
         self.btnGo.setEnabled(self._pending is None)
         self.picTitle.setText(title.split("  ", 1)[1] if step < 3 else "RESULT")
-        pm = QPixmap(os.path.join(IMG_DIR, img + ".png"))
-        if pm.isNull():
-            self.pic.setText("PICTURE PENDING\n{}.png".format(img))
+        self._frames = self._frame_list(step)
+        self._frame %= len(self._frames)
+        interval = PROBE_PIC_MS if self._pending else PIC_MS
+        if len(self._frames) > 1:
+            if not self._pic_timer.isActive() or self._pic_timer.interval() != interval:
+                self._pic_timer.start(interval)
+        else:
+            self._pic_timer.stop()
+        self._draw_pic()
+
+    def _frame_list(self, step):
+        if self._pending and self._pending[0] in ("a", "b"):
+            return ["block_{}_{}".format(side, self._pending[0]) for side in SIDES]
+        return list(STEPS[step][2])
+
+    def _next_frame(self):
+        self._frame = (self._frame + 1) % max(1, len(self._frames))
+        self._draw_pic()
+
+    def _pixmap(self, name):
+        if name not in self._pics:
+            pm = QPixmap(os.path.join(IMG_DIR, name + ".png"))
+            self._pics[name] = None if pm.isNull() else pm
+        return self._pics[name]
+
+    def _draw_pic(self):
+        name = self._frames[self._frame]
+        pm = self._pixmap(name)
+        if pm is None:
+            self.pic.setText("PICTURE PENDING\n{}.png".format(name))
         else:
             self.pic.setPixmap(pm.scaled(max(self.pic.width(), 300), max(self.pic.height(), 200),
                                          Qt.KeepAspectRatio, Qt.SmoothTransformation))
@@ -355,6 +390,7 @@ class UserTab(QWidget):
             LOG.error("vise_zero: probe start failed: %s", exc)
             self._say("FAILED: {}".format(exc))
             return
+        self._frame = 0
         self._say("PROBING ...  FEED HOLD OR ESC STOPS IT")
         self._timer.start()
 
@@ -368,6 +404,7 @@ class UserTab(QWidget):
         self._timer.stop()
         key, restore = self._pending
         self._pending = None
+        self._frame = 0
         before = self._step()
         try:
             if restore and not self._stat.estop and self._stat.enabled:
