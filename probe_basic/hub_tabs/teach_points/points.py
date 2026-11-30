@@ -78,6 +78,11 @@ def _set(ctx, *nums):
     return any(abs(ctx.v(n)) > 1e-4 for n in nums)
 
 
+def _trim(text):
+    """'370.0' -> '370' (shorter on the tab); anything else unchanged."""
+    return text[:-2] if text.endswith(".0") else text
+
+
 def _num(text):
     try:
         return float(text)
@@ -122,18 +127,19 @@ def _wcs_point(i):
 
 
 POINTS = [
-    dict(group="MACHINE", name="HOME (MACHINE ZERO)",
+    dict(group="MACHINE", name="HOME",
          codes="INI [JOINT_n] HOME_OFFSET",
          teach="REF ALL. A joint with DRIVE_HOME_ENABLE = 1 homes on its encoder index, "
                "the rest on their switch. Offsets are measured, see DRIVE_HOMING.md",
          used="Everything in G53",
-         value=lambda c: "X {}  Y {}  Z {}   INDEX: {}".format(
+         value=lambda c: "X {}  Y {}  Z {}".format(
              c.ini("JOINT_0", "HOME_OFFSET"), c.ini("JOINT_1", "HOME_OFFSET"),
-             c.ini("JOINT_2", "HOME_OFFSET"),
-             " ".join(a for j, a in enumerate("XYZ")
-                      if c.ini("JOINT_%d" % j, "DRIVE_HOME_ENABLE", "0") == "1") or "NONE"),
+             c.ini("JOINT_2", "HOME_OFFSET")),
+         detail=lambda c: "INDEX HOMING ON: " + (" ".join(
+             a for j, a in enumerate("XYZ")
+             if c.ini("JOINT_%d" % j, "DRIVE_HOME_ENABLE", "0") == "1") or "NONE"),
          taught=lambda c: None),
-    dict(group="MACHINE", name="PARK AFTER HOMING",
+    dict(group="MACHINE", name="PARK",
          codes="INI [JOINT_n] HOME",
          teach="Edit the INI. GO TO HOME (go_to_home.ngc) uses the same X and Y",
          used="Where each axis stops after REF ALL",
@@ -142,17 +148,15 @@ POINTS = [
          goto=lambda c: (lambda x, y: (x, y) if x is not None and y is not None else None)(
              _num(c.ini("JOINT_0", "HOME")), _num(c.ini("JOINT_1", "HOME"))),
          taught=lambda c: None),
-    dict(group="MACHINE", name="SOFT LIMITS",
+    dict(group="MACHINE", name="LIMITS",
          codes="INI [AXIS_*] MIN_LIMIT / MAX_LIMIT",
          teach="Edit the INI",
          used="Jogging and every move",
-         value=lambda c: "X {}..{}  Y {}..{}  Z {}..{}".format(
-             c.ini("AXIS_X", "MIN_LIMIT"), c.ini("AXIS_X", "MAX_LIMIT"),
-             c.ini("AXIS_Y", "MIN_LIMIT"), c.ini("AXIS_Y", "MAX_LIMIT"),
-             c.ini("AXIS_Z", "MIN_LIMIT"), c.ini("AXIS_Z", "MAX_LIMIT")),
+         value=lambda c: "X {}..{}  Y {}..{}  Z {}..{}".format(*[
+             _trim(c.ini("AXIS_" + a, k)) for a in "XYZ" for k in ("MIN_LIMIT", "MAX_LIMIT")]),
          taught=lambda c: None),
 
-    dict(group="TOOL CHANGE (G53 MM)", name="TOOL LOAD SPOT",
+    dict(group="TOOL CHANGE (G53 MM)", name="TOOL LOAD",
          codes="tool_touch_off.ngc  #<tool_load_x/y/z_coords>",
          teach="Edit the three numbers in the macro",
          used="M600: where the spindle waits for you to swap the tool",
@@ -160,20 +164,20 @@ POINTS = [
              c.load.get("x", 0), c.load.get("y", 0), c.load.get("z", 0)) if c.load else "?",
          goto=lambda c: (c.load["x"], c.load["y"]) if "x" in c.load and "y" in c.load else None,
          taught=lambda c: bool(c.load)),
-    dict(group="TOOL CHANGE (G53 MM)", name="TOOL SETTER POSITION",
+    dict(group="TOOL CHANGE (G53 MM)", name="SETTER",
          codes="#5181 #5182 #5183  (G30)",
          teach="Jog over the setter, Tool page: SET TOOL TOUCH OFF POS (G30.1)",
          used="M600 length probe, GO TO G30",
          value=lambda c: _xyz(c, 5181, 5182, 5183),
          goto=_var_xy(5181, 5182),
          taught=lambda c: _set(c, 5181) and _set(c, 5182)),
-    dict(group="TOOL CHANGE (G53 MM)", name="SPINDLE NOSE ZERO",
+    dict(group="TOOL CHANGE (G53 MM)", name="NOSE ZERO",
          codes="#3010",
          teach="No tool in the spindle, Tool page: PROBE SPINDLE NOSE ZERO",
          used="M600: tool length = trip height - this",
          value=lambda c: "Z {:.4f}".format(c.v(3010)),
          taught=lambda c: _set(c, 3010)),
-    dict(group="TOOL CHANGE (G53 MM)", name="G28 PARK",
+    dict(group="TOOL CHANGE (G53 MM)", name="G28",
          codes="#5161 #5162 #5163  (G28)",
          teach="MDI G28.1 at the spot (unused here: GO TO HOME goes to the park position)",
          used="G28 in a program",
@@ -181,20 +185,20 @@ POINTS = [
          goto=_var_xy(5161, 5162, need=(5161, 5162, 5163)),
          taught=lambda c: _set(c, 5161, 5162, 5163), optional=True),
 
-    dict(group="PROBE (T99)", name="PROBE TOOL NUMBER",
+    dict(group="PROBE (T99)", name="TOOL NO",
          codes="#3014  (HAL routing is fixed at 99)",
          teach="Probe screen, then UPDATE PROBE PARAMS",
          used="Probe routines; probe input routing",
          value=lambda c: "T{:.0f}".format(c.v(3014)),
          taught=lambda c: _set(c, 3014)),
-    dict(group="PROBE (T99)", name="PROBE CALIBRATION OFFSET",
+    dict(group="PROBE (T99)", name="PROBE CAL",
          codes="#3032",
          teach="Probe screen: calibrate on a ring or square of known size",
          used="Every XY probe result",
-         value=lambda c: "{:.4f} MM".format(c.v(3032)),
+         value=lambda c: "{:.4f}".format(c.v(3032)),
          taught=lambda c: _set(c, 3032)),
 
-    dict(group="LASER SETTER (G53 MM)", name="BEAM X / Y",
+    dict(group="LASER SETTER (G53 MM)", name="BEAM XY",
          codes="#5501 #5502",
          teach="Laser Setter tab: CAPTURE BEAM",
          used="Laser diameter measurement",
@@ -207,26 +211,26 @@ POINTS = [
          used="Laser MEASURE LENGTH",
          value=lambda c: "Z {:.3f}".format(c.v(5504)),
          taught=lambda c: _set(c, 5504), optional=True),
-    dict(group="LASER SETTER (G53 MM)", name="BEAM WIDTH CAL / MASTER PIN",
+    dict(group="LASER SETTER (G53 MM)", name="BEAM CAL",
          codes="#5516 #5517",
          teach="Laser Setter tab: calibrate on the master pin",
          used="diameter = raw + #5516",
-         value=lambda c: "{:+.4f} MM   PIN {:.3f}".format(c.v(5516), c.v(5517)),
+         value=lambda c: "{:+.4f}  PIN {:.3f}".format(c.v(5516), c.v(5517)),
          taught=lambda c: _set(c, 5516)),
 
-    dict(group="VISE STOP", name="VISE WCS / JAW AXIS / PIN SIDE",
+    dict(group="VISE STOP", name="VISE",
          codes="#5586 #5580 #5581",
          teach="Vise Stop tab. The WCS itself is probed at the vise center",
          used="GO TO STOP",
-         value=lambda c: "{}   JAWS ALONG {}   PART TOWARD {}".format(
+         value=lambda c: "{}  JAWS {}  PART {}".format(
              WCS[int(c.v(5586)) - 1] if 1 <= int(c.v(5586)) <= 6 else "NOT SET",
              "Y" if c.v(5580) >= 0.5 else "X", "-" if c.v(5581) < 0 else "+"),
          taught=lambda c: 1 <= int(c.v(5586)) <= 6),
-    dict(group="VISE STOP", name="PIN DEPTH / NOSE CLEARANCE / PART LENGTH",
+    dict(group="VISE STOP", name="STOP PIN",
          codes="#5583 #5587 #5585",
-         teach="Vise Stop tab (depth and clearance: edit linuxcnc.var)",
+         teach="Vise Stop tab. DEPTH below the vise Z0 and nose CLEARance above it: edit linuxcnc.var",
          used="GO TO STOP",
-         value=lambda c: "{:.1f} BELOW Z0   {:.1f} ABOVE   L {:.3f}".format(
+         value=lambda c: "DEPTH {:.1f}  CLEAR {:.1f}  LEN {:.3f}".format(
              c.v(5583), c.v(5587), c.v(5585)),
          taught=lambda c: _set(c, 5583)),
 ] + [_wcs_point(i) for i in range(9)]
