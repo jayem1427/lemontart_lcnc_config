@@ -1,4 +1,8 @@
-# Vise zero (MORE → VISE ZERO)
+# Vise zero (VISE ZERO tab)
+
+Its own Probe Basic tab (`probe_basic/user_tabs/vise_zero/`), next to VISE
+STOP. To move it into the MORE tab instead:
+`git mv probe_basic/user_tabs/vise_zero probe_basic/hub_tabs/vise_zero`.
 
 A guided probing routine that finds X0 Y0 Z0 of the self-centering vise on
 the zero-point plate and saves it as the fixture **LEFT 52MM PLATE, H67 JAWS
@@ -7,14 +11,14 @@ Do it once per plate position; afterwards Teach Points → H67 LEFT → **SET G5
 puts that zero into any work offset.
 
 **Status (2026-11-29): written, not yet run on the machine.** The pictures are
-in `probe_basic/hub_tabs/vise_zero/images/` (list and what each shows:
+in `probe_basic/user_tabs/vise_zero/images/` (list and what each shows:
 `meta.json` there). They are rendered by `tools/vise_render/make_zero_images.py`
 from the meshes in `tools/vise_render/meshes/`. The plate in them is a plain
 stand-in slab, not the real 52 mm plate, and the yellow ring on the vise screw
 is drawn in so the half turn is visible on a vise that looks the same from
-both ends. The page loads `jaw_z`, `probe_a`, `rotate` and `done`; the
-per-side views (`block_<side>_<a|b>.png`) and `clamp_block.png` are not used
-by the page yet.
+both ends. Each step shows its pictures in turn (step 2: `clamp_block`, then
+`probe_a`), and while a block probe runs the picture steps through the four
+touches (`block_<side>_a` or `_b`, every 1.5 s; a guide, not live).
 
 ## Why the vise gets turned
 
@@ -41,9 +45,9 @@ does the step shown in green.
 **START OVER** clears the probed values (it asks). It never touches the saved
 fixture. The probed values survive leaving the page and a restart.
 
-Set the two **BLOCK SIZE** fields first: across the jaws (X) and along them
-(Y). The defaults are 50.8 and 76.2; change the first to 25.4 if that is how
-your block sits. They only tell the probe how far to step out before going
+Set the two **BLOCK** fields first: across the jaws (X) and along them (Y).
+The defaults, 25.4 and 76.2, are a 1-2-3 block standing on its 2 in side, as in
+the pictures. They only tell the probe how far to step out before going
 down, plus a 2 mm margin.
 
 ## What moves
