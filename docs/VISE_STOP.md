@@ -150,8 +150,12 @@ vise and turns them right side up. Check that against your model. Then run:
 
 ```
 cd tools/vise_render
-python3 make_images.py vise.stl jaws.stl ../../probe_basic/user_tabs/vise_stop/images
+python3 make_images.py meshes/h67_vise.stl meshes/h67_jaws.stl ../../probe_basic/user_tabs/vise_stop/images
 ```
+
+The H67 meshes these pictures were made from are in `tools/vise_render/meshes/`
+(see the README there), with a modelled 1-2-3 block and a stand-in plate for
+the VISE ZERO pictures (`make_zero_images.py`, [VISE_ZERO.md](VISE_ZERO.md)).
 
 Scene numbers (jaw face position, parallel height, part size, pin stickout)
 are at the top of `make_images.py`.
