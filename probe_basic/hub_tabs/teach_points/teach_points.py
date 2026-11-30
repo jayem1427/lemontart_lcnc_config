@@ -12,6 +12,8 @@ GO TO Z   Only once X and Y are at the point. Asks first, then feeds Z
           (o<teach_go_z>, G53 G1 F1000). For a work zero (work offsets and
           fixtures) the loaded tool's length is added, so the tool TIP goes to
           Z0. Never above machine Z0 or below the Z soft minimum.
+TEACH HERE  Points with teach_here (JOB PARK): stores the current machine X Y,
+          after asking. Refused below Y 5 or outside the soft limits.
 SAVE/SET  Fixtures only: SAVE copies the active work offset into the fixture,
           SET copies the fixture into the active work offset. Both ask first.
 
@@ -212,7 +214,8 @@ class UserTab(QWidget):
         self.btnZ = self._button("GO TO Z", self._on_z)
         self.btnSave = self._button("SAVE", self._on_save)
         self.btnSet = self._button("SET", self._on_set)
-        for btn in (self.btnXY, self.btnZ, self.btnSave, self.btnSet):
+        self.btnTeach = self._button("TEACH HERE", self._on_teach)
+        for btn in (self.btnTeach, self.btnXY, self.btnZ, self.btnSave, self.btnSet):
             dl.addWidget(btn)
         foot.addWidget(detail, 1)
         btn = QPushButton("REFRESH")
@@ -267,6 +270,7 @@ class UserTab(QWidget):
         self.lblStatus.setText(self._msg or body)
         self.btnXY.setVisible("goto" in p and p["goto"](self._ctx) is not None)
         self.btnZ.setVisible("z" in p and p["z"](self._ctx) is not None)
+        self.btnTeach.setVisible("teach_here" in p)
         self.btnSave.setVisible("fixture" in p)
         self.btnSet.setVisible("fixture" in p and bool(p["taught"](self._ctx)))
         self.btnSave.setText("SAVE FROM " + self._wcs_name())
@@ -396,6 +400,28 @@ class UserTab(QWidget):
         self._issue("o<teach_go_z> call [{:.4f}]".format(z), "z", p, z,
                     "FEEDING Z TO G53 {:.3f} ...".format(z))
 
+    def _on_teach(self):
+        p = self._sel.point
+        why = self._ready()
+        px, py, pen = p["teach_here"]
+        x, y = self._stat.actual_position[0], self._stat.actual_position[1]
+        if not why and y < 5.0:
+            why = "Y {:.3f} IS BELOW 5 (THE Y HOME SWITCH WOULD HOLD THE HOME BUS CLOSED)".format(y)
+        if not why:
+            for ax, val in (("X", x), ("Y", y)):
+                lo, hi = self._limit(ax, "MIN_LIMIT"), self._limit(ax, "MAX_LIMIT")
+                if lo is not None and hi is not None and not lo <= val <= hi:
+                    why = "{} {:.3f} IS OUTSIDE THE SOFT LIMITS".format(ax, val)
+        if why:
+            self._set_msg("TEACH HERE: " + why)
+            return
+        if not self._ask("TEACH " + p["name"], "Store machine X {:.3f}  Y {:.3f} as {}?\n\n"
+                         "This replaces the taught point.".format(x, y, p["name"])):
+            return
+        # one block: G-code sets all parameters on a line together
+        self._issue("#{}={:.4f} #{}={:.4f} #{}=1".format(px, x, py, y, pen), "teach", p, None,
+                    "TEACHING ...")
+
     def _on_save(self):
         p = self._sel.point
         why = self._ready()
@@ -448,7 +474,7 @@ class UserTab(QWidget):
         else:
             self._sync()
             self._refresh(force=True)
-            self._set_msg("SAVED" if kind == "save" else "WORK OFFSET SET")
+            self._set_msg({"save": "SAVED", "teach": "TAUGHT"}.get(kind, "WORK OFFSET SET"))
 
     def _sync(self):
         """Have LinuxCNC write linuxcnc.var now. Only while idle, so it can

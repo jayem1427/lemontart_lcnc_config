@@ -1,0 +1,38 @@
+o<park_after_job> sub
+(Park the spindle out of the way at the end of a job. The Fusion post calls)
+(this just before M30 when its "Park after job" setting is on; it can also be)
+(called by hand: o<park_after_job> call)
+(  Spindle and coolant off, Z to G53 Z0, then G53 X Y:)
+(  #5593 #5594 if taught (Teach Points: JOB PARK, TEACH HERE),)
+(  otherwise the INI park position [JOINT_0]HOME / [JOINT_1]HOME.)
+(  #5595 = 0 turns the XY move off: Z up only.)
+(Never parks Y below 5: below Y 4.7 the Y home switch holds the shared Y/Z)
+(home bus closed, and the next Z switch home would miss its switch.)
+(Not called on Stop/abort: no motion in on_abort, see CLAUDE.md rule 5.)
+  o100 if [#<_task> EQ 0]
+    o<park_after_job> return
+  o100 endif
+  M5
+  M9
+  G90
+  G53 G0 Z0
+  o110 if [#5595 EQ 0]
+    o<park_after_job> return
+  o110 endif
+  #<x> = #5593
+  #<y> = #5594
+  o120 if [[#<x> EQ 0] AND [#<y> EQ 0]]
+    #<x> = #<_ini[joint_0]home>
+    #<y> = #<_ini[joint_1]home>
+  o120 endif
+  o130 if [#<y> LT 5]
+    (MSG, Park after job: Y park below 5 would hold the home bus closed - XY park skipped)
+    o<park_after_job> return
+  o130 endif
+  o140 if [[#<x> LT #<_ini[axis_x]min_limit>] OR [#<x> GT #<_ini[axis_x]max_limit>] OR [#<y> LT #<_ini[axis_y]min_limit>] OR [#<y> GT #<_ini[axis_y]max_limit>]]
+    (MSG, Park after job: park XY is outside the soft limits - XY park skipped)
+    o<park_after_job> return
+  o140 endif
+  G53 G0 X#<x> Y#<y>
+o<park_after_job> endsub
+M2

@@ -201,6 +201,14 @@ properties = {
     value: false,
     scope: "post"
   },
+  parkAfterJob: {
+    title: "Park after job",
+    description: "End the program with o<park_after_job> call: spindle and coolant off, Z to the top, then X Y to the job park position taught in LinuxCNC (Teach Points: JOB PARK). Off = Z to the top only, as before.",
+    group: "retracts",
+    type: "boolean",
+    value: true,
+    scope: "post"
+  },
   useG28: {
     title: "G28 safe retracts",
     description: "Use G28 instead of G53 for machine retracts.",
@@ -1910,7 +1918,12 @@ function onClose() {
 
   setWorkPlane(new Vector(0, 0, 0)); // reset working plane
 
-  writeRetract(X, Y);
+  if (getProperty("parkAfterJob")) {
+    // LemonTart: park out of the way for unloading (probe_basic/subroutines/park_after_job.ngc)
+    writeBlock("o<park_after_job> call");
+  } else {
+    writeRetract(X, Y);
+  }
 
   onImpliedCommand(COMMAND_END);
   onImpliedCommand(COMMAND_STOP_SPINDLE);

@@ -23,6 +23,9 @@ is idle.
   Refused above machine Z0 or below the Z soft minimum. **Nothing checks what
   is under the tool**: a part taller than Z0 will be hit, so watch it and keep
   a hand on feed hold.
+- **TEACH HERE** (JOB PARK): stores the current machine X Y after asking.
+  Refused below Y 5 or outside the soft limits. See [CAM.md](CAM.md), "End of
+  the program".
 - **SAVE FROM G5x / SET G5x** (fixtures only), see below.
 
 ## Fixtures
@@ -66,6 +69,7 @@ a macro. Values are the ones committed in the repo, in machine (G53) mm.
 |---|---|---|---|---|---|
 | Home | `INI [JOINT_n] HOME_OFFSET` | REF ALL. A joint with DRIVE_HOME_ENABLE = 1 homes on its encoder index, the rest on their switch. Offsets are measured, see DRIVE_HOMING.md | Everything in G53 |  | X -3.5782  Y 8.5167  Z 2.0 |
 | Park | `INI [JOINT_n] HOME` | Edit the INI. GO TO HOME (go_to_home.ngc) uses the same X and Y | Where each axis stops after REF ALL | XY Z | X 0.000  Y 10.0  Z 0.0 |
+| Job Park | `#5593 #5594  (#5595 = 0: off)` | Jog there, tap the row, TEACH HERE. Not taught: the PARK position. Y must be 5 or more | End of every job posted with 'Park after job' (o<park_after_job>) | XY | X 0.000  Y 10.0  (PARK) |
 
 ## Tool Change (G53 mm)
 
