@@ -161,7 +161,7 @@ their own machine: plain language, short sections, real values from the config.
   `coolant_profiles.py` / `coolant_remap.py` need a LinuxCNC restart. Edits to the ini don't.
 - **Key params:** `#3004–3039` are probe/toolsetter settings (`#3014=99` is the probe tool),
   `#5181–5183` is the setter position, `#5501/5502` beam XY, `#5503` probe RPM, `#5516` beam
-  width cal, `#5517` master pin, `#5518` reverse-spindle flag, `#5580–5587` vise stop (docs/VISE_STOP.md), `#5590–5592` fixture H67 LEFT (docs/TEACH_POINTS.md; 5593–5599 free). Max user param is **5599**.
+  width cal, `#5517` master pin, `#5518` reverse-spindle flag, `#5580–5587` vise stop (docs/VISE_STOP.md), `#5590–5592` fixture H67 LEFT (docs/TEACH_POINTS.md; 5593–5599 free), `#4901–4905` VISE ZERO wizard results (docs/VISE_ZERO.md). Max user param is **5599**.
   `linuxcnc.var` is **tracked in git** and must stay sorted ascending.
 
 ## LinuxCNC rules that bit us (details in the skills)

@@ -22,6 +22,7 @@ you're working on.
 | [TOOL_CHANGE.md](TOOL_CHANGE.md) | `M600` tool change, tool length, probe routing, Stop behaviour |
 | [CAM.md](CAM.md) | The Fusion 360 post |
 | [TEACH_POINTS.md](TEACH_POINTS.md) | Every taught position, its `#param` or INI key, and how to teach it. Mirrors the TEACH POINTS tab |
+| [VISE_ZERO.md](VISE_ZERO.md) | Guided probing of the vise zero on the zero-point plate (block probed twice, vise turned 180° in between); saves the H67 LEFT fixture |
 | [VISE_STOP.md](VISE_STOP.md) | Self-centering vise: WCS fixed at the vise center, a pin in the spindle as the stop |
 | [LASER_TOOL_SETTER.md](LASER_TOOL_SETTER.md) | Tool diameter with a laser beam sensor |
 | [SPINDLE.md](SPINDLE.md) | H100 VFD over Modbus |

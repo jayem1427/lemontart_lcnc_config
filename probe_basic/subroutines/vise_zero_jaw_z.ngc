@@ -1,0 +1,34 @@
+o<vise_zero_jaw_z> sub
+(VISE ZERO tab, step 1: probe the top of a vise jaw straight down.)
+(Start: touch probe loaded, stylus over the jaw top, less than 15 mm above it.)
+(Result #4901 = the work-offset Z that puts Z0 on the jaw top, i.e. what)
+(G10 L2 would store. 0 = no result. No offset is changed.)
+  o100 if [#<_task> EQ 0]
+    o<vise_zero_jaw_z> return
+  o100 endif
+  #4901 = 0
+  o110 if [#5400 NE #3014]
+    (ABORT, Vise zero: load the touch probe first)
+  o110 endif
+  o120 if [#<_metric> EQ 0]
+    (ABORT, Vise zero: needs G21)
+  o120 endif
+  G92.1
+  G43
+  G91
+  G38.3 Z-15 F300
+  o130 if [#5070 EQ 0]
+    G90
+    (ABORT, Vise zero: no jaw top found within 15 mm)
+  o130 endif
+  G0 Z1
+  G38.3 Z-2 F40
+  o140 if [#5070 EQ 0]
+    G90
+    (ABORT, Vise zero: lost the jaw top on the slow touch)
+  o140 endif
+  #4901 = [#5063 + #[5203 + [20 * #5220]]]
+  G0 Z5
+  G90
+o<vise_zero_jaw_z> endsub
+M2
