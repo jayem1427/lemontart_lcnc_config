@@ -20,6 +20,9 @@ is idle.
   and fixtures) it adds the loaded tool's length from the tool table, so the
   tool **tip** goes to Z0; a tool with no length is refused. For machine
   points (park, tool load, setter, G28) Z is the spindle-nose position.
+  **Refused while the touch probe (T99) is loaded**: a plain `G1` has no probe
+  stop, so it would drive the stylus into whatever is at Z0. Checked in the tab
+  and again in the macro.
   Refused above machine Z0 or below the Z soft minimum. **Nothing checks what
   is under the tool**: a part taller than Z0 will be hit, so watch it and keep
   a hand on feed hold.

@@ -2,9 +2,15 @@ o<teach_go_z> sub
 (Teach Points tab, GO TO Z: feed Z to a machine position. #1 = G53 Z, mm.)
 (The tab works out #1, adds the tool length for work zeros, checks it is)
 (between the Z soft minimum and G53 Z0, and asks the operator first.)
+(Refused with the touch probe loaded, here and in the tab.)
   o100 if [#<_task> EQ 0]
     o<teach_go_z> return
   o100 endif
+  (START REVERT: no Z moves with the touch probe - a plain G1 would crash it)
+  o105 if [[#5400 EQ #3014] OR [#5400 EQ 99]]
+    (ABORT, Teach Points: touch probe is loaded - GO TO Z is blocked)
+  o105 endif
+  (END REVERT)
   o110 if [#1 GT 0]
     (ABORT, Teach Points: Z target is above machine Z0)
   o110 endif
