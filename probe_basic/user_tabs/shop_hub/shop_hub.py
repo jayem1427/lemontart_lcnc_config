@@ -19,10 +19,10 @@ import importlib.util
 import os
 
 from qtpy import uic
-from qtpy.QtCore import Qt
+from qtpy.QtCore import Qt, QTimer
 from qtpy.QtGui import QFontDatabase
 from qtpy.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QPushButton, QStackedWidget,
-                            QWidget)
+                            QTabWidget, QWidget)
 
 from qtpyvcp.utilities import logger
 
@@ -42,7 +42,7 @@ class UserTab(QWidget):
     def __init__(self, parent=None):
         super(UserTab, self).__init__(parent)
         uic.loadUi(os.path.join(HERE, "shop_hub.ui"), self)
-        self.setObjectName("SHOPHUB")
+        self.setObjectName("TEACH_POINTS")   # tab text: "TEACH POINTS"
         if os.path.exists(PB_FONT_PATH):
             QFontDatabase.addApplicationFont(PB_FONT_PATH)
         try:
@@ -81,6 +81,41 @@ class UserTab(QWidget):
         self.stack.addWidget(self.blank)
 
         self._opened = False
+        # START REVERT: HIDE_TABS - runs once the event loop starts, after every tab is added
+        QTimer.singleShot(0, self._hide_tabs)
+        # END REVERT: HIDE_TABS
+
+    # START REVERT: HIDE_TABS
+    def _hide_tabs(self):
+        """Hide the main tabs named in [DISPLAY]HIDE_TABS (comma list of tab texts).
+
+        Hidden, not deleted: the tab is still built, it just has no button.
+        Remove a name from the INI and restart to get it back.
+        """
+        try:
+            import linuxcnc
+            raw = linuxcnc.ini(os.environ["INI_FILE_NAME"]).find("DISPLAY", "HIDE_TABS") or ""
+        except Exception as exc:
+            LOG.warning("HIDE_TABS: cannot read the INI: %s", exc)
+            return
+        wanted = {" ".join(t.split()).upper() for t in raw.split(",") if t.strip()}
+        if not wanted:
+            return
+        tw = self.parentWidget()
+        while tw is not None and not isinstance(tw, QTabWidget):
+            tw = tw.parentWidget()
+        if tw is None:
+            LOG.warning("HIDE_TABS: main tab widget not found")
+            return
+        hidden = set()
+        for i in range(tw.count()):
+            text = " ".join(tw.tabText(i).split()).upper()
+            if text in wanted:
+                tw.setTabVisible(i, False)
+                hidden.add(text)
+        if wanted - hidden:
+            LOG.warning("HIDE_TABS: no tab named %s", ", ".join(sorted(wanted - hidden)))
+    # END REVERT: HIDE_TABS
 
     def showEvent(self, event):
         """Build the remembered page the first time MORE itself is opened, not at startup."""

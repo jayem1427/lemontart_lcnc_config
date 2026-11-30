@@ -1,7 +1,7 @@
 /* MORE hub - CONVERSATIONAL page look: page #818584, PB grey buttons, BebasKai.
    The selected page's button is green text on a dark face, like PB's own toggles. */
 
-QWidget#SHOPHUB {
+QWidget#TEACH_POINTS {
     background-color: #818584;
     color: rgb(238, 238, 236);
     font: 14pt "BebasKai";

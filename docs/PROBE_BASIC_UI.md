@@ -17,6 +17,7 @@ button, five custom tabs, and a few fixes to Probe Basic's own macros.
 | `ATC_TAB_DISPLAY` | `0` | Hides the ATC tab. `[ATC] POCKETS = 1` is still set because Probe Basic's macros read it |
 | `MAX_FEED_OVERRIDE` | `2.5` | 250 % instead of 200 % |
 | `USER_TABS_PATH` | `probe_basic/user_tabs/` | Custom tabs |
+| `HIDE_TABS` | `SETTINGS, STATUS, LASER SETTER` | Not a Probe Basic setting: the TEACH POINTS tab (`user_tabs/shop_hub/`) reads it and hides those main tabs to make room on the tab bar. Hidden, not deleted (the tab is still built). Use the tab's text as shown; delete a name and restart to get it back |
 | `CONFIG_FILE` | `probe_basic/custom_config.yml` | Swaps in the custom tool-change dialog |
 
 `[TRAJ] AXES = 4` is required too. Probe Basic's go-to-zero / go-to-home
@@ -121,7 +122,9 @@ and restart. Each tab's page lists the HAL and files it depends on.
 
 ### More tabs: the MORE hub
 
-Probe Basic's tab bar is full. The **MORE** tab (`user_tabs/shop_hub/`) holds
+Probe Basic's tab bar is full: tabs past the right edge just aren't shown (that's
+how the MQL tab "vanished" on 2026-11-29; `HIDE_TABS` above makes room). The hub
+tab (`user_tabs/shop_hub/`, shown as **TEACH POINTS** since 2026-11-29, called MORE below) holds
 any number of extra tabs behind a row of buttons along its top. A tab goes
 into MORE by living in `probe_basic/hub_tabs/` instead of `user_tabs/`. The
 folder layout is the same (`<name>/<name>.py`, `class UserTab`), so moving one
