@@ -1,0 +1,17 @@
+o<teach_go_z> sub
+(Teach Points tab, GO TO Z: feed Z to a machine position. #1 = G53 Z, mm.)
+(The tab works out #1, adds the tool length for work zeros, checks it is)
+(between the Z soft minimum and G53 Z0, and asks the operator first.)
+  o100 if [#<_task> EQ 0]
+    o<teach_go_z> return
+  o100 endif
+  o110 if [#1 GT 0]
+    (ABORT, Teach Points: Z target is above machine Z0)
+  o110 endif
+  o120 if [#<_metric> EQ 0]
+    (ABORT, Teach Points: GO TO Z needs G21)
+  o120 endif
+  G94
+  G53 G1 Z#1 F1000
+o<teach_go_z> endsub
+M2

@@ -2,20 +2,45 @@
 
 Every taught position on the mill, where its value lives, and how to teach it.
 The **TEACH POINTS** tab in Probe Basic (inside MORE) shows the same list with
-live values, one line per point: name, value, GO XY. **Tap a line** and the bar
-at the bottom shows its code and how to teach it. Amber NOT TAUGHT means a
-point still needs teaching, a grey dash means optional and unset, green is the
-active work offset. It never changes a value.
+live values, one line per point. **Tap a line** and the bar at the bottom shows
+its code, how to teach it, and its buttons. Amber NOT TAUGHT means a point
+still needs teaching, a grey dash means optional and unset, green is the
+active work offset.
 
-**GO XY.** Points with an XY spot (park, tool load spot, tool setter, G28,
-laser beam, and X0 Y0 of each work offset, including an active G92) have a
-GO XY button. Tap it once: it turns amber **CONFIRM** for 3 s and the line at
-the bottom says where it will go. Tap again to move. It runs
-`o<teach_go_xy>`: `G53 G0 Z0` (top of travel) first, then a `G53 G0` in X and
-Y only. **Z never goes down**, so it is safe over the toolsetter and the
-laser. It is refused unless the machine is on, X Y Z are homed, LinuxCNC is
-idle and the target is inside the soft limits. Points that aren't taught have
-the button greyed out.
+All buttons are refused unless the machine is on, X Y Z are homed and LinuxCNC
+is idle.
+
+- **GO TO XY.** Tap it once: it turns amber **CONFIRM** for 3 s and the bar
+  says where it will go. Tap again. It runs `o<teach_go_xy>`: `G53 G0 Z0` (top
+  of travel) first, then a `G53 G0` in X and Y only. Refused if the target is
+  outside the soft limits.
+- **GO TO Z.** Only works once X and Y are at that point (GO TO XY first). It
+  asks in a dialog, showing the exact machine Z, then feeds there at
+  1000 mm/min (`o<teach_go_z>`, `G53 G1`). For a **work zero** (work offsets
+  and fixtures) it adds the loaded tool's length from the tool table, so the
+  tool **tip** goes to Z0; a tool with no length is refused. For machine
+  points (park, tool load, setter, G28) Z is the spindle-nose position.
+  Refused above machine Z0 or below the Z soft minimum. **Nothing checks what
+  is under the tool**: a part taller than Z0 will be hit, so watch it and keep
+  a hand on feed hold.
+- **SAVE FROM G5x / SET G5x** (fixtures only), see below.
+
+## Fixtures
+
+A fixture is a named work zero for something that always sits in the same
+place, kept in permanent parameters so it survives whatever happens to G54.
+The first one is **LEFT 52MM PLATE, H67 JAWS ALONG Y** (`#5590 #5591 #5592`,
+X Y Z in machine mm; row `H67 LEFT`).
+
+- **Teach it:** probe the vise zero into a work offset as usual, make that
+  offset active, tap the fixture row, **SAVE FROM G5x**. It asks first, then
+  copies the offset's X Y Z into the fixture (`o<teach_fixture_save>`).
+- **Use it:** make the offset you want active, tap the row, **SET G5x**. It
+  asks, then writes the fixture's X Y Z into the active offset
+  (`o<teach_fixture_apply>`, `G10 L2 P0`).
+- **Add another:** add a line to `FIXTURES` in `points.py` with three free
+  parameter numbers (5593 to 5599 are free) and add those numbers to
+  `linuxcnc.var`, keeping it sorted, so LinuxCNC keeps them.
 
 The values come from `linuxcnc.var`, which LinuxCNC only saves on a mode
 change, an abort and on exit. If you have just taught something, press
@@ -37,53 +62,58 @@ a macro. Values are the ones committed in the repo, in machine (G53) mm.
 
 ## Machine
 
-| Point | Code | How to teach it | Used by | GO XY | Value in the repo |
+| Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
 | Home | `INI [JOINT_n] HOME_OFFSET` | REF ALL. A joint with DRIVE_HOME_ENABLE = 1 homes on its encoder index, the rest on their switch. Offsets are measured, see DRIVE_HOMING.md | Everything in G53 |  | X -3.5782  Y 8.5167  Z 2.0 |
-| Park | `INI [JOINT_n] HOME` | Edit the INI. GO TO HOME (go_to_home.ngc) uses the same X and Y | Where each axis stops after REF ALL | yes | X 0.000  Y 10.0  Z 0.0 |
-| Limits | `INI [AXIS_*] MIN_LIMIT / MAX_LIMIT` | Edit the INI | Jogging and every move |  | X -254..370  Y -254..308  Z -203.2..400 |
+| Park | `INI [JOINT_n] HOME` | Edit the INI. GO TO HOME (go_to_home.ngc) uses the same X and Y | Where each axis stops after REF ALL | XY Z | X 0.000  Y 10.0  Z 0.0 |
 
 ## Tool Change (G53 mm)
 
-| Point | Code | How to teach it | Used by | GO XY | Value in the repo |
+| Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
-| Tool Load | `tool_touch_off.ngc  #<tool_load_x/y/z_coords>` | Edit the three numbers in the macro | M600: where the spindle waits for you to swap the tool | yes | X 270.000  Y 100.000  Z 0.000 |
-| Setter | `#5181 #5182 #5183  (G30)` | Jog over the setter, Tool page: SET TOOL TOUCH OFF POS (G30.1) | M600 length probe, GO TO G30 | yes | X 275.231  Y 240.451  Z 0.000 |
+| Tool Load | `tool_touch_off.ngc  #<tool_load_x/y/z_coords>` | Edit the three numbers in the macro | M600: where the spindle waits for you to swap the tool | XY Z | X 270.000  Y 100.000  Z 0.000 |
+| Setter | `#5181 #5182 #5183  (G30)` | Jog over the setter, Tool page: SET TOOL TOUCH OFF POS (G30.1) | M600 length probe, GO TO G30 | XY Z | X 275.231  Y 240.451  Z 0.000 |
 | Nose Zero | `#3010` | No tool in the spindle, Tool page: PROBE SPINDLE NOSE ZERO | M600: tool length = trip height - this |  | Z 102.2019 |
-| G28 | `#5161 #5162 #5163  (G28)` | MDI G28.1 at the spot (unused here: GO TO HOME goes to the park position) | G28 in a program | yes | not set |
+| G28 | `#5161 #5162 #5163  (G28)` | MDI G28.1 at the spot (unused here: GO TO HOME goes to the park position) | G28 in a program | XY Z | not set |
 
 ## Probe (T99)
 
-| Point | Code | How to teach it | Used by | GO XY | Value in the repo |
+| Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
 | Tool No | `#3014  (HAL routing is fixed at 99)` | Probe screen, then UPDATE PROBE PARAMS | Probe routines; probe input routing |  | T99 |
 | Probe Cal | `#3032` | Probe screen: calibrate on a ring or square of known size | Every XY probe result |  | 0.0343 |
 
 ## Laser Setter (G53 mm)
 
-| Point | Code | How to teach it | Used by | GO XY | Value in the repo |
+| Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
-| Beam Xy | `#5501 #5502` | Laser Setter tab: CAPTURE BEAM | Laser diameter measurement | yes | X 1.102  Y 276.469 |
+| Beam Xy | `#5501 #5502` | Laser Setter tab: CAPTURE BEAM | Laser diameter measurement | XY | X 1.102  Y 276.469 |
 | Beam Z | `#5504` | MDI: o<laser_set_beam_z> call (length experiment only) | Laser MEASURE LENGTH |  | not set |
 | Beam Cal | `#5516 #5517` | Laser Setter tab: calibrate on the master pin | diameter = raw + #5516 |  | -0.9997  PIN 6.000 |
 
 ## Vise Stop
 
-| Point | Code | How to teach it | Used by | GO XY | Value in the repo |
+| Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
 | Vise | `#5586 #5580 #5581` | Vise Stop tab. The WCS itself is probed at the vise center | GO TO STOP |  | NOT SET  JAWS Y  PART - |
 | Stop Pin | `#5583 #5587 #5585` | Vise Stop tab. DEPTH below the vise Z0 and nose CLEARance above it: edit linuxcnc.var | GO TO STOP |  | DEPTH 10.0  CLEAR 5.0  LEN 0.000 |
 
+## Fixtures (G53 mm)
+
+| Point | Code | How to teach it | Used by | Go to | Value in the repo |
+|---|---|---|---|---|---|
+| Left 52Mm Plate, H67 Jaws Along Y | `#5590 #5591 #5592` | Probe its zero into a work offset, make that offset active, then SAVE | SET copies it into the active work offset | XY Z | X 0.000  Y 0.000  Z 0.000 |
+
 ## Work Offsets (G53 mm)
 
-| Point | Code | How to teach it | Used by | GO XY | Value in the repo |
+| Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
-| G54 | `#5221-#5223  (R #5230)` | Probe screen routines, SET Z, or G10 L2 P1 | Programs running in G54; vise stop if selected | yes | X 97.013  Y 141.891  Z -96.891 |
-| G55 | `#5241-#5243  (R #5250)` | Probe screen routines, SET Z, or G10 L2 P2 | Programs running in G55; vise stop if selected | yes | X 97.013  Y 141.891  Z 0.000 |
-| G56 | `#5261-#5263  (R #5270)` | Probe screen routines, SET Z, or G10 L2 P3 | Programs running in G56; vise stop if selected | yes | not set |
-| G57 | `#5281-#5283  (R #5290)` | Probe screen routines, SET Z, or G10 L2 P4 | Programs running in G57; vise stop if selected | yes | not set |
-| G58 | `#5301-#5303  (R #5310)` | Probe screen routines, SET Z, or G10 L2 P5 | Programs running in G58; vise stop if selected | yes | not set |
-| G59 | `#5321-#5323  (R #5330)` | Probe screen routines, SET Z, or G10 L2 P6 | Programs running in G59; vise stop if selected | yes | not set |
-| G59.1 | `#5341-#5343  (R #5350)` | Probe screen routines, SET Z, or G10 L2 P7 | Programs running in G59.1 | yes | not set |
-| G59.2 | `#5361-#5363  (R #5370)` | Probe screen routines, SET Z, or G10 L2 P8 | Programs running in G59.2 | yes | not set |
-| G59.3 | `#5381-#5383  (R #5390)` | Probe screen routines, SET Z, or G10 L2 P9 | Programs running in G59.3 | yes | not set |
+| G54 | `#5221-#5223  (R #5230)` | Probe screen routines, SET Z, or G10 L2 P1 | Programs running in G54; vise stop if selected | XY Z | X 97.013  Y 141.891  Z -96.891 |
+| G55 | `#5241-#5243  (R #5250)` | Probe screen routines, SET Z, or G10 L2 P2 | Programs running in G55; vise stop if selected | XY Z | X 97.013  Y 141.891  Z 0.000 |
+| G56 | `#5261-#5263  (R #5270)` | Probe screen routines, SET Z, or G10 L2 P3 | Programs running in G56; vise stop if selected | XY Z | not set |
+| G57 | `#5281-#5283  (R #5290)` | Probe screen routines, SET Z, or G10 L2 P4 | Programs running in G57; vise stop if selected | XY Z | not set |
+| G58 | `#5301-#5303  (R #5310)` | Probe screen routines, SET Z, or G10 L2 P5 | Programs running in G58; vise stop if selected | XY Z | not set |
+| G59 | `#5321-#5323  (R #5330)` | Probe screen routines, SET Z, or G10 L2 P6 | Programs running in G59; vise stop if selected | XY Z | not set |
+| G59.1 | `#5341-#5343  (R #5350)` | Probe screen routines, SET Z, or G10 L2 P7 | Programs running in G59.1 | XY Z | not set |
+| G59.2 | `#5361-#5363  (R #5370)` | Probe screen routines, SET Z, or G10 L2 P8 | Programs running in G59.2 | XY Z | not set |
+| G59.3 | `#5381-#5383  (R #5390)` | Probe screen routines, SET Z, or G10 L2 P9 | Programs running in G59.3 | XY Z | not set |

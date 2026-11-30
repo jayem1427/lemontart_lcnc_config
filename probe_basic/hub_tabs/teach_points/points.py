@@ -7,8 +7,14 @@ No Qt and no LinuxCNC imports here, so it runs anywhere.
 Each point: group, name, codes (where the value lives), teach (how it gets
 set), used (what reads it), value(ctx) -> text, taught(ctx) -> True/False/None
 (None = always valid, nothing to teach). Points with an XY spot also have
-goto(ctx) -> (x, y) in G53 mm, or None while it isn't set; the tab's GO XY
-button rapids there (Z to G53 Z0 first, XY only).
+goto(ctx) -> (x, y) in G53 mm, or None while it isn't set (GO TO XY), and
+z(ctx) -> Z in G53 mm or None (GO TO Z). With tip=True that Z is a work zero:
+the tab adds the loaded tool's length so the tool TIP goes there. Without it
+the Z is a machine position of the spindle nose.
+
+FIXTURES are named work zeros kept in permanent #params (a vise or plate that
+always sits in the same place). SAVE copies the active work offset into one,
+SET copies it back into the active work offset.
 """
 
 import os
@@ -99,6 +105,21 @@ def _var_xy(x, y, need=None):
     return go
 
 
+def _var_z(z, need):
+    def go(c):
+        return c.v(z) if _set(c, *need) else None
+    return go
+
+
+def _wcs_z(base):
+    """Z0 of that work offset in G53, before tool length (adds an active G92)."""
+    def go(c):
+        if not _set(c, base, base + 1, base + 2):
+            return None
+        return c.v(base + 2) + (c.v(5213) if c.v(5210) >= 0.5 else 0.0)
+    return go
+
+
 def _wcs_origin(base):
     """Where X0 Y0 of that work offset is, in G53 (adds an active G92)."""
     def go(c):
@@ -121,9 +142,29 @@ def _wcs_point(i):
         value=lambda c, b=base: _xyz(c, b, b + 1, b + 2) + (
             "  R {:.3f}".format(c.v(b + 9)) if abs(c.v(b + 9)) > 1e-6 else ""),
         taught=lambda c, b=base: _set(c, b, b + 1, b + 2),
-        goto=_wcs_origin(base),
+        goto=_wcs_origin(base), z=_wcs_z(base), tip=True,
         active=lambda c, n=i + 1: int(round(c.v(5220))) == n,
         optional=True)
+
+
+# (short name for the row, full description, first of three #params: X Y Z in G53)
+# Machine specific. To add another, pick three free numbers below 5600 and add
+# them to linuxcnc.var (sorted) so LinuxCNC keeps them.
+FIXTURES = [
+    ("H67 LEFT", "LEFT 52MM PLATE, H67 JAWS ALONG Y", 5590),
+]
+
+
+def _fixture_point(name, label, base):
+    need = (base, base + 1, base + 2)
+    return dict(
+        group="FIXTURES (G53 MM)", name=name, label=label, fixture=base,
+        codes="#{} #{} #{}".format(*need),
+        teach="Probe its zero into a work offset, make that offset active, then SAVE",
+        used="SET copies it into the active work offset",
+        value=lambda c: _xyz(c, *need),
+        taught=lambda c: _set(c, *need),
+        goto=_var_xy(base, base + 1, need=need), z=_var_z(base + 2, need), tip=True)
 
 
 POINTS = [
@@ -147,13 +188,7 @@ POINTS = [
              c.ini("JOINT_0", "HOME"), c.ini("JOINT_1", "HOME"), c.ini("JOINT_2", "HOME")),
          goto=lambda c: (lambda x, y: (x, y) if x is not None and y is not None else None)(
              _num(c.ini("JOINT_0", "HOME")), _num(c.ini("JOINT_1", "HOME"))),
-         taught=lambda c: None),
-    dict(group="MACHINE", name="LIMITS",
-         codes="INI [AXIS_*] MIN_LIMIT / MAX_LIMIT",
-         teach="Edit the INI",
-         used="Jogging and every move",
-         value=lambda c: "X {}..{}  Y {}..{}  Z {}..{}".format(*[
-             _trim(c.ini("AXIS_" + a, k)) for a in "XYZ" for k in ("MIN_LIMIT", "MAX_LIMIT")]),
+         z=lambda c: _num(c.ini("JOINT_2", "HOME")),
          taught=lambda c: None),
 
     dict(group="TOOL CHANGE (G53 MM)", name="TOOL LOAD",
@@ -163,13 +198,14 @@ POINTS = [
          value=lambda c: "X {:.3f}  Y {:.3f}  Z {:.3f}".format(
              c.load.get("x", 0), c.load.get("y", 0), c.load.get("z", 0)) if c.load else "?",
          goto=lambda c: (c.load["x"], c.load["y"]) if "x" in c.load and "y" in c.load else None,
+         z=lambda c: c.load.get("z"),
          taught=lambda c: bool(c.load)),
     dict(group="TOOL CHANGE (G53 MM)", name="SETTER",
          codes="#5181 #5182 #5183  (G30)",
          teach="Jog over the setter, Tool page: SET TOOL TOUCH OFF POS (G30.1)",
          used="M600 length probe, GO TO G30",
          value=lambda c: _xyz(c, 5181, 5182, 5183),
-         goto=_var_xy(5181, 5182),
+         goto=_var_xy(5181, 5182), z=_var_z(5183, (5181, 5182)),
          taught=lambda c: _set(c, 5181) and _set(c, 5182)),
     dict(group="TOOL CHANGE (G53 MM)", name="NOSE ZERO",
          codes="#3010",
@@ -182,7 +218,7 @@ POINTS = [
          teach="MDI G28.1 at the spot (unused here: GO TO HOME goes to the park position)",
          used="G28 in a program",
          value=lambda c: _xyz(c, 5161, 5162, 5163),
-         goto=_var_xy(5161, 5162, need=(5161, 5162, 5163)),
+         goto=_var_xy(5161, 5162, need=(5161, 5162, 5163)), z=_var_z(5163, (5161, 5162, 5163)),
          taught=lambda c: _set(c, 5161, 5162, 5163), optional=True),
 
     dict(group="PROBE (T99)", name="TOOL NO",
@@ -233,7 +269,7 @@ POINTS = [
          value=lambda c: "DEPTH {:.1f}  CLEAR {:.1f}  LEN {:.3f}".format(
              c.v(5583), c.v(5587), c.v(5585)),
          taught=lambda c: _set(c, 5583)),
-] + [_wcs_point(i) for i in range(9)]
+] + [_fixture_point(*f) for f in FIXTURES] + [_wcs_point(i) for i in range(9)]
 
 
 def groups():
@@ -258,12 +294,12 @@ def markdown():
     lines = []
     for title, pts in groups():
         lines += ["", "## " + title.title().replace("G53 Mm", "G53 mm").replace("T99", "T99"), "",
-                  "| Point | Code | How to teach it | Used by | GO XY | Value in the repo |",
+                  "| Point | Code | How to teach it | Used by | Go to | Value in the repo |",
                   "|---|---|---|---|---|---|"]
         for p in pts:
             lines.append("| {} | `{}` | {} | {} | {} | {} |".format(
-                p["name"].title(), p["codes"], p["teach"], p["used"],
-                "yes" if "goto" in p else "",
+                p.get("label", p["name"]).title(), p["codes"], p["teach"], p["used"],
+                " ".join(k for k, f in (("XY", "goto"), ("Z", "z")) if f in p),
                 p["value"](ctx) if state(p, ctx) != "empty" else "not set"))
     return "\n".join(lines) + "\n"
 

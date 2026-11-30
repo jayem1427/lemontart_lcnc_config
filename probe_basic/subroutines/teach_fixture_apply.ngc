@@ -1,0 +1,15 @@
+o<teach_fixture_apply> sub
+(Teach Points tab, SET: copy a saved fixture into the active work offset.)
+(#1 = first of the three fixture params, e.g. 5590. No motion.)
+  o100 if [#<_task> EQ 0]
+    o<teach_fixture_apply> return
+  o100 endif
+  o110 if [[#1 LT 5590] OR [#1 GT 5597]]
+    (ABORT, Teach Points: fixture param out of range)
+  o110 endif
+  o120 if [[#[#1] EQ 0] AND [#[#1 + 1] EQ 0] AND [#[#1 + 2] EQ 0]]
+    (ABORT, Teach Points: this fixture has not been saved yet)
+  o120 endif
+  G10 L2 P0 X#[#1] Y#[#1 + 1] Z#[#1 + 2]
+o<teach_fixture_apply> endsub
+M2
