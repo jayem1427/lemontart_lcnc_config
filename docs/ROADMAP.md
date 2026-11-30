@@ -20,7 +20,8 @@ UNSTICK; merge `dev-main` into it before testing).
 | 1 | JOG UNSTICK: jog after a job without re-homing | `dev-main` | No (HAL logic only) | Nothing |
 | 2 | MORE tab with Teach Points | `dev-main` | No | Nothing |
 | 3 | Torque limits 80 % | `dev-main` | Yes: full-speed rapids in the air | Hand on the E-stop; see SERVO_TUNING.md |
-| 4 | Camera probe tab (overhead camera, fiducials, SIMULATE mode) + two guarded probe macros | `dev-camera-probing` | Yes, probe moves. SIMULATE moves nothing | Nothing for SIMULATE; T99 for the macro tests; the webcam on the enclosure, 9 marks and `python3-opencv` for the rest |
+| 4 | Teach Points GO TO XY / GO TO Z and the H67 LEFT fixture; VISE ZERO wizard ([VISE_ZERO.md](VISE_ZERO.md)) | `dev-main` | Yes: rapids to taught spots, Z feeds, probing | T99, a 1-2-3 block; try GO TO buttons in the air first |
+| 5 | Camera probe tab (overhead camera, fiducials, SIMULATE mode) + two guarded probe macros | `dev-camera-probing` | Yes, probe moves. SIMULATE moves nothing | Nothing for SIMULATE; T99 for the macro tests; the webcam on the enclosure, 9 marks and `python3-opencv` for the rest |
 
 ### How to try one, and how to back out
 

@@ -1,0 +1,31 @@
+o<vise_zero_block> sub
+(VISE ZERO tab, steps 2 and 3: find the center of the block in X and Y)
+(with Probe Basic's own ridge probes, in measure-only mode.)
+(#1 = pass, 1 or 2.  #2 = block size in X + margin.  #3 = block size in Y + margin.)
+(Start: touch probe over the block center, within the probe screen's MAX Z)
+(distance of its top. Travels and feeds are the probe screen's settings.)
+(Results, machine mm, 0 = none:  pass 1 -> #4902 X, #4903 Y.  pass 2 -> #4904 X, #4905 Y.)
+(Probed widths stay in #1001 X and #1003 Y. No offset is changed.)
+(The tab restores #3028 #3029 #3030 afterwards, also after an abort.)
+  o100 if [#<_task> EQ 0]
+    o<vise_zero_block> return
+  o100 endif
+  o110 if [[#1 NE 1] AND [#1 NE 2]]
+    (ABORT, Vise zero: pass must be 1 or 2)
+  o110 endif
+  #[4900 + 2 * #1] = 0
+  #[4901 + 2 * #1] = 0
+  #3028 = #2
+  #3029 = #3
+  #3030 = 1
+  #1001 = -1
+  #1003 = -1
+  o<probe_ridge_x> call
+  o<probe_ridge_y> call
+  o120 if [[#1001 LE 0] OR [#1003 LE 0]]
+    (ABORT, Vise zero: block probe did not finish)
+  o120 endif
+  #[4900 + 2 * #1] = [#1002 + #[5201 + [20 * #5220]]]
+  #[4901 + 2 * #1] = [#1004 + #[5202 + [20 * #5220]]]
+o<vise_zero_block> endsub
+M2

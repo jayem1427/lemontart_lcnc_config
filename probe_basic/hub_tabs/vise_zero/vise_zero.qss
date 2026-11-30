@@ -1,0 +1,38 @@
+/* VISE ZERO - Probe Basic look: page #818584, flat #636666 panels with a 2px
+   black border, BebasKai, gradient only on buttons.
+   Colour only means state: green = the step to do now, white = done,
+   grey = not yet, amber = a message. */
+
+QWidget#VISEZERO { background-color: #818584; color: rgb(238, 238, 236); font: 14pt "BebasKai"; }
+
+QFrame#panel { border: 2px solid black; border-radius: 6px; background-color: #636666; }
+QFrame#panel QLabel { background: transparent; border: none; }
+QLabel#panelTitle { color: white; font: 15pt "BebasKai"; padding: 5px 12px 3px 12px; border-bottom: 1px solid black; }
+
+QLabel#stepName  { color: #d3d7cf; font: 16pt "BebasKai"; }
+QLabel#stepValue { color: white; font: 18pt "BebasKai"; }
+QLabel#stepName[state="now"]   { color: #8ae234; }
+QLabel#stepName[state="todo"], QLabel#stepValue[state="todo"] { color: #8a8e8f; }
+
+QLabel#fieldLabel { color: #d3d7cf; font: 13pt "BebasKai"; }
+QLabel#lblDo     { color: white; font: 15pt "BebasKai"; }
+QLabel#lblStatus { color: #fcaf3e; font: 15pt "BebasKai"; }
+QLabel#pic       { color: #8a8e8f; font: 15pt "BebasKai"; }
+
+QDoubleSpinBox {
+    color: black; background: white; border: 1px solid black; border-radius: 4px;
+    padding: 2px 8px; font: 15pt "BebasKai";
+}
+
+QPushButton {
+    color: white; border: 2px solid black; border-radius: 5px; padding: 4px 14px;
+    background: qlineargradient(spread:pad, x1:0, y1:1, x2:0, y2:0,
+        stop:0 rgba(46, 52, 54, 255), stop:0.5 rgba(82, 82, 83, 255),
+        stop:0.86 rgba(82, 82, 83, 255), stop:1 rgba(213, 218, 216, 255));
+    font: 15pt "BebasKai";
+}
+QPushButton:pressed { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #5a5f61, stop:1 #2e3436); }
+QPushButton:disabled { color: #6e7273; }
+QPushButton#btnGo { font: 20pt "BebasKai"; }
+QMessageBox { background-color: #636666; }
+QMessageBox QLabel { color: white; font: 13pt "BebasKai"; }
