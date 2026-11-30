@@ -1,6 +1,6 @@
 """Render the VISE STOP tab images from the H67 meshes exported from Fusion.
 
-    python3 make_images.py h67_vise.stl h67_jaws.stl OUT_DIR
+    python3 make_images.py meshes/h67_vise.stl meshes/h67_jaws.stl OUT_DIR
 
 Writes vise_<X|Y>_<pos|neg>.png (jaw axis, part side of the pin) and meta.json
 (pixel positions the tab uses to map a tap to a side).  Meshes: Fusion "Save As Mesh",

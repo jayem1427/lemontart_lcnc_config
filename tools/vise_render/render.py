@@ -27,6 +27,19 @@ def load_stl(path):
     return data["v"].astype(np.float64)
 
 
+def save_stl(path, tris, name="lemontart"):
+    """Write triangles (N x 3 x 3, mm) as a binary STL."""
+    tris = np.asarray(tris, dtype=np.float64)
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+    data = np.zeros(len(tris), STL_DTYPE)
+    data["n"], data["v"] = n, tris
+    with open(path, "wb") as fh:
+        fh.write(name.encode("ascii")[:80].ljust(80, b" "))
+        fh.write(np.uint32(len(tris)).tobytes())
+        fh.write(data.tobytes())
+
+
 def box(x0, y0, z0, x1, y1, z1):
     p = np.array([[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0],
                   [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], float)

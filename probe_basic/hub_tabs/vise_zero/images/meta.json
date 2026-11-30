@@ -1,0 +1,122 @@
+{
+ "size": [
+  720,
+  400
+ ],
+ "jaw_axis": "Y",
+ "plate_is_standin": true,
+ "note": "step = order on the page. side = block face in machine axes. probe_move = the direction the probe travels to touch it. turned = vise turned 180 on the plate. screw_end = machine side the vise screw (yellow ring) is on: the vise is symmetric, so that ring is the only visible difference after the turn.",
+ "images": [
+  {
+   "file": "jaw_z.png",
+   "step": 1,
+   "step_id": "jaw_top_z",
+   "shows": "Empty vise, touch probe above the top of a jaw (jaw-top Z)",
+   "probe_move": "-Z"
+  },
+  {
+   "file": "clamp_block.png",
+   "step": 2,
+   "step_id": "clamp_block",
+   "shows": "1-2-3 block clamped, long side parallel to the jaws, torque wrench on the vise screw"
+  },
+  {
+   "file": "probe_a.png",
+   "step": 3,
+   "step_id": "probe_block",
+   "shows": "Block clamped, probe above it, the four sides it will touch"
+  },
+  {
+   "file": "block_Xneg_a.png",
+   "step": 3,
+   "step_id": "probe_block",
+   "shows": "Probe touching the X- side of the block",
+   "side": "X-",
+   "probe_move": "+X",
+   "turned": false,
+   "screw_end": "+X"
+  },
+  {
+   "file": "block_Xpos_a.png",
+   "step": 3,
+   "step_id": "probe_block",
+   "shows": "Probe touching the X+ side of the block",
+   "side": "X+",
+   "probe_move": "-X",
+   "turned": false,
+   "screw_end": "+X"
+  },
+  {
+   "file": "block_Yneg_a.png",
+   "step": 3,
+   "step_id": "probe_block",
+   "shows": "Probe touching the Y- side of the block",
+   "side": "Y-",
+   "probe_move": "+Y",
+   "turned": false,
+   "screw_end": "+X"
+  },
+  {
+   "file": "block_Ypos_a.png",
+   "step": 3,
+   "step_id": "probe_block",
+   "shows": "Probe touching the Y+ side of the block",
+   "side": "Y+",
+   "probe_move": "-Y",
+   "turned": false,
+   "screw_end": "+X"
+  },
+  {
+   "file": "rotate.png",
+   "step": 4,
+   "step_id": "turn_180",
+   "shows": "Vise lifted off the plate and turned 180 degrees, block still clamped"
+  },
+  {
+   "file": "block_Xneg_b.png",
+   "step": 5,
+   "step_id": "probe_block_turned",
+   "shows": "Probe touching the X- side of the block, vise turned 180",
+   "side": "X-",
+   "probe_move": "+X",
+   "turned": true,
+   "screw_end": "-X"
+  },
+  {
+   "file": "block_Xpos_b.png",
+   "step": 5,
+   "step_id": "probe_block_turned",
+   "shows": "Probe touching the X+ side of the block, vise turned 180",
+   "side": "X+",
+   "probe_move": "-X",
+   "turned": true,
+   "screw_end": "-X"
+  },
+  {
+   "file": "block_Yneg_b.png",
+   "step": 5,
+   "step_id": "probe_block_turned",
+   "shows": "Probe touching the Y- side of the block, vise turned 180",
+   "side": "Y-",
+   "probe_move": "+Y",
+   "turned": true,
+   "screw_end": "-X"
+  },
+  {
+   "file": "block_Ypos_b.png",
+   "step": 5,
+   "step_id": "probe_block_turned",
+   "shows": "Probe touching the Y+ side of the block, vise turned 180",
+   "side": "Y+",
+   "probe_move": "-Y",
+   "turned": true,
+   "screw_end": "-X"
+  },
+  {
+   "file": "done.png",
+   "step": 6,
+   "step_id": "done",
+   "shows": "Empty vise with the work zero found: centre of the vise, top of the jaws"
+  }
+ ]
+}

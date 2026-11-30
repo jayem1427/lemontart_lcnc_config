@@ -7,8 +7,14 @@ Do it once per plate position; afterwards Teach Points → H67 LEFT → **SET G5
 puts that zero into any work offset.
 
 **Status (2026-11-29): written, not yet run on the machine.** The pictures are
-still to come; the page shows "PICTURE PENDING" until they are in
-`probe_basic/hub_tabs/vise_zero/images/`.
+in `probe_basic/hub_tabs/vise_zero/images/` (list and what each shows:
+`meta.json` there). They are rendered by `tools/vise_render/make_zero_images.py`
+from the meshes in `tools/vise_render/meshes/`. The plate in them is a plain
+stand-in slab, not the real 52 mm plate, and the yellow ring on the vise screw
+is drawn in so the half turn is visible on a vise that looks the same from
+both ends. The page loads `jaw_z`, `probe_a`, `rotate` and `done`; the
+per-side views (`block_<side>_<a|b>.png`) and `clamp_block.png` are not used
+by the page yet.
 
 ## Why the vise gets turned
 
