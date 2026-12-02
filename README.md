@@ -41,17 +41,18 @@ has four pages:
 Plus named presets per axis, and COPY buttons that put the gains, the plot or
 the FFT report on the clipboard to paste into an AI chat.
 
-<!-- SCREENSHOTS: the tuning pages. Save into docs/assets/readme/ under these
-names, then uncomment:
+The screenshots below are rendered offline from the real tab code, fed with
+logged data from the mill; they are not captured on the machine
+(`scripts/render_readme_screens.py`, see [PROBE_BASIC_UI.md](docs/PROBE_BASIC_UI.md#regenerating-the-readme-screenshots)).
+
 <p align="center">
   <img src="docs/assets/readme/tuning_ferr.png" width="49%" alt="Servo Tuning tab: parameter table and live following-error plot">
   <img src="docs/assets/readme/tuning_fft.png" width="49%" alt="Servo Tuning tab: FFT with the resonance marked">
 </p>
 <p align="center">
-  <img src="docs/assets/readme/tuning_one_click.png" width="49%" alt="Servo Tuning tab: a one-click tune in progress">
+  <img src="docs/assets/readme/tuning_one_click.png" width="49%" alt="Servo Tuning tab: a one-click tune just finished">
   <img src="docs/assets/readme/tuning_inertia.png" width="49%" alt="Servo Tuning tab: inertia page">
 </p>
--->
 
 ### One-click tune
 
@@ -154,12 +155,10 @@ clamp, run. Flipping for op 2 is the same move.
   <img src="probe_basic/user_tabs/vise_stop/images/vise_Y_pos.png" width="40%" alt="Vise stop: push the part against the pin">
 </p>
 
-<!-- SCREENSHOTS: the tabs themselves. Save into docs/assets/readme/, then uncomment:
 <p align="center">
   <img src="docs/assets/readme/tab_vise_zero.png" width="49%" alt="VISE ZERO tab">
   <img src="docs/assets/readme/tab_vise_stop.png" width="49%" alt="VISE STOP tab">
 </p>
--->
 
 More: [VISE_ZERO.md](docs/VISE_ZERO.md) · [VISE_STOP.md](docs/VISE_STOP.md) ·
 [TEACH_POINTS.md](docs/TEACH_POINTS.md) (every taught position on one page,
@@ -174,7 +173,6 @@ with GO TO buttons).
 | **Logging** | Records and plots HAL signals. Every program run is logged automatically | [SIGNAL_LOGGING.md](docs/SIGNAL_LOGGING.md) |
 | **Teach Points** | Every taught position with its live value, how to teach it, and guarded GO TO buttons | [TEACH_POINTS.md](docs/TEACH_POINTS.md) |
 
-<!-- SCREENSHOTS: save into docs/assets/readme/, then uncomment:
 <p align="center">
   <img src="docs/assets/readme/tab_mql.png" width="49%" alt="MQL tab">
   <img src="docs/assets/readme/tab_logging.png" width="49%" alt="Logging tab">
@@ -183,7 +181,6 @@ with GO TO buttons).
   <img src="docs/assets/readme/tab_laser_setter.png" width="49%" alt="Laser Setter tab">
   <img src="docs/assets/readme/tab_teach_points.png" width="49%" alt="Teach Points tab">
 </p>
--->
 
 What's coming next (camera-assisted probing, an oscillation guard, Z on its
 index) is in [ROADMAP.md](docs/ROADMAP.md).
