@@ -47,7 +47,7 @@ logged data from the mill; they are not captured on the machine
 
 <p align="center">
   <img src="docs/assets/readme/tuning_ferr.png" width="49%" alt="Servo Tuning tab: parameter table and live following-error plot">
-  <img src="docs/assets/readme/tuning_fft.png" width="49%" alt="Servo Tuning tab: FFT with the resonance marked">
+  <img src="docs/assets/readme/tuning_fft.png" width="49%" alt="Servo Tuning tab: FFT of a logged X move">
 </p>
 <p align="center">
   <img src="docs/assets/readme/tuning_one_click.png" width="49%" alt="Servo Tuning tab: a one-click tune just finished">

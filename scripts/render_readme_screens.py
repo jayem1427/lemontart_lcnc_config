@@ -176,8 +176,13 @@ def page_tuning_ferr():
 
 
 def page_tuning_fft():
+    """Real ANALYZE spectrum; the verdict chip and text are put back to their pre-ANALYZE state."""
     _, tab, host = servo_tab(os.path.join(ONE_CLICK_X, "17_verify.csv"))
+    status = (tab.status_label.text(), tab.status_label.property("state"))
+    hint = tab.resonance_label.text()
     tab.analyze_resonance_button.click()
+    tab._set_status(*status)
+    tab.resonance_label.setText(hint)
     settle()
     return host
 
