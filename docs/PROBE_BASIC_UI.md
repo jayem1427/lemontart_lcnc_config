@@ -171,7 +171,9 @@ and a `logs/signals/` Reducer run. Every subprocess (`ethercat`, `halcmd setp`,
 `sudo`) is refused and every write into the repo goes to a temp folder, so
 `linuxcnc.var`, `coolant_tools.ini` and the presets are never touched. The font
 is `scripts/fonts/BebasKai.ttf` (SIL OFL, from dharmatype/Bebas-Kai; it registers
-as "Bebas Kai", so the script maps the QSS's `BebasKai` to it). Re-run after
+as "Bebas Kai", so the script maps the QSS's `BebasKai` to it). On the FFT
+shot the script puts the header chip and resonance text back to their
+pre-ANALYZE state after ANALYZE, so the verdict isn't shown. Re-run after
 changing a tab; never edit the PNGs by hand.
 
 ---
