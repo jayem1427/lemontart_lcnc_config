@@ -71,7 +71,8 @@ def apply_tool_coolant(self, **words):
                 % (tool, entry.preset, os.path.basename(path), recipe.freq, recipe.duty))
     try:
         self.execute("M68 E4 Q%.4f" % recipe.freq)
-        self.execute("M68 E5 Q%.4f" % recipe.duty)
+        # Duty is a percent: clamp a bad value from the ini to 0-100 (issue #75).
+        self.execute("M68 E5 Q%.4f" % min(100.0, max(0.0, recipe.duty)))
         self.execute("M68 E6 Q%.4f" % recipe.pressure)
     except Exception as exc:
         self.set_errormsg("M202: M68 failed (%s)" % exc)

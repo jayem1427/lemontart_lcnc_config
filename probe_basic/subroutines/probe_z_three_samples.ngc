@@ -15,24 +15,23 @@
 (  4. Units are machine units from the active LinuxCNC config, mm here.)
 
 (Behavior:)
-(  - Forces probe measure-only mode with #3030 = 1.)
+(  - Probes in measure-only mode: passes mode 1 to probe_z_minus_sub.)
 (  - Does not set or rewrite WCO Z.)
 (  - Calls probe_z_minus_sub.ngc three times.)
 (  - Reports exactly one DEBUG value per hit: measured MACHINE Z.)
-(  - Restores the prior #3030 value before exiting.)
+(  - Never touches the saved probe mode #3030, so an aborted probe cannot leave it at 1.)
 
 o<probe_z_three_samples> sub
 
-  (Force measure-only mode so this does not set WCO Z)
-  #<saved_probe_mode> = #3030
-  #3030 = 1
+  (Measure-only: mode 1 goes to probe_z_minus_sub as its 7th argument.)
+  (#3030 is not touched, so an aborted probe cannot leave it at 1. Issue 74)
 
   (Active WCS Z offset; G92 is canceled inside probe_z_minus_sub)
   #<workspace_z> = #[5203 + [20 * #5220]]
 
   #<sample> = 1
   o100 while [#<sample> LE 3]
-    o<probe_z_minus_sub> call [#3014][#3015][#3016][#3017][#3020][#3021][#3030]
+    o<probe_z_minus_sub> call [#3014][#3015][#3016][#3017][#3020][#3021][1]
 
     (probe_z_minus_sub publishes the measured WCS Z position to #1009)
     #<machine_z> = [#1009 + #<workspace_z>]
@@ -41,7 +40,6 @@ o<probe_z_three_samples> sub
     #<sample> = [#<sample> + 1]
   o100 endwhile
 
-  #3030 = #<saved_probe_mode>
 
 o<probe_z_three_samples> endsub
 

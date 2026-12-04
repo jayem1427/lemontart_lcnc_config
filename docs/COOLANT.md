@@ -104,6 +104,10 @@ the oil. The pulse rate is not changed.
   the tab rewrites that pin with `halcmd setp` (`0.015` = 150 %).
 - It stays through tool changes and M201/M202, until you press **100 %**.
 - A LinuxCNC restart puts it back to 100 %.
+- The duty is clamped to 0–100 % **after** the override (`limit1.5` in
+  `coolant.hal`, plus `M201`/`M202` clamp Q to 0–100), so neither a typo nor
+  300 % on a high duty can make the pulse longer than the period and hold the
+  injector open (issue #75).
 - The header pill shows it when it isn't 100 %: `MACHINE: 10 HZ · 1 % × 150 %`.
 - By hand: `halcmd setp mult2.16.in1 0.015`. Nothing else may drive that pin.
 - Scaling down shortens the pulse; under about 1 ms the injector may not open
