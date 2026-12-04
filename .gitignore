@@ -85,3 +85,7 @@ logs/laser_hits/**/*.csv
 # Drive homing surveys and home-vs-index repeatability runs (small, kept)
 !logs/drive_homing/
 !logs/drive_homing/*.csv
+
+# launch.sh builds these stock-LinuxCNC copies on every start (issue #68)
+/ethercat_mill_stock.ini
+/ethercat_mill_stock.hal

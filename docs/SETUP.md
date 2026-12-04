@@ -94,9 +94,17 @@ DEFAULT_LINEAR_JERK = 30000.0
 # ...and MAX_JERK in each [AXIS_*] / [JOINT_*]
 ```
 
-**On stock LinuxCNC 2.9, comment out `TPMOD`** (stock has no `tpnextmod`
-module) and start with `launch.sh`. The other jerk keys are only used by
-tpnext. The `main` branch doesn't have these keys.
+**On stock LinuxCNC 2.9, just start with `launch.sh`** (Desktop "Launch_Mill").
+Stock stops on two lines: `TPMOD = tpnextmod` (stock has no such module) and
+`initf lcec.activate servo-thread` in `ethercat_mill.hal` (`initf` isn't a
+halcmd command in 2.9). `launch.sh` writes `ethercat_mill_stock.ini` and
+`ethercat_mill_stock.hal` next to the originals with only those two lines
+commented out, and starts those. They're rebuilt on every launch and
+gitignored, so edit the originals, never the copies. The other jerk keys are
+ignored by stock. Drive homing on stock also needs
+`scripts/install-drive-homing.sh stock` once (see
+[DRIVE_HOMING.md](DRIVE_HOMING.md)). The `main` branch doesn't have any of
+these keys.
 
 One stock 2.9 quirk worth knowing: with `G64` blending, a stop-to-stop move
 only gets **half** of `MAX_ACCELERATION` (LinuxCNC issue #4220). Put `G61` in
