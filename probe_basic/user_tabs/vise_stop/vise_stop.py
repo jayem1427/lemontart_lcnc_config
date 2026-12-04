@@ -565,13 +565,27 @@ class UserTab(QWidget):
                             for l in fh if l.strip().startswith(";")]
         except OSError:
             pass
+        # Write a temp file beside it, fsync, then rename over it: a crash mid-write
+        # leaves the old file whole instead of an empty one (issue #71).
+        tmp = "{}.tmp{}".format(VAR_FILE, os.getpid())
         try:
-            with open(VAR_FILE, "w", encoding="utf-8") as fh:
+            with open(tmp, "w", encoding="utf-8") as fh:
                 fh.writelines(comments)
                 for num in sorted(values):
                     fh.write("{}\t{:.6f}\n".format(num, values[num]))
+                fh.flush()
+                os.fsync(fh.fileno())
+            try:
+                os.chmod(tmp, os.stat(VAR_FILE).st_mode & 0o7777)
+            except OSError:
+                pass
+            os.replace(tmp, VAR_FILE)
             return True
         except OSError as exc:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
             LOG.error("vise_stop: cannot write %s: %s", VAR_FILE, exc)
             self._set_status("ERROR: CANNOT WRITE LINUXCNC.VAR")
             return False
