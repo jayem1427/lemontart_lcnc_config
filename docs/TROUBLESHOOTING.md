@@ -26,6 +26,8 @@ errors.
 
 | Symptom | Cause / fix |
 |---------|-------------|
+| Machine won't leave E-stop, nothing else wrong | The EtherCAT part of the E-stop chain is FALSE: a drive isn't in OP. `halcmd show pin estop-chain` shows which input. `lcec.0.all-op` and every `lcec.0.N.slave-oper` must be TRUE. Wait a few seconds after start; if one stays FALSE, check `ethercat slaves` |
+| E-stop right after starting LinuxCNC, with a spindle fault code showing | Any non-zero VFD fault code E-stops now. The VFD is still holding an old fault: clear it at the VFD panel, then reset E-stop |
 | `lcec_conf` fails, no slaves | EtherCAT master not running (`systemctl status ethercat`), wrong MAC in `/etc/ethercat.conf`, drives not powered |
 | `ethercat master`: 0 slaves, Tx errors climbing, Tx frames 0 (after changing `DEVICE_MODULES`) | The old driver module is still loaded: `systemctl restart` reads the new config for its stop step. Stop the service, `sudo rmmod ec_generic ec_e1000e ec_master`, then start. See [SETUP.md](SETUP.md#ethercat-driver-and-timing) |
 | `halcmd` says `HAL: ERROR: version code mismatch`, or `linuxcnc.stat()` reads all zeros, from a terminal script | LinuxCNC is the tpnext build. `source ~/src/linuxcnc-tpnext/scripts/rip-environment` first |
