@@ -141,6 +141,16 @@ Two layers:
 2. **Software E-stop**: a normally-closed switch on slave 3 DI1. It's ANDed
    with the UI's enable (`and2.2`) into `iocontrol.0.emc-enable-in`, so opening
    it turns the machine off in LinuxCNC.
+3. **EtherCAT bus loss.** The same chain (`estop-chain`, a 6-input `logic`
+   AND) also needs `lcec.0.all-op` and each drive's `lcec.0.N.slave-oper`. If
+   the bus drops, lcec stops updating the drive pins and they freeze at their
+   last values, including slave 3 DI1, so without this the software E-stop
+   would do nothing. These pins are FALSE for a few seconds after start, until
+   every drive reaches OP, so the machine can't leave E-stop before then.
+   Check with `halcmd show pin estop-chain`. Marked `BUS-LOSS ESTOP` in
+   `ethercat_mill.hal` (issue #65).
+4. **VFD faults.** Any non-zero H100 fault code E-stops (see
+   [SPINDLE.md](SPINDLE.md)).
 
 The drives also enforce their own following-error limit: 0.5 mm for 250 ms,
 which trips drive fault Er47.0. (A is normally 0.5°, widened to 10° while its
