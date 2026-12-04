@@ -31,6 +31,18 @@ o<probe_spindle_nose> sub
     G49
   o100 endif
 
+  (SETTER-Z-AT-HOME START, issue 66: always measure spindle zero from G53 Z0.)
+  (M600 starts every length probe at G53 Z0, and its formula is only right)
+  (when #3010 was measured from that same height. Z rapids UP only, X Y stay.)
+  (Refuses if Z reads above G53 Z0, which only happens unhomed: Z0 would be DOWN.)
+  (REVERT: delete down to END and the matching block in tool_touch_off.ngc.)
+  G90
+  #<snz_g53_z> = [#5422 + #[5203 + [20 * #5220]]]
+  o<snz_above> if [#<snz_g53_z> GT 0.001]
+    (abort, Z is above G53 Z0 - home Z first, then PROBE SPINDLE NOSE ZERO again)
+  o<snz_above> endif
+  G53 G0 Z0
+  (SETTER-Z-AT-HOME END)
   #<offset_z> = #5422
   (Current Z for failed-probe recovery — must match sibling probe_* macros)
   #<z> = #5422

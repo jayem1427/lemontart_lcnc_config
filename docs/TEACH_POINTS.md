@@ -76,8 +76,8 @@ a macro. Values are the ones committed in the repo, in machine (G53) mm.
 | Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
 | Tool Load | `tool_touch_off.ngc  #<tool_load_x/y/z_coords>` | Edit the three numbers in the macro | M600: where the spindle waits for you to swap the tool | XY Z | X 270.000  Y 100.000  Z 0.000 |
-| Setter | `#5181 #5182 #5183  (G30)` | Jog over the setter, Tool page: SET TOOL TOUCH OFF POS (G30.1) | M600 length probe, GO TO G30 | XY Z | X 275.231  Y 240.451  Z 0.000 |
-| Nose Zero | `#3010` | No tool in the spindle, Tool page: PROBE SPINDLE NOSE ZERO | M600: tool length = trip height - this |  | Z 102.2019 |
+| Setter | `#5181 #5182 #5183  (G30)` | Jog over the setter, Tool page: SET TOOL TOUCH OFF POS (G30.1) | M600 length probe (X Y only, probes down from G53 Z0), GO TO G30 | XY Z | X 275.231  Y 240.451  Z 0.000 |
+| Nose Zero | `#3010` | Cutter over the setter, Tool page: PROBE SPINDLE NOSE ZERO (measures from G53 Z0); then re-measure every tool | M600: tool length = trip height - this |  | Z 102.2019 |
 | G28 | `#5161 #5162 #5163  (G28)` | MDI G28.1 at the spot (unused here: GO TO HOME goes to the park position) | G28 in a program | XY Z | not set |
 
 ## Probe (T99)
