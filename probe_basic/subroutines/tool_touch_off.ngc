@@ -88,6 +88,20 @@ o<param_defaults2> endif
 #<tool_touch_x_coords> = #5181
 #<tool_touch_y_coords> = #5182
 #<tool_touch_z_coords> = #5183
+; SETTER-Z-AT-HOME START (issue #66). The length formula below,
+;   length = spindle_zero + trip - probe_start,
+; is only right when the probe starts at the same height spindle zero (#3010)
+; was measured from. probe_spindle_nose.ngc now always measures from G53 Z0,
+; so the probe must start at G53 Z0 too. #5183 (setter Z) is therefore ignored:
+; with it at 0 the start is always clamped to Z0 below, for known and new tools.
+; A low #5183 (Probe Basic's SET TOOL TOUCH OFF POS stores the current Z) used
+; to give a wrong length, e.g. a constant 10 mm for any known tool.
+; REVERT: delete the next 4 lines (and the matching block in probe_spindle_nose.ngc).
+o<setter_z_home> if [ABS[#<tool_touch_z_coords>] GT 0.001]
+  (LOG, Setter Z #5183 = #<tool_touch_z_coords> ignored: M600 always probes from G53 Z0)
+  #<tool_touch_z_coords> = 0
+o<setter_z_home> endif
+; SETTER-Z-AT-HOME END
 
 ; Manual collet / tool-load position (G53) — separate from setter so M600 pauses here, then moves to setter to probe
 #<tool_load_x_coords> = 270.0

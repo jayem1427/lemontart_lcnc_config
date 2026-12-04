@@ -48,12 +48,24 @@ halfway through a change.
 
 1. **Setter position.** Jog over the middle of the setter's plate and press
    **SET TOOL TOUCH OFF POS** on the Tool Setter screen. This saves
-   `#5181–#5183`. If you teach Z at home height, M600 approaches from
-   `G53 Z0` and probes down. It never rapids to a guessed plate height.
-2. **Spindle nose zero.** Load a **cutter, not the touch probe**, and press
-   **PROBE SPINDLE NOSE ZERO** (saves `#3010`). The macro refuses to run with
+   `#5181–#5183`. Only X and Y are used: M600 always starts the length probe
+   at `G53 Z0` and probes down with G38, whatever Z you were at. It never
+   rapids to a guessed plate height.
+2. **Spindle nose zero.** Load a **cutter, not the touch probe**, put it over
+   the setter, and press **PROBE SPINDLE NOSE ZERO** (saves `#3010`). The
+   macro first raises Z to `G53 Z0` and measures from there (it refuses if Z
+   reads above Z0, which only happens unhomed). It also refuses to run with
    the probe loaded, because the probe input would be routed to the touch probe
-   and the setter would never trip.
+   and the setter would never trip. **After re-probing spindle zero,
+   re-measure every tool, T99 included**: lengths measured against the old
+   `#3010` are off by the difference.
+
+   Why both start at `G53 Z0`: M600 computes
+   `length = spindle zero + trip height − probe start height`, which is only
+   right when the probe starts at the height spindle zero was measured from.
+   Before 2026-12-03 a setter Z taught low (Probe Basic's button stores the
+   current Z) gave wrong lengths, for example 10 mm for every known tool
+   (issue #66).
 3. **Probe feeds and clearances.** Set them on the Tool Setter screen and press
    **UPDATE**.
 4. **Tool-load spot.** Check that G53 X270 Y100 is a good place to change
