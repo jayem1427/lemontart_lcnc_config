@@ -245,7 +245,7 @@ Terminal=$terminal
 Categories=Development;Engineering;Electronics;
 Keywords=servo;ethercat;cia402;tuning;cnc;
 DESKTOP
-command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$appdir" >/dev/null 2>&1 || true
+if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database "$appdir" >/dev/null 2>&1 || true; fi
 note "menu entry: Ringdown"
 
 # ---------------------------------------------------------------- done

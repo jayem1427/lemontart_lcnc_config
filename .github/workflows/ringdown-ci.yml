@@ -30,8 +30,8 @@ jobs:
       matrix:
         python: ['3.10', '3.13']   # oldest supported, and what Debian 13 ships
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       - name: Install with the same script users run
@@ -47,8 +47,7 @@ jobs:
         run: |
           venv=~/.local/lib/ringdown/venv
           $venv/bin/python3 -m pip -q install 'pytest>=8' 'pytest-asyncio>=0.23'
-          $venv/bin/python3 -m pytest -q -p no:cacheprovider tests/engine tests/service tests/server
-          $venv/bin/python3 -m pytest -q tests/core || $venv/bin/python3 -m pytest -q --last-failed tests/core
+          $venv/bin/python3 -m pytest -q || $venv/bin/python3 -m pytest -q --last-failed
       - name: Core under AddressSanitizer
         if: matrix.python == '3.13'
         run: core/build.sh --asan
@@ -58,10 +57,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: shellcheck
         run: shellcheck packaging/install.sh core/build.sh
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -78,8 +77,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
       - name: Core with SOEM (compile and link against the Npcap/WinPcap API)
@@ -103,7 +102,5 @@ jobs:
         run: |
           $py = "$env:LOCALAPPDATA\Ringdown\venv\Scripts\python.exe"
           & $py -m pip -q install 'pytest>=8' 'pytest-asyncio>=0.23'
-          & $py -m pytest -q -p no:cacheprovider tests/engine tests/service tests/server
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          & $py -m pytest -q tests/core
-          if ($LASTEXITCODE -ne 0) { & $py -m pytest -q --last-failed tests/core; exit $LASTEXITCODE }
+          & $py -m pytest -q
+          if ($LASTEXITCODE -ne 0) { & $py -m pytest -q --last-failed; exit $LASTEXITCODE }
