@@ -2,7 +2,7 @@
   import { api, msg } from '../lib/api';
   import { live } from '../lib/live.svelte';
   import { C } from '../lib/plot';
-  import { clock, num, trim } from '../lib/fmt';
+  import { clock, diLabel, jitterLevel, num, trim } from '../lib/fmt';
   import StripPlot from '../components/StripPlot.svelte';
 
   const _props: { arg?: string } = $props();
@@ -13,6 +13,11 @@
   const setupOf = (name: string) => live.setup?.axes.find((a) => a.name === name);
   const bus = $derived(live.status?.bus);
   const bits = $derived(Math.max(5, ...live.axes.map((a) => a.di.length)));
+  // Column heads use the drives' own input names when every drive agrees on them.
+  const labelSets = $derived.by(() => { live.axisNames; return live.axes.map((a) => (a.di_labels ?? []).join('\u0000')); });
+  const agree = $derived(labelSets.length > 0 && labelSets.every((l) => l && l === labelSets[0]));
+  const mixed = $derived(!agree && labelSets.some((l) => l));
+  const heads = $derived(Array.from({ length: bits }, (_, b) => diLabel(agree ? live.axes[0]?.di_labels : undefined, b)));
 
   async function press(axis: string, bit: number) {
     const k = `${axis}:${bit}`;
@@ -49,7 +54,7 @@
           <thead>
             <tr>
               <th>Axis</th>
-              {#each Array(bits) as _, b}<th class="c num">DI{b + 1}</th>{/each}
+              {#each heads as h}<th class="c num">{h}</th>{/each}
               <th class="c wide">Negative end</th><th class="c wide">Positive end</th>
             </tr>
           </thead>
@@ -62,7 +67,7 @@
                   {@const m = s?.limit_inputs.find((l) => l.bit === b)}
                   <td class="c bit" class:mapped={!!m}>
                     <span class="lamp big" class:on={a.di[b]} class:red={!!m}></span>
-                    <div class="use">{m ? (m.label || (m.side === 'both' ? 'both ends' : m.side === 'neg' ? 'negative' : 'positive')) : ' '}</div>
+                    <div class="use">{m ? (m.label || (m.side === 'both' ? 'both ends' : m.side === 'neg' ? 'negative' : 'positive')) : mixed && a.di_labels?.[b] ? a.di_labels[b] : ' '}</div>
                   </td>
                 {/each}
                 <td class="c end" class:trip={a.limits.neg}>{a.limits.neg ? 'Tripped' : s?.limit_inputs.some((l) => l.side !== 'pos') ? 'clear' : 'no input'}</td>
@@ -82,7 +87,7 @@
                 {#each setupOf(a.name)?.limit_inputs ?? [] as li}
                   {@const k = `${a.name}:${li.bit}`}
                   <button class="btn sm" aria-pressed={!!held[k]} class:held={held[k]} onclick={() => press(a.name, li.bit)}>
-                    {held[k] ? 'Release' : 'Press'} {li.label || `${a.name} DI${li.bit + 1}`}
+                    {held[k] ? 'Release' : 'Press'} {li.label || `${a.name} ${diLabel(a.di_labels, li.bit)}`}
                   </button>
                 {/each}
               {/each}
@@ -120,7 +125,10 @@
           <h2>Bus timing</h2>
           {#if bus}
             <span class="kv">cycle <b class="num">{trim(bus.cycle_us, 0)}</b><span class="unit">&micro;s</span></span>
+            {@const lvl = jitterLevel(bus.jitter_us_max, bus.cycle_us)}
             <span class="kv">worst jitter <b class="num">{num(bus.jitter_us_max, 1)}</b><span class="unit">&micro;s</span></span>
+            {#if lvl !== 'ok'}<span class="tag {lvl}">{lvl === 'warn' ? 'over a quarter of the cycle' : 'over half the cycle'}</span>{/if}
+            {#if bus.realtime === false}<span class="tag warn">not real-time</span>{/if}
             <span class="kv">RMS <b class="num">{num(bus.jitter_us_rms, 1)}</b><span class="unit">&micro;s</span></span>
             <span class="tag {bus.wkc_ok ? 'ok' : 'bad'}">working counter {bus.wkc_ok ? 'OK' : 'wrong'}</span>
             <span class="tag {bus.in_op ? 'ok' : 'bad'}">{bus.in_op ? 'all drives in OP' : 'not in OP'}</span>

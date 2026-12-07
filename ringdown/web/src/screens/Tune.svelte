@@ -48,7 +48,7 @@
 
   // keep the selection valid as axes arm and disarm
   $effect(() => {
-    const ok = cfg.axes.filter((n) => live.axis(n)?.armed);
+    const ok = cfg.axes.filter((n) => live.axis(n)?.armed && live.axis(n)?.tunable !== false);
     if (ok.length !== cfg.axes.length) cfg.axes = ok;
   });
 
@@ -56,10 +56,12 @@
     cfg.axes = cfg.axes.includes(name) ? cfg.axes.filter((n) => n !== name) : live.axes.map((a) => a.name).filter((n) => n === name || cfg.axes.includes(n));
   }
 
+  const showDrive = $derived.by(() => { live.axisNames; return live.axes.some((a) => a.profile_name); });
   const blocker = $derived(
     !live.connected ? 'Connect to a bus first.'
       : live.stopLatched ? 'A stop is latched. Clear it first.'
-      : !live.axes.some((a) => a.armed) ? 'No axis is armed. Arm the axes you want to tune on the Jog screen.'
+      : !live.axes.some((a) => a.tunable !== false) ? 'None of these drives has a gain map, so there is nothing to tune. They can still be jogged and monitored.'
+      : !live.axes.some((a) => a.armed && a.tunable !== false) ? 'No axis is armed. Arm the axes you want to tune on the Jog screen.'
       : !cfg.axes.length ? 'Choose at least one axis.'
       : '',
   );
@@ -122,7 +124,7 @@
           <p class="now">
             {#if active && run.progress[active]}
               <strong>{active}, {PHASE_TEXT[run.progress[active].phase]?.toLowerCase() ?? run.progress[active].phase}.</strong> {run.progress[active].message}
-            {:else}Starting.{/if}
+            {:else if run.history === 'loading'}Reading the run so far.{:else}Starting.{/if}
           </p>
         {:else}
           <h1>Run finished <span class="tag big {statusClass(run.finished?.status)}">{STATUS_TEXT[run.finished?.status ?? ''] ?? run.finished?.status}</span></h1>
@@ -152,6 +154,9 @@
       {/if}
     </div>
     {#if cancelError}<p class="note error">{cancelError}</p>{/if}
+    {#if run.history === 'partial' && running}
+      <p class="note">This page joined the run part way through and could not read the earlier steps back from the server, so only what happens from here on is shown. The whole run will be under Runs when it finishes.</p>
+    {/if}
 
     <div class="timeline" aria-label="Phases">
       {#each runAxes as ax}
@@ -205,15 +210,17 @@
             <div class="empty"><p>No bus connected.</p><a class="btn primary" href="#/connect">Go to Connect</a></div>
           {:else}
             <table class="data axes">
-              <thead><tr><th>Tune</th><th>Axis</th><th>State</th><th class="r">Stroke</th><th class="r">Feed</th><th class="r">Cycles</th><th class="r">Travel window</th></tr></thead>
+              <thead><tr><th>Tune</th><th>Axis</th>{#if showDrive}<th>Drive</th>{/if}<th>State</th><th class="r">Stroke</th><th class="r">Feed</th><th class="r">Cycles</th><th class="r">Travel window</th></tr></thead>
               <tbody>
                 {#each live.axes as a (a.name)}
                   {@const s = setupOf(a.name)}
                   {@const u = unitLabel(s?.unit)}
-                  <tr class:off={!a.armed}>
-                    <td><input type="checkbox" class="ck" checked={cfg.axes.includes(a.name)} disabled={!a.armed} onchange={() => toggle(a.name)} aria-label="Tune {a.name}" /></td>
+                  {@const fixed = a.tunable === false}
+                  <tr class:off={!a.armed || fixed}>
+                    <td><input type="checkbox" class="ck" checked={cfg.axes.includes(a.name)} disabled={!a.armed || fixed} onchange={() => toggle(a.name)} aria-label="Tune {a.name}" /></td>
                     <td class="nm">{a.name}</td>
-                    <td>{#if a.armed}<span class="tag ok">armed</span>{:else}<a href="#/jog">Arm it on Jog</a>{/if}</td>
+                    {#if showDrive}<td class="drv">{a.profile_name ?? ''}</td>{/if}
+                    <td>{#if fixed}<span class="tag" title="This drive's profile has no gain map, so there is nothing for a run to adjust.">jog and monitor only</span>{:else if a.armed}<span class="tag ok">armed</span>{:else}<a href="#/jog">Arm it on Jog</a>{/if}</td>
                     <td class="r num">{s?.stimulus?.stroke ? trim(s.stimulus.stroke, 3) : 'auto'}<span class="unit">{u}</span></td>
                     <td class="r num">{s?.stimulus?.feed ? trim(s.stimulus.feed, 0) : 'auto'}<span class="unit">{u}/min</span></td>
                     <td class="r num">{s?.stimulus?.cycles ?? 'auto'}</td>
@@ -322,6 +329,7 @@
   .cfg { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr); gap: 28px; align-items: start; }
   .axes .nm, :global(.dlg) .nm { font-size: 22px; font-weight: 600; line-height: 1; }
   .axes tr.off td { color: var(--ink-3); }
+  .axes .drv { font-size: 14px; color: var(--ink-2); max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ck { width: 20px; height: 20px; accent-color: var(--blue); display: block; }
   .how { display: flex; gap: 16px; align-items: flex-end; margin-bottom: 10px; }
   .how p { padding-bottom: 6px; }

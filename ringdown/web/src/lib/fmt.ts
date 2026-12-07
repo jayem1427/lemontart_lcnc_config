@@ -136,3 +136,18 @@ export function stopReason(r: string | undefined): string {
   if (/^user/.test(r ?? '')) return 'Stop pressed';
   return r || 'no reason given';
 }
+
+/** Name of a drive input: the profile's own label when the service sends one. */
+export function diLabel(labels: string[] | undefined, bit: number): string {
+  return labels?.[bit] || `DI${bit + 1}`;
+}
+
+/**
+ * How bad a worst-case cycle jitter is, against the cycle time. A quarter of
+ * the cycle late is already visible in a trace; half means missed cycles.
+ */
+export function jitterLevel(worstUs: number, cycleUs: number): 'ok' | 'warn' | 'bad' {
+  if (!(cycleUs > 0)) return 'ok';
+  const r = worstUs / cycleUs;
+  return r >= 0.5 ? 'bad' : r >= 0.25 ? 'warn' : 'ok';
+}

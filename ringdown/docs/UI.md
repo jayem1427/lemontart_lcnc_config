@@ -83,14 +83,16 @@ Sizes: 16 px body, 14 px labels, 17 px section headings, 22 px page titles,
 ```
 
 The top two rows never change. Screens are left aligned, split into sections
-by a 2 px rule, and sized to fit 1366x768 without sideways scrolling.
+by a 2 px rule, and sized to fit 1366x768 without sideways scrolling. Machine
+setup also fits that screen without scrolling down: the LinuxCNC import is a
+dialog, and the result of a save is one line in the page head.
 
 ## Screens
 
 | Screen | Route | What it is for |
 |---|---|---|
 | Connect | `#/connect` | Pick the network interface (or the simulator), scan, see the bus as a rail of drives in cable order with identity and matched profile, connect, read bus health |
-| Machine setup | `#/setup` | One axis at a time: drive, unit, direction, scale (with a counts-per-unit calculator), travel window, motion limits, test move, limit inputs with live lamps, following-error trip. Import from a LinuxCNC INI. Warnings from the service appear on the axis they belong to |
+| Machine setup | `#/setup` | One axis at a time: drive, unit, direction, scale (with a counts-per-unit calculator), travel window, motion limits, test move, limit inputs with live lamps, following-error trip. Import from a LinuxCNC INI (a dialog). A prompt when a change needs the bus reopened. Warnings from the service appear on the axis they belong to |
 | Jog | `#/jog` | Arm and disarm, position from origin on the travel dimension, step jogs, a live error/torque strip, and a single test move with its trace |
 | Tune | `#/tune` | Choose axes, mode and profile; a confirmation that lists every move; then the live run: phase timeline per axis, gain ladder, last move, spectrum with resonance and notch, event log, Cancel; then before and after |
 | Drive parameters | `#/params` | The drive's parameter table by group with units and ranges. Edits collect in a diff, are confirmed, then written. Backups with restore |
@@ -106,6 +108,7 @@ Screenshots of each, at 1920x1080 and 1366x768, are in
 | ![Jog](screenshots/04-jog-1366.png) | ![Limits with a latched stop](screenshots/05-limits-1366.png) |
 | ![Drive parameters](screenshots/06-params-1366.png) | ![Confirm before a run](screenshots/09-tune-confirm-1366.png) |
 | ![Run finished](screenshots/11-tune-finished-1366.png) | ![Runs](screenshots/12-runs-1366.png) |
+| ![Reconnect prompt](screenshots/03b-setup-reconnect-1366.png) | ![Ladder from the keyboard](screenshots/10b-tune-ladder-keyboard-1366.png) |
 
 ## Behaviour worth knowing
 
@@ -121,11 +124,39 @@ Screenshots of each, at 1920x1080 and 1366x768, are in
   old and new, and confirmed.
 - **Lost server.** If the WebSocket drops, an amber band says the values are
   stale; the page reconnects by itself.
-- **Reloading mid-run** shows the run view again, with only the events that
-  arrive after the reload. The full record is under Runs when it finishes.
-- **Keyboard.** Everything is reachable with Tab; focus is a blue ring.
-  Clicking a step on the gain ladder has no keyboard equivalent on the Tune
-  screen; on the Runs screen the measurement list does the same job.
+- **Reloading mid-run** shows the whole run again. The page asks
+  `GET /api/runs/<id>` for the events so far and rebuilds the timeline, the
+  ladder, every move and the event log from them; events that arrive on the
+  socket meanwhile are held and replayed after. The same happens when the
+  socket drops and comes back during a run. If the server cannot give the
+  events (DemoService only keeps a run once it has finished), the run view says
+  it joined part way through and shows what happens from then on.
+- **Keyboard.** Everything is reachable with Tab; focus is a blue ring on the
+  panel and a light outline on glass. The gain ladder is one tab stop: Left and
+  Right (or Up and Down) walk the steps, Home and End jump to the first and
+  last, and the move and spectrum follow. Each step is also a listbox option
+  with its gain, score and verdict in words, for a screen reader.
+- **Saving the setup on a connected bus.** The interface, the bus cycle, which
+  drive is which axis and the limit inputs are fixed when the bus is opened.
+  Changing one of them turns Save into a prompt that lists what will happen
+  (disarm, disconnect, save, connect again) and does it in one go. Any other
+  change with an axis armed prompts to disarm first, because the origin is
+  lost. Everything else saves directly and applies the next time an axis is
+  armed.
+- **What a peak is called.** The service reports the largest spectral peak on
+  every move. The spectrum calls it a resonance only when the engine judged
+  the move ringing or high-frequency; on a stable move it is marked "largest
+  peak" in grey, because it is usually the test move's own harmonic.
+- **Jitter.** The top bar shows worst and RMS. The worst value turns amber over
+  a quarter of the cycle time and red over half. `bus.realtime: false` in the
+  state adds a "not real-time" tag (the service does not send that key yet).
+- **Optional state keys.** `sim` puts a "simulator" tag in the top bar;
+  `fallback` with `fallback_reason` adds a one-line notice that only the
+  simulator can be opened, with the reason behind "Why". Per axis,
+  `profile_name` is shown on Tune and Machine setup, `tunable: false` makes
+  the axis jog-and-monitor only (it cannot be ticked on Tune), and `di_labels`
+  name the inputs on Machine setup and Limits. `unit` is used when the saved
+  setup has not arrived yet. The UI works without any of them.
 
 ## The server side
 

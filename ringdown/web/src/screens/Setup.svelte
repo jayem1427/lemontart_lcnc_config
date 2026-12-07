@@ -3,9 +3,10 @@
   import { api, msg } from '../lib/api';
   import { live } from '../lib/live.svelte';
   import { AXIS_NAMES, blankAxis, scanCache, setupDraft as sd } from '../lib/draft.svelte';
-  import { trim, unitLabel } from '../lib/fmt';
+  import { diLabel, trim, unitLabel } from '../lib/fmt';
+  import Dialog from '../components/Dialog.svelte';
   import TravelBar from '../components/TravelBar.svelte';
-  import type { AxisSetup, LimitInput } from '../lib/types';
+  import type { AxisSetup, LimitInput, MachineSetup } from '../lib/types';
 
   const _props: { arg?: string } = $props();
 
@@ -14,6 +15,12 @@
   let iniPath = $state('');
   let importing = $state(false);
   let importError = $state('');
+  let importOpen = $state(false);
+  let reconnectOpen = $state(false);
+  let reconnecting = $state('');
+  let reconnectError = $state('');
+  // What the prompt promised when it opened; the live values change under it as the steps run.
+  let plan = $state<{ reconnect: boolean; changed: string[]; armed: string[]; from: string; to: string }>({ reconnect: false, changed: [], armed: [], from: '', to: '' });
 
   // scale helper
   let encCounts = $state(131072);
@@ -25,8 +32,11 @@
   const liveAxis = $derived(axis ? live.axes.find((a) => a.slave === axis.slave) : undefined);
   const u = $derived(unitLabel(axis?.unit));
 
-  const warningsFor = (name: string) => sd.warnings.filter((w) => w.startsWith(name + ':')).map((w) => w.slice(name.length + 1).trim());
-  const generalWarnings = $derived(sd.warnings.filter((w) => !draft?.axes.some((a) => w.startsWith(a.name + ':'))));
+  // The service writes "axis X: ..." (the demo writes "X: ..."); either way the warning belongs to that axis.
+  const ownerOf = (w: string) => draft?.axes.find((a) => a.name && (w.startsWith(`axis ${a.name}:`) || w.startsWith(`${a.name}:`)))?.name;
+  const strip = (w: string, name: string) => { const t = w.slice(w.indexOf(name + ':') + name.length + 1).trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
+  const warningsFor = (name: string) => sd.warnings.filter((w) => ownerOf(w) === name).map((w) => strip(w, name));
+  const generalWarnings = $derived(sd.warnings.filter((w) => !ownerOf(w)));
 
   const computed = $derived.by(() => {
     if (!axis || !(encCounts > 0)) return NaN;
@@ -64,24 +74,84 @@
     return '';
   }
 
+  function body(): MachineSetup {
+    const out = JSON.parse(JSON.stringify(draft));
+    for (const a of out.axes) {
+      a.stimulus = Object.fromEntries(Object.entries(a.stimulus ?? {}).filter(([, v]) => typeof v === 'number' && Number.isFinite(v as number)));
+    }
+    return out;
+  }
+
+  // What the server will not change on a connected bus: these are fixed when
+  // the bus is opened, so saving them means disconnecting and connecting again.
+  const structural = $derived.by((): string[] => {
+    if (!draft || !sd.saved) return [];
+    const old: MachineSetup = JSON.parse(sd.saved);
+    const out: string[] = [];
+    if (old.interface !== draft.interface) out.push('the network interface');
+    if (old.cycle_us !== draft.cycle_us) out.push(`the bus cycle (${old.cycle_us} to ${draft.cycle_us} µs)`);
+    const sig = (a: AxisSetup) => `${a.name}\u0000${a.slave}`;
+    if (old.axes.map(sig).join('|') !== draft.axes.map(sig).join('|')) out.push('which drive is which axis');
+    const lim = (s: MachineSetup) => JSON.stringify(s.axes.map((a) => a.limit_inputs.map((l) => [l.bit, l.active_high, l.side, l.label])));
+    if (lim(old) !== lim(draft)) out.push('the limit inputs');
+    return out;
+  });
+  const armedNames = $derived.by(() => { live.status; return live.axes.filter((a) => a.armed).map((a) => a.name); });
+  const needsReconnect = $derived(live.connected && structural.length > 0);
+  const needsDisarm = $derived(live.connected && armedNames.length > 0);
+
+  function finishSave(out: { setup: MachineSetup; warnings: string[] }, note: string) {
+    sd.load(out.setup);
+    sd.warnings = out.warnings;
+    sd.error = '';
+    sd.savedNote = note + (out.warnings.length ? ` ${out.warnings.length} to check.` : '');
+    live.loadSetup();
+  }
+
   async function save() {
     if (!draft) return;
     sd.savedNote = '';
     const problem = localProblems();
     if (problem) { sd.error = problem; return; }
+    if (live.tuning) { sd.error = 'A tune run is in progress. The setup can be saved when it has finished.'; return; }
+    if (needsReconnect || needsDisarm) {
+      plan = { reconnect: needsReconnect, changed: structural, armed: armedNames, from: live.status?.interface ?? '', to: draft.interface };
+      reconnectError = ''; reconnecting = ''; reconnectOpen = true;
+      return;
+    }
     saving = true;
     try {
-      const body = JSON.parse(JSON.stringify(draft));
-      for (const a of body.axes) {
-        a.stimulus = Object.fromEntries(Object.entries(a.stimulus ?? {}).filter(([, v]) => typeof v === 'number' && Number.isFinite(v as number)));
-      }
-      const out = await api.putSetup(body);
-      sd.load(out.setup);
-      sd.warnings = out.warnings;
-      sd.error = '';
-      sd.savedNote = out.warnings.length ? `Saved, with ${out.warnings.length} thing${out.warnings.length === 1 ? '' : 's'} to check.` : 'Saved. No warnings.';
-      live.loadSetup();
+      finishSave(await api.putSetup(body()), live.connected ? 'Saved. Applies at the next arm.' : 'Saved.');
     } catch (e) { sd.error = msg(e); } finally { saving = false; }
+  }
+
+  /** Disarm, disconnect if the change needs it, save, and connect again. */
+  async function saveAround() {
+    if (!draft) return;
+    reconnectError = '';
+    const again = plan.reconnect;
+    let step = '';
+    try {
+      for (const name of live.axes.filter((a) => a.armed).map((a) => a.name)) { step = reconnecting = `Disarming ${name}`; await api.disarm(name); }
+      if (again) { step = reconnecting = 'Disconnecting'; await api.disconnect(); }
+      step = reconnecting = 'Saving';
+      const out = await api.putSetup(body());
+      if (again) {
+        finishSave(out, 'Saved.');
+        step = reconnecting = 'Connecting again';
+        await api.connect();
+        sd.savedNote = sd.savedNote.replace('Saved.', 'Saved, bus reconnected.');
+      } else {
+        finishSave(out, 'Saved.');
+      }
+      reconnectOpen = false;
+    } catch (e) {
+      const where = step === 'Connecting again'
+        ? 'The setup was saved, but the bus did not come back'
+        : step === 'Saving' && again ? 'The bus is disconnected and the setup was not saved'
+        : `${step} failed`;
+      reconnectError = `${where}: ${msg(e)}`;
+    } finally { reconnecting = ''; }
   }
 
   async function discard() {
@@ -102,6 +172,7 @@
       // The importer reports what it could not carry over as log lines.
       const i = from ? live.log.indexOf(from) : -1;
       sd.importNotes = live.log.slice(i + 1).filter((l) => l.level !== 'info').map((l) => l.message.replace(/^Import:\s*/, ''));
+      importOpen = false;
     } catch (e) { importError = msg(e); } finally { importing = false; }
   }
 
@@ -127,6 +198,9 @@
   }
   const diCount = $derived(Math.max(5, liveAxis?.di.length ?? 0));
   const mapped = (bit: number) => axis?.limit_inputs.find((l) => l.bit === bit);
+  const diNames = $derived(liveAxis?.di_labels ?? scanCache.slaves?.find((s) => s.position === axis?.slave)?.di_labels);
+  const driveName = (pos: number) => live.axes.find((a) => a.slave === pos)?.profile_name ?? scanCache.slaves?.find((s) => s.position === pos)?.profile_name ?? '';
+  const fixedGains = $derived(liveAxis?.tunable === false || scanCache.slaves?.find((s) => s.position === axis?.slave)?.tunable === false);
 </script>
 
 <div class="page">
@@ -141,26 +215,23 @@
       </label>
     {/if}
     <span class="spacer"></span>
-    {#if sd.dirty}<span class="tag warn">Unsaved changes</span>{/if}
+    {#if sd.dirty}
+      <span class="tag warn">{needsReconnect ? 'Unsaved changes, need a reconnect' : 'Unsaved changes'}</span>
+    {:else if sd.savedNote}
+      <span class="saved" class:warn={sd.warnings.length > 0} role="status" title={sd.savedNote.includes('next arm') ? 'Travel, limit inputs and the following-error trip are sent to a drive when its axis is armed.' : undefined}>{sd.savedNote}</span>
+    {:else if draft?.source && draft.source !== 'manual'}
+      <span class="saved src" title={draft.source}>Imported from {draft.source.split(/[\\/]/).pop()}</span>
+    {/if}
+    <button class="btn" onclick={() => { importError = ''; importOpen = true; }}>Import LinuxCNC INI</button>
     <button class="btn" onclick={discard} disabled={!sd.dirty || saving}>Discard changes</button>
     <button class="btn primary" onclick={save} disabled={!draft || saving || (!sd.dirty && !sd.warnings.length && !!sd.savedNote)}>{saving ? 'Saving…' : 'Save setup'}</button>
   </div>
 
   {#if sd.error}<p class="note error gap">{sd.error}</p>{/if}
-  {#if sd.savedNote && !sd.dirty}<p class="note gap" class:ok={!sd.warnings.length} class:warn={sd.warnings.length > 0}>{sd.savedNote}</p>{/if}
   {#if generalWarnings.length}
     <div class="note warn gap"><ul>{#each generalWarnings as w}<li>{w}</li>{/each}</ul></div>
   {/if}
 
-  <div class="import">
-    <label class="field grow"><span>Start from a LinuxCNC config</span>
-      <input class="input num" style="text-align:left" bind:value={iniPath} placeholder="/home/you/linuxcnc/configs/mill/mill.ini" spellcheck="false"
-        onkeydown={(e) => { if (e.key === 'Enter' && iniPath.trim()) importIni(); }} />
-    </label>
-    <button class="btn" onclick={importIni} disabled={importing || !iniPath.trim()}>{importing ? 'Reading…' : 'Import INI'}</button>
-    {#if draft?.source && draft.source !== 'manual'}<span class="small muted src">Imported from {draft.source}. Review, then save.</span>{/if}
-  </div>
-  {#if importError}<p class="note error gap">{importError}</p>{/if}
   {#if sd.importNotes.length}
     <div class="note warn gap"><div><strong>The import left these for you to check</strong><ul>{#each sd.importNotes as n}<li>{n}</li>{/each}</ul></div></div>
   {/if}
@@ -193,7 +264,7 @@
           {/if}
 
           <section class="section">
-            <h2>Drive and units</h2>
+            <h2 class="with-side">Drive and units{#if driveName(axis.slave)}<span class="side">{driveName(axis.slave)}</span>{/if}</h2>
             <div class="g2">
               <label class="field"><span>Axis name</span><input class="input" bind:value={axis.name} maxlength="8" /></label>
               <label class="field"><span>Drive (bus position)</span>
@@ -216,6 +287,7 @@
                 </div>
               </div>
             </div>
+            {#if fixedGains}<p class="small muted">This drive has no gain map, so it can be jogged and monitored but not tuned.</p>{/if}
             <label class="check"><input type="checkbox" bind:checked={axis.vertical} /> Vertical axis, loaded by gravity</label>
             {#if axis.vertical}<p class="small muted">Test moves start upward, and holding torque is not counted as noise.</p>{/if}
 
@@ -278,7 +350,7 @@
                 {@const m = mapped(bit)}
                 <div class="dibit" class:mapped={!!m}>
                   <span class="lamp" class:on={liveAxis?.di[bit]} class:red={!!m}></span>
-                  <span class="num">DI{bit + 1}</span>
+                  <span class="num">{diLabel(diNames, bit)}</span>
                   <span class="use">{m ? (m.side === 'both' ? 'both ends' : m.side === 'neg' ? 'negative' : 'positive') : ''}</span>
                 </div>
               {/each}
@@ -287,7 +359,7 @@
             {#each axis.limit_inputs as li, i}
               <div class="lim">
                 <label class="field"><span>Input</span>
-                  <select class="input num" bind:value={li.bit}>{#each Array(diCount) as _, b}<option value={b}>DI{b + 1}</option>{/each}</select>
+                  <select class="input num" bind:value={li.bit}>{#each Array(diCount) as _, b}<option value={b}>{diLabel(diNames, b)}</option>{/each}</select>
                 </label>
                 <label class="field"><span>End</span>
                   <select class="input" bind:value={li.side}>
@@ -318,11 +390,52 @@
   {/if}
 </div>
 
+<Dialog bind:open={importOpen} title="Start from a LinuxCNC config">
+  <p>Reads the axes, scale, travel and motion limits from a LinuxCNC INI file on this PC. Nothing is saved until you press Save setup, and the file is not changed.</p>
+  <label class="field"><span>Path to the INI file</span>
+    <input class="input num" style="text-align:left" bind:value={iniPath} placeholder="/home/you/linuxcnc/configs/mill/mill.ini" spellcheck="false"
+      onkeydown={(e) => { if (e.key === 'Enter' && iniPath.trim()) importIni(); }} />
+  </label>
+  {#if sd.dirty}<p class="note warn">The unsaved changes on this screen will be replaced.</p>{/if}
+  {#if importError}<p class="note error">{importError}</p>{/if}
+  {#snippet footer()}
+    <button class="btn" onclick={() => (importOpen = false)}>Back</button>
+    <button class="btn primary" onclick={importIni} disabled={importing || !iniPath.trim()}>{importing ? 'Reading…' : 'Import'}</button>
+  {/snippet}
+</Dialog>
+
+<Dialog bind:open={reconnectOpen} title={plan.reconnect ? 'Saving this needs a reconnect' : 'Saving this disarms the axes'}>
+  {#if plan.reconnect}
+    <p>You changed {plan.changed.length === 1 ? plan.changed[0] : plan.changed.slice(0, -1).join(', ') + ' and ' + plan.changed[plan.changed.length - 1]}.
+      {plan.changed.length === 1 ? 'That is' : 'Those are'} fixed when the bus is opened, so the bus has to be closed and opened again.</p>
+  {:else}
+    <p>The setup cannot change under an armed axis.</p>
+  {/if}
+  <ol class="plan">
+    {#if plan.armed.length}<li><strong>{plan.armed.join(', ')}</strong> {plan.armed.length === 1 ? 'is' : 'are'} disarmed. {plan.armed.length === 1 ? 'Its origin is' : 'Their origins are'} lost: where each axis sits when you arm it again becomes its new zero.</li>{/if}
+    {#if plan.reconnect}<li>The bus on <span class="num">{plan.from}</span> is disconnected. The drives drop out of OP for a moment.</li>{/if}
+    <li>The setup is saved.</li>
+    {#if plan.reconnect}<li>The bus is connected again{#if plan.to && plan.to !== plan.from}, on <span class="num">{plan.to}</span>{/if}. Nothing is armed and nothing moves.</li>{/if}
+  </ol>
+  {#if reconnectError}
+    <p class="note error">{reconnectError}{#if !live.connected} You can connect by hand on the <a href="#/connect">Connect</a> screen.{/if}</p>
+  {/if}
+  {#snippet footer()}
+    <button class="btn" onclick={() => (reconnectOpen = false)} disabled={!!reconnecting}>Back</button>
+    <button class="btn primary" onclick={saveAround} disabled={!!reconnecting}>
+      {reconnecting ? reconnecting + '…' : plan.reconnect ? (plan.armed.length ? 'Disarm, save and reconnect' : 'Save and reconnect') : 'Disarm and save'}
+    </button>
+  {/snippet}
+</Dialog>
+
 <style>
   .field.inline { display: flex; align-items: center; gap: 8px; }
   .gap { margin-bottom: 10px; }
-  .import { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 12px; max-width: 980px; }
-  .import .src { align-self: center; padding-top: 18px; }
+  .saved { font-size: 15px; color: var(--green); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .saved.warn { color: var(--amber); }
+  .saved.src { color: var(--ink-3); font-weight: 400; }
+  .plan { margin: 0; padding-left: 22px; display: grid; gap: 5px; }
+  .plan li::marker { font-family: var(--num); font-size: 13px; color: var(--ink-3); }
 
   .body { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 22px; align-items: start; }
   .axes { display: grid; gap: 8px; }
@@ -335,6 +448,10 @@
   .tabs button[aria-selected='true'] { background: var(--well); box-shadow: inset 4px 0 0 var(--blue); }
   .tabs .nm { font-size: 24px; font-weight: 600; line-height: 1; }
   .tabs .sub { font-size: 13.5px; color: var(--ink-2); }
+  .with-side { display: flex; align-items: baseline; gap: 10px; }
+  .with-side .side { margin-left: auto; font-size: 14px; font-weight: 400; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .page-head h1, .field.inline > span { white-space: nowrap; }
+  .page-head { align-items: center; }
   .tabs .tag { height: 20px; padding: 0 6px; }
 
   .form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 24px; align-items: start; }
@@ -364,6 +481,8 @@
 
   @media (max-width: 1500px) {
     .body { grid-template-columns: 128px minmax(0, 1fr); gap: 16px; }
+    .page-head { gap: 10px; }
+    .page-head .field.inline .input:not(select) { width: 170px !important; }
     .form { gap: 0 16px; }
     .g3 { gap: 6px; }
     .with-unit { gap: 4px; }
