@@ -770,6 +770,15 @@ class RingdownService:
             "stop_latched": snap.stop_latched,
             "stop_reason": snap.stop_reason,
         }
+        extra_fn = getattr(self._bus, "snapshot_extra", None)
+        if callable(extra_fn):
+            try:
+                extra = extra_fn() or {}
+                # False = the cyclic loop runs without real-time scheduling.
+                event["bus"]["realtime"] = bool(extra.get("rt_scheduled", True))
+                event["bus"]["realtime_note"] = str(extra.get("rt_note", ""))
+            except Exception:  # noqa: BLE001
+                pass
         by_slave = {a.position: a for a in snap.axes}
         for axis in self._setup.axes:
             a = by_slave.get(axis.slave)
