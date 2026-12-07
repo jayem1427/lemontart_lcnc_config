@@ -1,6 +1,6 @@
 <script lang="ts">
   import { live } from './lib/live.svelte';
-  import { stopReason, trim } from './lib/fmt';
+  import { jitterLevel, stopReason, trim } from './lib/fmt';
   import Readouts from './components/Readouts.svelte';
   import Connect from './screens/Connect.svelte';
   import Setup from './screens/Setup.svelte';
@@ -30,6 +30,9 @@
   const View = $derived(current.view);
 
   const bus = $derived(live.status?.bus);
+  const jit = $derived(bus ? jitterLevel(bus.jitter_us_max, bus.cycle_us) : 'ok');
+  const fallback = $derived(live.status?.fallback ? live.status.fallback_reason || 'The real-time core is not loaded.' : '');
+  let fallbackSeen = $state('');
 
   $effect(() => { document.title = `${current.label} | Ringdown`; });
 </script>
@@ -58,7 +61,13 @@
         <span class="lamp green" class:on={bus.in_op && bus.wkc_ok}></span>
         <span class="if num" title="Network interface">{live.status?.interface}</span>
         <span class="tag {bus.in_op ? 'ok' : 'bad'}">{bus.in_op ? 'OP' : 'not in OP'}</span>
-        <span class="kv" title="Worst cycle jitter"><span class="num">{trim(bus.jitter_us_max, 0)}</span><span class="unit">&micro;s jitter</span></span>
+        {#if live.status?.sim}<span class="tag" title="Simulated drives. Nothing moves.">simulator</span>{/if}
+        {#if bus.realtime === false}<span class="tag warn" title="The cycle loop is not running with real-time scheduling, so timing is not guaranteed.">not real-time</span>{/if}
+        <span class="kv jit {jit}" title={`Cycle jitter: worst and RMS, against a ${trim(bus.cycle_us, 0)} µs cycle.` + (jit === 'ok' ? '' : jit === 'warn' ? ' The worst case is over a quarter of the cycle.' : ' The worst case is over half the cycle: cycles are being missed.')}>
+          <span class="lbl">jitter</span>
+          <span class="num w">{trim(bus.jitter_us_max, 0)}</span><span class="unit">worst</span>
+          <span class="num">{trim(bus.jitter_us_rms, bus.jitter_us_rms < 10 ? 1 : 0)}</span><span class="unit">rms &micro;s</span>
+        </span>
       {:else}
         <span class="lamp"></span><span class="muted">Not connected</span>
       {/if}
@@ -75,6 +84,15 @@
     <div class="banner warn" role="status">
       <strong>Lost contact with the Ringdown server.</strong>
       <span>Values on screen are stale. Trying again every few seconds. If an axis is moving, use the machine's E-stop.</span>
+    </div>
+  {/if}
+  {#if fallback && fallbackSeen !== fallback}
+    <div class="notice" role="status">
+      <strong>Simulator only.</strong>
+      <span>The real-time core is not loaded, so real drives cannot be opened from this session.</span>
+      <details><summary>Why</summary><p>{fallback}</p></details>
+      <span class="spacer"></span>
+      <button class="btn sm quiet" onclick={() => (fallbackSeen = fallback)}>Dismiss</button>
     </div>
   {/if}
   {#if live.stopError}
@@ -127,6 +145,24 @@
   .bus { margin-left: auto; display: flex; align-items: center; gap: 10px; padding: 0 16px; font-size: 15px; white-space: nowrap; min-width: 0; }
   .bus .if { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; }
   .kv .num { font-size: 14px; }
+  .notice {
+    flex: none; display: flex; align-items: baseline; gap: 10px; padding: 5px 16px 5px 20px; font-size: 15px;
+    background: var(--amber-wash); border-bottom: 1px solid #e2c988; box-shadow: inset 4px 0 0 var(--amber-fill);
+  }
+  .notice .spacer { flex: 1; }
+  .notice details { min-width: 0; }
+  .notice summary { cursor: pointer; color: var(--blue); width: max-content; }
+  .notice details[open] { flex-basis: 100%; order: 9; }
+  .notice details p { font-size: 14px; color: var(--ink-2); max-width: 110ch; padding: 2px 0 4px; }
+  .notice:has(details[open]) { flex-wrap: wrap; }
+  .jit { display: inline-flex; align-items: baseline; gap: 0; padding: 2px 7px; border-radius: 2px; border: 1px solid transparent; }
+  .jit .lbl { color: var(--ink-3); font-size: 14px; margin-right: 6px; }
+  .jit .unit { margin: 0 7px 0 3px; }
+  .jit .unit:last-child { margin-right: 0; }
+  .jit.warn { background: var(--amber-wash); border-color: #e2c988; }
+  .jit.warn .w { color: var(--amber); font-weight: 700; }
+  .jit.bad { background: var(--red-wash); border-color: #e0a79f; }
+  .jit.bad .w { color: var(--stop-deep); font-weight: 700; }
 
   .stop {
     flex: none; width: 148px; border: 0; border-left: 5px solid var(--amber-fill);
@@ -157,6 +193,7 @@
     nav a { padding: 0 9px; font-size: 15px; }
     .bus { padding: 0 10px; gap: 7px; }
     .bus .if { max-width: 96px; }
+    .jit .lbl { display: none; }
     .stop { width: 120px; font-size: 20px; }
   }
 </style>

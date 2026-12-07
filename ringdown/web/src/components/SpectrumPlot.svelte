@@ -1,14 +1,16 @@
 <script lang="ts">
-  // Following-error spectrum on log-log axes, with the resonance the engine
-  // found and any notch that is set.
+  // Following-error spectrum on log-log axes, with the largest peak (called a
+  // resonance only when the engine judged the move unstable) and any notch that is set.
   import Canvas from './Canvas.svelte';
   import { C, FONT, text } from '../lib/plot';
   import { errUnit, trim } from '../lib/fmt';
   import type { Spectrum, Unit } from '../lib/types';
 
-  let { spectrum, resonance = null, gains = {}, unit = 'mm' }: {
+  let { spectrum, resonance = null, judged = true, gains = {}, unit = 'mm' }: {
     spectrum: Spectrum | null;
     resonance?: { freq_hz: number; prominence: number } | null;
+    /** false: the engine did not call this peak a resonance (the move was stable), so it is only marked as the largest peak. */
+    judged?: boolean;
     gains?: Record<string, number>;
     unit?: Unit;
   } = $props();
@@ -84,12 +86,18 @@
     // resonance
     if (resonance && resonance.freq_hz >= f0 && resonance.freq_hz <= f1) {
       const x = Math.round(X(resonance.freq_hz)) + 0.5;
-      ctx.strokeStyle = C.ringing; ctx.setLineDash([5, 3]); ctx.lineWidth = 1.5;
+      const col = judged ? C.ringing : C.dim;
+      ctx.strokeStyle = col; ctx.setLineDash(judged ? [5, 3] : [2, 4]); ctx.lineWidth = judged ? 1.5 : 1;
       ctx.beginPath(); ctx.moveTo(x, b.y); ctx.lineTo(x, b.y + b.h); ctx.stroke();
       ctx.setLineDash([]);
       const right = x > b.x + b.w - 170;
-      text(ctx, `resonance ${trim(resonance.freq_hz, 1)} Hz`, x + (right ? -6 : 6), b.y + 14, C.ringing, FONT(11, true), right ? 'right' : 'left');
-      text(ctx, `${trim(resonance.prominence, 0)}× the floor`, x + (right ? -6 : 6), b.y + 28, C.ringing, FONT(11), right ? 'right' : 'left');
+      const tx = x + (right ? -6 : 6), al = right ? 'right' : 'left';
+      if (judged) {
+        text(ctx, `resonance ${trim(resonance.freq_hz, 1)} Hz`, tx, b.y + 14, col, FONT(11, true), al);
+        text(ctx, `${trim(resonance.prominence, 0)}× the floor`, tx, b.y + 28, col, FONT(11), al);
+      } else {
+        text(ctx, `largest peak ${trim(resonance.freq_hz, 1)} Hz`, tx, b.y + 14, col, FONT(11), al);
+      }
     }
     ctx.restore();
   }

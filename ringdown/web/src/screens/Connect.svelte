@@ -143,6 +143,7 @@
               <div class="nm">{s.name ?? 'Drive'}</div>
               {#if s.profile_id === 'a6ec' || (s.profile_id && s.profile_id !== 'generic-cia402')}
                 <div class="prof">{s.profile_name ?? s.profile_id}</div>
+                {#if s.tunable === false}<div class="prof warn">No gain map for this drive: jog and monitor only.</div>{/if}
               {:else if s.profile_id === 'generic-cia402'}
                 <div class="prof warn">Unknown CiA402 drive. Generic profile: tuning parameters are not mapped.</div>
               {:else if slaves}
@@ -172,7 +173,7 @@
           <div><span class="k">Jitter, worst</span><span class="v num">{num(bus.jitter_us_max, 1)}<span class="unit">&micro;s</span></span></div>
           <div><span class="k">Jitter, RMS</span><span class="v num">{num(bus.jitter_us_rms, 1)}<span class="unit">&micro;s</span></span></div>
           <div><span class="k">Working counter</span><span class="v" class:bad={!bus.wkc_ok}>{bus.wkc_ok ? 'OK' : 'wrong'}</span></div>
-          <div><span class="k">Mode</span><span class="v">{live.status?.sim ? 'Simulator' : 'Hardware'}</span></div>
+          <div><span class="k">Mode</span><span class="v">{live.status?.sim ? (live.status?.fallback ? 'Simulator, no real-time core' : 'Simulator') : 'Hardware'}</span></div>
         </div>
         <div class="row next">
           <a class="btn primary" href="#/setup">Check the machine setup</a>

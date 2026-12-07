@@ -11,6 +11,7 @@ export interface NetInterface { name: string; description: string; mac?: string;
 export interface Slave {
   position: number; name: string; vendor_id: number; product_code: number; revision: number;
   serial: number; has_dc: boolean; state: string; profile_id?: string; profile_name?: string;
+  tunable?: boolean; di_labels?: string[];
 }
 
 export interface LimitInput { bit: number; active_high: boolean; side: Side; label: string }
@@ -28,15 +29,19 @@ export interface AxisState {
   pos: number; origin: number; cmd: number; vel: number; torque_pct: number; ferr: number;
   di: boolean[]; limits: { neg: boolean; pos: boolean }; travel: [number, number];
   busy: boolean; error: string; unit?: Unit;
+  // Sent by the real service; the UI copes without them.
+  profile_id?: string; profile_name?: string; tunable?: boolean; di_labels?: string[];
 }
 
 export interface BusState {
   in_op: boolean; cycle_us: number; wkc_ok: boolean; jitter_us_max: number; jitter_us_rms: number;
   stop_latched: boolean; stop_reason: string;
+  realtime?: boolean; // false when the cycle loop could not get real-time scheduling
 }
 
 export interface StateEvent {
   type: 'state'; t: number; connected: boolean; sim: boolean; demo?: boolean; interface: string;
+  backend?: string; fallback?: boolean; fallback_reason?: string;
   bus: BusState; axes: AxisState[];
   tune: { running: boolean; run_id: string; phase: string; axis: string };
 }
@@ -46,7 +51,7 @@ export interface Trace { dt: number; cmd: number[]; ferr: number[]; torque_pct: 
 export interface Spectrum { freq_hz: number[]; amp: number[] }
 
 export interface Measurement {
-  type?: string; run_id?: string; axis: string; label: string; verdict: Verdict;
+  type?: string; run_id?: string; axis: string; label: string; verdict: Verdict; why?: string;
   gains: Record<string, number>; metrics: Metrics;
   resonance: { freq_hz: number; prominence: number } | null;
   trace: Trace; spectrum: Spectrum; t?: number;
