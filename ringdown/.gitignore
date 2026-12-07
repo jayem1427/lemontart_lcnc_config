@@ -1,0 +1,8 @@
+node_modules/
+core/build*/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+ringdown/lib/*.so
+ringdown/lib/*.dll
+ringdown/lib/*.dylib

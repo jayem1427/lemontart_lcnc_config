@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ringdown"
+version = "0.1.0"
+description = "Standalone EtherCAT servo tuning for CiA402 drives (StepperOnline A6-EC first)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "aiohttp>=3.9"]
+
+[project.optional-dependencies]
+window = ["pywebview>=5"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+ringdown = "ringdown.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["ringdown*"]
+
+[tool.setuptools.package-data]
+ringdown = ["server/static/**/*", "lib/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

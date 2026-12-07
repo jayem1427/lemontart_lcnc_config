@@ -1,0 +1,254 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#if !defined(_WIN32)
+#  define _GNU_SOURCE
+#endif
+#include "rd_platform.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static void note_set(char *note, size_t len, const char *text)
+{
+    if (note && len) {
+        size_t have = strlen(note);
+        if (have && have + 2 < len) {
+            note[have++] = ';';
+            note[have++] = ' ';
+            note[have] = 0;
+        }
+        if (have < len) {
+            strncpy(note + have, text, len - have - 1);
+            note[len - 1] = 0;
+        }
+    }
+}
+
+#if defined(_WIN32)
+/* ------------------------------------------------------------------ Win32 */
+#  include <mmsystem.h>
+
+static LARGE_INTEGER g_qpf;
+static int64_t qpc_ns(void)
+{
+    LARGE_INTEGER c;
+    if (g_qpf.QuadPart == 0) QueryPerformanceFrequency(&g_qpf);
+    QueryPerformanceCounter(&c);
+    return (int64_t)((c.QuadPart / g_qpf.QuadPart) * 1000000000LL +
+                     (c.QuadPart % g_qpf.QuadPart) * 1000000000LL / g_qpf.QuadPart);
+}
+
+int64_t rd_now_ns(void) { return qpc_ns(); }
+
+void rd_sleep_until_ns(int64_t t_ns)
+{
+    /* Sleep coarse, then spin the last stretch: Windows timers are ~0.5-1 ms. */
+    for (;;) {
+        int64_t left = t_ns - qpc_ns();
+        if (left <= 0) return;
+        if (left > 2000000) Sleep((DWORD)((left - 1500000) / 1000000));
+        else if (left > 200000) Sleep(0);
+        else YieldProcessor();
+    }
+}
+
+void rd_sleep_us(int64_t us)
+{
+    if (us <= 0) return;
+    rd_sleep_until_ns(qpc_ns() + us * 1000);
+}
+
+int rd_mutex_init(rd_mutex *m) { InitializeCriticalSection(m); return 0; }
+void rd_mutex_destroy(rd_mutex *m) { DeleteCriticalSection(m); }
+void rd_mutex_lock(rd_mutex *m) { EnterCriticalSection(m); }
+int rd_mutex_trylock(rd_mutex *m) { return TryEnterCriticalSection(m) ? 1 : 0; }
+void rd_mutex_unlock(rd_mutex *m) { LeaveCriticalSection(m); }
+
+struct tramp { rd_thread_fn fn; void *arg; };
+static DWORD WINAPI tramp_fn(LPVOID p)
+{
+    struct tramp t = *(struct tramp *)p;
+    free(p);
+    t.fn(t.arg);
+    return 0;
+}
+
+int rd_thread_start(rd_thread *t, rd_thread_fn fn, void *arg)
+{
+    struct tramp *tr = (struct tramp *)malloc(sizeof *tr);
+    if (!tr) return -1;
+    tr->fn = fn;
+    tr->arg = arg;
+    *t = CreateThread(NULL, 0, tramp_fn, tr, 0, NULL);
+    if (!*t) { free(tr); return -1; }
+    return 0;
+}
+
+void rd_thread_join(rd_thread *t)
+{
+    WaitForSingleObject(*t, INFINITE);
+    CloseHandle(*t);
+}
+
+int rd_thread_make_realtime(int priority, int cpu, char *note, size_t note_len)
+{
+    if (cpu >= 0 && cpu < 64) SetThreadAffinityMask(GetCurrentThread(), ((DWORD_PTR)1) << cpu);
+    if (priority <= 0) return 0;
+    timeBeginPeriod(1);
+    SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+    if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL)) {
+        note_set(note, note_len, "could not raise thread priority");
+        return 0;
+    }
+    note_set(note, note_len, "Windows is not real time: expect jitter, use a 2-4 ms cycle");
+    return 0;
+}
+
+int rd_lock_memory(char *note, size_t note_len)
+{
+    note_set(note, note_len, "memory locking not available on Windows");
+    return 0;
+}
+
+int rd_pm_qos_request(void) { return -1; }
+void rd_pm_qos_release(int token) { (void)token; }
+
+#else
+/* ------------------------------------------------------------------ POSIX */
+#  include <errno.h>
+#  include <fcntl.h>
+#  include <sched.h>
+#  include <sys/mman.h>
+#  include <time.h>
+#  include <unistd.h>
+
+int64_t rd_now_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
+void rd_sleep_until_ns(int64_t t_ns)
+{
+    struct timespec ts;
+    ts.tv_sec = (time_t)(t_ns / 1000000000LL);
+    ts.tv_nsec = (long)(t_ns % 1000000000LL);
+    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL) == EINTR) {
+    }
+}
+
+void rd_sleep_us(int64_t us)
+{
+    if (us <= 0) return;
+    rd_sleep_until_ns(rd_now_ns() + us * 1000);
+}
+
+int rd_mutex_init(rd_mutex *m)
+{
+    pthread_mutexattr_t a;
+    int rc;
+    if (pthread_mutexattr_init(&a) != 0) return -1;
+#  if defined(_POSIX_THREAD_PRIO_INHERIT) && _POSIX_THREAD_PRIO_INHERIT > 0
+    (void)pthread_mutexattr_setprotocol(&a, PTHREAD_PRIO_INHERIT);
+#  endif
+    rc = pthread_mutex_init(m, &a);
+    pthread_mutexattr_destroy(&a);
+    return rc == 0 ? 0 : -1;
+}
+void rd_mutex_destroy(rd_mutex *m) { pthread_mutex_destroy(m); }
+void rd_mutex_lock(rd_mutex *m) { pthread_mutex_lock(m); }
+int rd_mutex_trylock(rd_mutex *m) { return pthread_mutex_trylock(m) == 0 ? 1 : 0; }
+void rd_mutex_unlock(rd_mutex *m) { pthread_mutex_unlock(m); }
+
+struct tramp { rd_thread_fn fn; void *arg; };
+static void *tramp_fn(void *p)
+{
+    struct tramp t = *(struct tramp *)p;
+    free(p);
+    t.fn(t.arg);
+    return NULL;
+}
+
+int rd_thread_start(rd_thread *t, rd_thread_fn fn, void *arg)
+{
+    struct tramp *tr = (struct tramp *)malloc(sizeof *tr);
+    pthread_attr_t a;
+    int rc;
+    if (!tr) return -1;
+    tr->fn = fn;
+    tr->arg = arg;
+    if (pthread_attr_init(&a) != 0) { free(tr); return -1; }
+    (void)pthread_attr_setstacksize(&a, 512 * 1024);
+    rc = pthread_create(t, &a, tramp_fn, tr);
+    pthread_attr_destroy(&a);
+    if (rc != 0) { free(tr); return -1; }
+    return 0;
+}
+
+void rd_thread_join(rd_thread *t) { pthread_join(*t, NULL); }
+
+int rd_thread_make_realtime(int priority, int cpu, char *note, size_t note_len)
+{
+    int ok = 0;
+#  if defined(__linux__)
+    if (cpu >= 0 && cpu < CPU_SETSIZE) {
+        cpu_set_t set;
+        CPU_ZERO(&set);
+        CPU_SET(cpu, &set);
+        if (pthread_setaffinity_np(pthread_self(), sizeof set, &set) != 0)
+            note_set(note, note_len, "could not pin the cyclic thread to the requested CPU");
+    }
+#  else
+    (void)cpu;
+#  endif
+    if (priority > 0) {
+        struct sched_param sp;
+        int rc;
+        memset(&sp, 0, sizeof sp);
+        if (priority > 99) priority = 99;
+        sp.sched_priority = priority;
+        rc = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+        if (rc == 0) {
+            ok = 1;
+        } else {
+            note_set(note, note_len,
+                     rc == EPERM ? "no permission for SCHED_FIFO (needs CAP_SYS_NICE or an rtprio limit): "
+                                   "running with normal priority"
+                                 : "SCHED_FIFO refused: running with normal priority");
+        }
+    } else {
+        note_set(note, note_len, "real-time priority not requested");
+    }
+    return ok;
+}
+
+int rd_lock_memory(char *note, size_t note_len)
+{
+    if (mlockall(MCL_CURRENT | MCL_FUTURE) == 0) return 1;
+    note_set(note, note_len, "mlockall failed (needs CAP_IPC_LOCK or a memlock limit): memory not locked");
+    return 0;
+}
+
+int rd_pm_qos_request(void)
+{
+#  if defined(__linux__)
+    int fd = open("/dev/cpu_dma_latency", O_WRONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        int32_t zero = 0;
+        if (write(fd, &zero, sizeof zero) != (ssize_t)sizeof zero) {
+            close(fd);
+            return -1;
+        }
+    }
+    return fd;
+#  else
+    return -1;
+#  endif
+}
+
+void rd_pm_qos_release(int token)
+{
+    if (token >= 0) close(token);
+}
+#endif
