@@ -666,14 +666,19 @@ static void drive_cycle(sim_t *S, sim_drive *d, int fresh)
     {
         uint32_t di = d->di_base;
         double pl = d->thl * K_CNT;
+        uint32_t used = 0, in_any = 0, lvl = 0;
+        /* Several switches may share a bit (a chattering contact, two
+         * switches in series): the bit is at its "inside" level when the
+         * load is inside any of them. */
         for (k = 0; k < SIM_SWITCHES; k++) {
             const sim_switch *w = &d->sw[k];
-            int inside;
             if (!w->used) continue;
-            inside = pl >= w->lo && pl <= w->hi;
-            if (inside == (w->level != 0)) di |= 1u << w->bit;
-            else di &= ~(1u << w->bit);
+            used |= 1u << w->bit;
+            if (w->level) lvl |= 1u << w->bit;
+            else lvl &= ~(1u << w->bit);
+            if (pl >= w->lo && pl <= w->hi) in_any |= 1u << w->bit;
         }
+        di = (di & ~used) | (used & ~(in_any ^ lvl));
         d->e_di->val = di & 0xFFFFu;
     }
 

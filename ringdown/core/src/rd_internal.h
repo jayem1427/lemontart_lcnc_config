@@ -13,6 +13,11 @@
  *     try-lock (skipped for a cycle if a reader holds it).
  *   - A play object is built by an API thread, handed over in a command and
  *     then belongs to the RT thread until it sets state = RD_PLAY_DONE.
+ *   - One mailbox thread per bus on a real EtherCAT transport (rd_core.c).
+ *     It is the only place transport->service() runs: every mailbox datagram
+ *     (SDO request, SDO reply, the repeat requests after a lost reply) is
+ *     sent and waited for there, at normal priority. The RT thread never
+ *     sends or waits for anything but the process-data frame.
  */
 #ifndef RD_INTERNAL_H
 #define RD_INTERNAL_H
@@ -76,7 +81,9 @@ typedef struct rd_transport_ops {
     int (*rx)(rd_transport *tr, int *wkc);            /* 1 = a frame came back */
     void (*tx)(rd_transport *tr);
     int (*dc_time)(rd_transport *tr, int64_t *t_ns);  /* 1 = fresh reference clock time */
-    void (*service)(rd_transport *tr);                /* mailbox work, after tx */
+    /* NOT RT: mailbox work. Called from the bus's mailbox thread only; may
+     * block for a frame timeout. */
+    void (*service)(rd_transport *tr);
     void (*rt_cmd)(rd_transport *tr, struct rd_cmd *cmd);
 } rd_transport_ops;
 
@@ -142,6 +149,7 @@ typedef struct rd_cmd {
     int i[4];
     double d[4];
     rd_limit_input limits[RD_MAX_LIMIT_INPUTS];
+    int limit_src[RD_MAX_LIMIT_INPUTS]; /* internal slave index, resolved by the API side */
     struct rd_playrec *play;
     uint8_t data[64];
     int size;
@@ -202,7 +210,8 @@ typedef struct rd_slave {
     /* limits and checks */
     rd_limit_input lim[RD_MAX_LIMIT_INPUTS];
     int n_lim;
-    int lim_count[RD_MAX_LIMIT_INPUTS];   /* debounce counters */
+    int lim_src[RD_MAX_LIMIT_INPUTS];     /* internal index of the drive whose DI word carries it */
+    int lim_count[RD_MAX_LIMIT_INPUTS];   /* debounce integrators, 0..limit_debounce_cycles */
     int lim_active[RD_MAX_LIMIT_INPUTS];
     int lim_at_start[RD_MAX_LIMIT_INPUTS];/* active when the current play started */
     int has_min, has_max;
@@ -248,7 +257,7 @@ typedef struct rd_shadow { /* API-side copy of the limits, for validating a play
     double max_step;
 } rd_shadow;
 
-typedef struct rd_jitter_block { double max_us, sumsq, exec_max_us; int64_t n; } rd_jitter_block;
+typedef struct rd_jitter_block { double max_us, sumsq, exec_max_us, dc_max_ns; int64_t n; } rd_jitter_block;
 
 struct rd_bus {
     rd_transport *tr;
@@ -276,6 +285,11 @@ struct rd_bus {
     /* thread */
     rd_thread thread;
     int thread_started;
+    rd_thread mbx_thread;     /* mailbox work, never real-time */
+    int mbx_started;
+    rd_atomic64 mbx_stop;
+    rd_atomic64 mbx_cycles;
+    rd_atomic64 mbx_max_ns;   /* longest single service() call */
     rd_atomic64 thread_stop;
     rd_atomic64 thread_alive;
     rd_atomic64 in_op;        /* set by rd_open once the bus is in OP */

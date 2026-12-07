@@ -18,11 +18,19 @@
  * running.
  *
  * Mailbox / SDO concurrency: before OP only the opening thread talks to the
- * mailboxes (direct mode, the cyclic thread sends process data only). In OP
- * every CoE slave is registered with ecx_slavembxcyclic(): ecx_SDOread/write
- * then only queue a request, and the mailbox frames themselves are sent and
- * received by ecx_mbxhandler() in the cyclic thread, right after the
- * process-data frame. One SDO at a time (rd_bus.sdo_mutex).
+ * mailboxes (direct mode). In OP every CoE slave is registered with
+ * ecx_slavembxcyclic(): ecx_SDOread/write then only queue a request, and the
+ * mailbox frames themselves are sent and received by ecx_mbxhandler() in the
+ * bus's mailbox thread (rd_core.c), which learns that a reply is waiting
+ * from the mailbox-status bytes SOEM maps into the process-data frame. One
+ * SDO at a time (rd_bus.sdo_mutex).
+ *
+ * The cyclic thread only ever calls ecx_send_processdata() and
+ * ecx_receive_processdata(rx_timeout_us <= 200 us). It never sends a mailbox
+ * datagram and never waits for one, so a lost SDO request or reply (2 ms
+ * frame timeout per attempt in SOEM, then the repeat-request sequence) costs
+ * the caller of rd_sdo_read/write time and nothing else. tests/core/
+ * test_emu_bus.py drops mailbox replies on the emulated bus to hold this.
  */
 #include "rd_internal.h"
 
@@ -42,7 +50,7 @@ typedef struct soem_t {
     int nic_open;
     int sent;        /* a process-data frame is on the wire */
     int frame_ok;
-    int cyclic_mbx;  /* mailboxes handled by the cyclic thread */
+    int cyclic_mbx;  /* mailboxes in queued mode, moved by the mailbox thread */
     int64_t cycle_ns;
     int rx_timeout_us;
     int state_timeout_us;
@@ -268,9 +276,9 @@ static int soem_go_op(rd_transport *tr, rd_bus *bus)
     rd_sleep_us(100000);
     if ((rc = soem_request_state(T, EC_STATE_OPERATIONAL, "OP")) != RD_OK) return rc;
 
-    /* From here SDOs go through the cyclic mailbox handler. A slave without
-     * a mailbox-status mapping stays in direct mode, which SOEM also allows
-     * next to cyclic process data. */
+    /* From here SDOs are queued for the mailbox thread. A slave without a
+     * mailbox-status mapping stays in direct mode (the calling thread sends
+     * and polls itself), which SOEM also allows next to cyclic process data. */
     rd_mutex_lock(&bus->sdo_mutex);
     for (i = 1; i <= ctx->slavecount; i++)
         if (ctx->slavelist[i].CoEdetails > 0) (void)ecx_slavembxcyclic(ctx, (uint16)i);
@@ -355,8 +363,9 @@ static int soem_dc_time(rd_transport *tr, int64_t *t)
 static void soem_service(rd_transport *tr)
 {
     soem_t *T = (soem_t *)tr;
-    /* At most two mailbox frames per cycle, after the process data went out. */
-    if (T->cyclic_mbx) (void)ecx_mbxhandler(T->ctx, 0, 2);
+    /* Mailbox thread only. Each unit of work is one datagram that is sent
+     * and waited for (EC_TIMEOUTRET when it gets lost). */
+    if (T->cyclic_mbx) (void)ecx_mbxhandler(T->ctx, 0, 4);
 }
 
 static const rd_transport_ops g_soem_ops = {

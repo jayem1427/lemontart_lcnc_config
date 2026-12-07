@@ -115,20 +115,31 @@ static void rt_read_inputs(rd_bus *b, rd_slave *s)
     s->have_inputs = 1;
 }
 
+/* Limit inputs, every cycle, for this drive. An input may sit on another
+ * drive (lim_src): all inputs of this cycle were read before this runs, so a
+ * switch wired to the X drive stops Y in the same cycle it would stop X.
+ *
+ * The filter is an up/down integrator: +1 per cycle the input is active, -1
+ * per cycle it is not, clamped to 0..deb. The limit turns on at deb and off
+ * again at 0. A contact that chatters still trips after deb net active
+ * cycles, a single noise spike never does, and a limit that is on does not
+ * drop out on one clean sample. */
 static void rt_limits(rd_bus *b, rd_slave *s)
 {
     int k, deb = b->opt.limit_debounce_cycles;
     s->limit_neg = 0;
     s->limit_pos = 0;
     for (k = 0; k < s->n_lim; k++) {
-        int level = (int)((s->di >> s->lim[k].bit) & 1u);
+        const rd_slave *src = &b->slaves[s->lim_src[k]];
+        int level = (int)((src->di >> s->lim[k].bit) & 1u);
         int act = (level == (s->lim[k].active_high ? 1 : 0));
         if (act) {
             if (s->lim_count[k] < deb) s->lim_count[k]++;
-        } else {
-            s->lim_count[k] = 0;
+        } else if (s->lim_count[k] > 0) {
+            s->lim_count[k]--;
         }
-        s->lim_active[k] = s->lim_count[k] >= deb;
+        if (s->lim_count[k] >= deb) s->lim_active[k] = 1;
+        else if (s->lim_count[k] == 0) s->lim_active[k] = 0;
         if (s->lim_active[k]) {
             if (s->lim[k].side != RD_SIDE_POS) s->limit_neg = 1;
             if (s->lim[k].side != RD_SIDE_NEG) s->limit_pos = 1;
@@ -174,6 +185,10 @@ static void limit_reason(char *buf, size_t len, const rd_slave *s, int k)
     rd_sb_str(&sb, s->lim[k].side == RD_SIDE_NEG ? " neg" : s->lim[k].side == RD_SIDE_POS ? " pos" : " both");
     rd_sb_str(&sb, " (input bit ");
     rd_sb_int(&sb, s->lim[k].bit);
+    if (s->lim[k].source != 0) {
+        rd_sb_str(&sb, " on slave ");
+        rd_sb_int(&sb, (int)s->lim[k].source - 1);
+    }
     rd_sb_str(&sb, ")");
 }
 
@@ -555,7 +570,9 @@ static void rt_handle_cmd(rd_bus *b, rd_cmd *c)
     }
     switch (c->type) {
     case RD_CMD_ENABLE:
-        if (!rd_atomic_load(&b->in_op) || !b->wkc_ok) {
+        if (b->opt.no_enable) {
+            cmd_fail(c, RD_ERR_REFUSED, "this bus was opened as a bus check: drives cannot be enabled", -1, NULL);
+        } else if (!rd_atomic_load(&b->in_op) || !b->wkc_ok) {
             cmd_fail(c, RD_ERR_IO, "bus is not operational", -1, NULL);
         } else if (b->stop_latched) {
             cmd_fail(c, RD_ERR_STOPPED, "stop latched: ", -1, b->stop_reason);
@@ -621,6 +638,7 @@ static void rt_handle_cmd(rd_bus *b, rd_cmd *c)
         s->n_lim = c->i[0];
         for (k = 0; k < s->n_lim; k++) {
             s->lim[k] = c->limits[k];
+            s->lim_src[k] = c->limit_src[k];
             s->lim_count[k] = 0;
             s->lim_active[k] = 0;
             s->lim_at_start[k] = 0;
@@ -665,7 +683,7 @@ static void rt_publish(rd_bus *b, int64_t now)
 {
     rd_bus_snapshot *o;
     int i, k;
-    double mx = 0, ss = 0, ex = 0;
+    double mx = 0, ss = 0, ex = 0, dcx = 0;
     int64_t n = 0;
     if (!rd_mutex_trylock(&b->snap_mutex)) return; /* a reader is copying: next cycle */
     o = &b->snap;
@@ -685,6 +703,7 @@ static void rt_publish(rd_bus *b, int64_t now)
     for (k = 0; k < RD_JITTER_BLOCKS; k++) {
         if (b->jb[k].max_us > mx) mx = b->jb[k].max_us;
         if (b->jb[k].exec_max_us > ex) ex = b->jb[k].exec_max_us;
+        if (b->jb[k].dc_max_ns > dcx) dcx = b->jb[k].dc_max_ns;
         ss += b->jb[k].sumsq;
         n += b->jb[k].n;
     }
@@ -693,6 +712,9 @@ static void rt_publish(rd_bus *b, int64_t now)
     o->jitter_us_max_ever = b->jitter_max_ever_us;
     o->exec_us_max = ex;
     o->dc_error_ns = b->dc_error_ns;
+    o->dc_error_ns_max = dcx;
+    o->no_enable = b->opt.no_enable ? 1 : 0;
+    o->limit_debounce_cycles = b->opt.limit_debounce_cycles;
     o->stop_latched = b->stop_latched;
     o->stop_code = b->stop_code;
     o->play_active = b->play != NULL;
@@ -805,6 +827,8 @@ static void rt_cycle(rd_bus *b, int64_t now)
             if (b->slaves[i].want_enable || b->slaves[i].op) powered = 1;
         if (powered && now - rd_atomic_load(&b->last_hb_ns) > (int64_t)b->opt.heartbeat_timeout_ms * 1000000LL)
             rt_latch(b, RD_STOP_HEARTBEAT, "host heartbeat lost", 1);
+        if (b->opt.no_enable)
+            for (i = 0; i < b->n_slaves; i++) b->slaves[i].want_enable = 0;
         for (i = 0; i < b->n_slaves; i++) rt_cia402(b, &b->slaves[i]);
     } else {
         for (i = 0; i < b->n_slaves; i++) {
@@ -880,10 +904,10 @@ static void rt_cycle(rd_bus *b, int64_t now)
     }
     tr->ops->tx(tr);
 
-    /* 8. capture, snapshot, mailbox */
+    /* 8. capture, snapshot. Mailbox (SDO) work is NOT done here: it waits
+     * for its own frames, so it lives in the mailbox thread (rd_core.c). */
     if (consume && b->play) rt_capture_row(b);
     rt_publish(b, now);
-    if (tr->ops->service && rd_now_ns() - now < b->cycle_ns / 2) tr->ops->service(tr);
 }
 
 void rd_rt_thread(void *arg)
@@ -923,6 +947,7 @@ void rd_rt_thread(void *arg)
             if (us > jb->max_us) jb->max_us = us;
             if (us > b->jitter_max_ever_us) b->jitter_max_ever_us = us;
             if (ex > jb->exec_max_us) jb->exec_max_us = ex;
+            if (b->dc_valid && fabs(b->dc_error_ns) > jb->dc_max_ns) jb->dc_max_ns = fabs(b->dc_error_ns);
             jb->sumsq += us * us;
             if (++jb->n >= b->jb_len) {
                 b->jb_i = (b->jb_i + 1) % RD_JITTER_BLOCKS;

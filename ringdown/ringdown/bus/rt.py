@@ -14,6 +14,16 @@ Beyond the contract, ``RtBus`` has a few extras the service may use:
 ``sim_clear_limit_switches``, ``sim_set_param``, ``sim_get_param``,
 ``sim_drop_frames``.
 
+For a first run on hardware (docs/FIRST_RUN.md) there is also:
+
+* ``master_conflict(ifname)``: is LinuxCNC's IgH master holding the bus, and
+  how to release it. ``scan`` and ``open`` refuse on their own when it is.
+* ``bus_check(...)``: open the bus with enabling locked out in the core, read
+  the PDO mapping back, watch DC lock, working counter and jitter for a few
+  seconds, close. Nothing can move. Also ``python3 -m ringdown.bus.rt check``.
+* ``LimitInput.source_slave`` (when contracts.py has it): a limit switch
+  wired to another drive's input, checked every cycle in the core.
+
 Heartbeat: ``PlayHandle.wait()``, ``capture()`` and ``enable()`` feed the
 core's host watchdog while they block (the calling thread is alive and
 waiting on the bus). Everywhere else the caller must call ``heartbeat()`` at
@@ -29,7 +39,8 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence
 
 import numpy as np
 
@@ -96,7 +107,7 @@ _ERROR_CLASS = {
 # C structs (must match core/include/ringdown_rt.h; checked with rd_sizeof)
 # --------------------------------------------------------------------------
 
-RD_ABI_VERSION = 1
+RD_ABI_VERSION = 2
 RD_MAX_SLAVES = 16
 RD_MAX_PDO_ENTRIES = 24
 RD_MAX_LIMIT_INPUTS = 8
@@ -137,7 +148,7 @@ class _StartupSdo(C.Structure):
 
 
 class _LimitInput(C.Structure):
-    _fields_ = [("bit", C.c_uint8), ("active_high", C.c_uint8), ("side", C.c_uint8), ("reserved", C.c_uint8)]
+    _fields_ = [("bit", C.c_uint8), ("active_high", C.c_uint8), ("side", C.c_uint8), ("source", C.c_uint8)]
 
 
 class _SlaveConfig(C.Structure):
@@ -178,7 +189,9 @@ class _OpenOptions(C.Structure):
         ("dc_lock_timeout_ms", C.c_int32),
         ("state_timeout_ms", C.c_int32),
         ("sim_fast", C.c_int32),
-        ("reserved", C.c_int32 * 8),
+        ("limit_debounce_us", C.c_int32),
+        ("no_enable", C.c_int32),
+        ("reserved", C.c_int32 * 6),
     ]
 
 
@@ -246,6 +259,11 @@ class _BusSnapshot(C.Structure):
         ("jitter_us_max_ever", C.c_double),
         ("exec_us_max", C.c_double),
         ("dc_error_ns", C.c_double),
+        ("dc_error_ns_max", C.c_double),
+        ("no_enable", C.c_int32),
+        ("limit_debounce_cycles", C.c_int32),
+        ("mbx_cycles", C.c_int64),
+        ("mbx_us_max", C.c_double),
         ("stop_latched", C.c_int32),
         ("stop_code", C.c_int32),
         ("play_active", C.c_int32),
@@ -283,6 +301,7 @@ _SIZE_CHECK = (
     (5, _InterfaceInfo),
     (6, _SlaveInfo),
     (7, _StartupSdo),
+    (8, _LimitInput),
 )
 
 RD_PLAY_DONE = 2
@@ -331,6 +350,7 @@ def _declare(lib: C.CDLL) -> None:
         "rd_sizeof": (C.c_int, [C.c_int]),
         "rd_list_interfaces": (C.c_int, [C.POINTER(_InterfaceInfo), C.c_int]),
         "rd_scan": (C.c_int, [C.c_char_p, C.POINTER(_SlaveInfo), C.c_int]),
+        "rd_master_conflict": (C.c_int, [C.c_char_p, C.c_char_p, C.c_int]),
         "rd_default_options": (None, [C.POINTER(_OpenOptions)]),
         "rd_open": (p, [C.c_char_p, C.POINTER(_SlaveConfig), C.c_int, C.POINTER(_OpenOptions)]),
         "rd_close": (None, [p]),
@@ -560,7 +580,27 @@ class RtBus:
             for i in range(max(n, 0))
         ]
 
+    def master_conflict(self, ifname: str = "") -> str:
+        """"" when the bus is free, else what holds it and the commands that release it.
+
+        Looks for LinuxCNC's IgH master: the ``ec_master`` module, one of its
+        network drivers (``ec_e1000e``, ``ec_generic``, ...), ``/dev/EtherCAT0``,
+        or ``ifname`` bound to an ``ec_`` driver. ``scan`` and ``open`` make the
+        same check in the core and raise ``MotionRefused`` with this text.
+        """
+        buf = C.create_string_buffer(1000)
+        found = self._lib.rd_master_conflict((ifname or "").encode(), buf, len(buf))
+        return _text(buf.value) if found else ""
+
+    def _refuse_other_master(self, ifname: str) -> None:
+        if ifname.startswith("sim://"):
+            return
+        conflict = self.master_conflict(ifname)
+        if conflict:
+            raise MotionRefused(conflict, RD_ERR_REFUSED)
+
     def scan(self, ifname: str) -> List[SlaveInfo]:
+        self._refuse_other_master(ifname)
         buf = (_SlaveInfo * 200)()
         n = self._lib.rd_scan(ifname.encode(), buf, 200)
         if n < 0:
@@ -609,6 +649,13 @@ class RtBus:
             arr[k].bit = int(lim.bit)
             arr[k].active_high = 1 if lim.active_high else 0
             arr[k].side = _SIDES[lim.side]
+            # A switch wired to another drive. contracts.LimitInput gets this
+            # field from the integration thread; until then it is read if present.
+            source = getattr(lim, "source_slave", None)
+            if source is not None and int(source) != int(position):
+                if not 0 <= int(source) <= 254:
+                    raise ValueError(f"slave {position}: limit input source slave {source} out of range")
+                arr[k].source = int(source) + 1
         return arr
 
     def open(self, ifname: str, slaves: Sequence[SlaveConfig], cycle_us: int = 1000) -> None:
@@ -618,6 +665,7 @@ class RtBus:
             raise ValueError("open() needs at least one SlaveConfig")
         if len(slaves) > RD_MAX_SLAVES:
             raise ValueError(f"at most {RD_MAX_SLAVES} drives")
+        self._refuse_other_master(ifname)
         cfgs = (_SlaveConfig * len(slaves))()
         keep = []  # startup SDO arrays must outlive rd_open
         for i, sc in enumerate(slaves):
@@ -763,6 +811,11 @@ class RtBus:
             "rt_note": _text(s.rt_note),
             "dc_active": bool(s.dc_active),
             "dc_error_ns": s.dc_error_ns,
+            "dc_error_ns_max": s.dc_error_ns_max,
+            "no_enable": bool(s.no_enable),
+            "limit_debounce_cycles": s.limit_debounce_cycles,
+            "mbx_cycles": s.mbx_cycles,
+            "mbx_us_max": s.mbx_us_max,
             "wkc": s.wkc,
             "wkc_expected": s.wkc_expected,
             "wkc_errors": s.wkc_errors,
@@ -776,6 +829,8 @@ class RtBus:
                 s.axes[i].position: {
                     "controlword": s.axes[i].controlword,
                     "tracking": bool(s.axes[i].tracking),
+                    "limit_neg": bool(s.axes[i].limit_neg),
+                    "limit_pos": bool(s.axes[i].limit_pos),
                     "modes_display": s.axes[i].modes_display,
                 }
                 for i in range(s.n_axes)
@@ -1009,9 +1064,342 @@ class RtBus:
             self._check(self._lib.rd_sim_drop_frames(h, int(cycles)))
 
 
-if __name__ == "__main__":  # quick manual check: python -m ringdown.bus.rt
+# --------------------------------------------------------------------------
+# Bus check: OP without ever enabling a drive
+# --------------------------------------------------------------------------
+
+_CIA_STATES = (
+    (0x4F, 0x08, "fault"),
+    (0x4F, 0x0F, "fault reaction"),
+    (0x4F, 0x40, "switch on disabled"),
+    (0x6F, 0x21, "ready to switch on"),
+    (0x6F, 0x23, "switched on"),
+    (0x6F, 0x27, "OPERATION ENABLED"),
+    (0x6F, 0x07, "quick stop"),
+)
+
+
+def cia402_state_name(statusword: int) -> str:
+    for mask, value, name in _CIA_STATES:
+        if statusword & mask == value:
+            return name
+    return "not ready"
+
+
+@dataclass
+class BusCheckSlave:
+    position: int
+    statusword: int = 0
+    state: str = ""
+    modes_display: int = -128
+    pos_counts: int = 0
+    pos_drift_counts: int = 0  # how far the shaft moved during the check (drive off)
+    di_word: int = 0
+    di_changed_bits: int = 0  # inputs that changed while watching
+    limit_neg: bool = False
+    limit_pos: bool = False
+    pdo_readback_ok: bool = False
+    pdo_detail: str = ""
+
+
+@dataclass
+class BusCheckReport:
+    """Result of ``bus_check``: nothing was enabled, nothing moved."""
+
+    interface: str
+    cycle_us: int
+    seconds: float
+    ok: bool = False
+    problems: List[str] = field(default_factory=list)  # each one must be fixed before enabling a drive
+    warnings: List[str] = field(default_factory=list)
+    in_op: bool = False
+    wkc: int = 0
+    wkc_expected: int = 0
+    wkc_errors: int = 0
+    overruns: int = 0
+    cycles: int = 0
+    jitter_us_max: float = 0.0
+    jitter_us_rms: float = 0.0
+    exec_us_max: float = 0.0
+    dc_active: bool = False
+    dc_error_ns_max: float = 0.0
+    rt_scheduled: bool = False
+    memory_locked: bool = False
+    rt_note: str = ""
+    limit_debounce_cycles: int = 0
+    slaves: List[BusCheckSlave] = field(default_factory=list)
+
+    def text(self) -> str:
+        lines = [
+            f"Bus check on {self.interface}: {'PASS' if self.ok else 'FAIL'} "
+            f"({self.seconds:g} s at {self.cycle_us} us, {self.cycles} cycles, no drive enabled)",
+            f"  operational        {'yes' if self.in_op else 'NO'}",
+            f"  working counter    {self.wkc} of {self.wkc_expected}, {self.wkc_errors} bad cycles",
+            f"  distributed clock  {'locked' if self.dc_active else 'not active'}, "
+            f"worst phase error {self.dc_error_ns_max / 1000.0:.1f} us",
+            f"  jitter             max {self.jitter_us_max:.1f} us, rms {self.jitter_us_rms:.1f} us, "
+            f"{self.overruns} overruns, worst cycle took {self.exec_us_max:.1f} us",
+            f"  real-time          {'SCHED_FIFO' if self.rt_scheduled else 'normal scheduling'}, "
+            f"memory {'locked' if self.memory_locked else 'not locked'}"
+            + (f" ({self.rt_note})" if self.rt_note else ""),
+            f"  limit input filter {self.limit_debounce_cycles} cycles "
+            f"({self.limit_debounce_cycles * self.cycle_us / 1000.0:g} ms)",
+        ]
+        for sl in self.slaves:
+            di = " ".join(f"DI{b + 1}={'1' if sl.di_word >> b & 1 else '0'}" for b in range(8))
+            lines.append(
+                f"  slave {sl.position}: {sl.state} (statusword 0x{sl.statusword:04X}), mode {sl.modes_display}, "
+                f"position {sl.pos_counts} (moved {sl.pos_drift_counts}), PDO mapping "
+                f"{'read back OK' if sl.pdo_readback_ok else 'NOT CONFIRMED: ' + sl.pdo_detail}"
+            )
+            lines.append(
+                f"           inputs {di}"
+                + (f", changed while watching: 0x{sl.di_changed_bits:X}" if sl.di_changed_bits else "")
+                + (", limit neg ACTIVE" if sl.limit_neg else "")
+                + (", limit pos ACTIVE" if sl.limit_pos else "")
+            )
+        for w in self.warnings:
+            lines.append(f"  warning: {w}")
+        for pr in self.problems:
+            lines.append(f"  PROBLEM: {pr}")
+        return "\n".join(lines)
+
+
+def _read_pdo_mapping(bus: "RtBus", position: int, assign: int, pdo: int) -> List[int]:
+    """The 32-bit mapping words of ``pdo`` if ``assign`` points at exactly it."""
+    count = bus.sdo_read(position, assign, 0, 1)[0]
+    if count != 1:
+        raise RtBusError(f"0x{assign:04X} assigns {count} PDOs, expected 1")
+    assigned = int.from_bytes(bus.sdo_read(position, assign, 1, 2)[:2], "little")
+    if assigned != pdo:
+        raise RtBusError(f"0x{assign:04X}:01 is 0x{assigned:04X}, expected 0x{pdo:04X}")
+    n = bus.sdo_read(position, pdo, 0, 1)[0]
+    return [int.from_bytes(bus.sdo_read(position, pdo, k, 4)[:4], "little") for k in range(1, n + 1)]
+
+
+def bus_check(
+    ifname: str,
+    slaves: Sequence[SlaveConfig],
+    cycle_us: int = 1000,
+    seconds: float = 10.0,
+    *,
+    lib_path: Optional[os.PathLike] = None,
+    progress: Optional[Callable[[str], None]] = None,
+    **rt_kwargs: Any,
+) -> BusCheckReport:
+    """Bring the bus to OP, watch it, close it. No drive can be enabled.
+
+    The core is opened with ``no_enable``: the cyclic thread refuses every
+    enable request and only ever sends controlword 0x0006 (shutdown), so this
+    is safe to run with the machine powered and nobody at the E-stop. It
+    answers the three questions a first run on hardware depends on:
+
+    * PDO remap: did each drive take the mapping (sizes are checked by the
+      core at open; here 0x1C12/0x1C13/0x1600/0x1A00 are read back and
+      compared entry by entry)?
+    * DC lock: does the host loop hold phase on the reference clock?
+    * Jitter: how late does the cyclic thread wake, and does any cycle fail?
+
+    Raises ``RtBusError`` (with the fix in the message) when the bus cannot
+    be opened at all; otherwise returns a report whose ``problems`` list is
+    empty when it is fine to go on.
+    """
+    say = progress or (lambda _msg: None)
+    options = dict(rt_kwargs.pop("options", None) or {})
+    options["no_enable"] = 1
+    bus = RtBus(lib_path, options=options, **rt_kwargs)
+    report = BusCheckReport(interface=ifname, cycle_us=int(cycle_us), seconds=float(seconds))
+    say(f"opening {ifname} (PREOP, PDO mapping, DC lock, SAFEOP, OP)")
+    bus.open(ifname, slaves, cycle_us=cycle_us)
+    try:
+        say("in OP; reading the PDO mapping back")
+        by_pos: Dict[int, BusCheckSlave] = {}
+        for sc in slaves:
+            entry = BusCheckSlave(position=int(sc.position))
+            by_pos[entry.position] = entry
+            report.slaves.append(entry)
+            try:
+                for assign, pdo, want in ((0x1C12, 0x1600, sc.rx_pdos), (0x1C13, 0x1A00, sc.tx_pdos)):
+                    got = _read_pdo_mapping(bus, entry.position, assign, pdo)
+                    expect = [(int(e.index) << 16) | (int(e.subindex) << 8) | int(e.bits) for e in want]
+                    if got != expect:
+                        raise RtBusError(
+                            f"0x{pdo:04X} holds [{', '.join(f'0x{v:08X}' for v in got)}], "
+                            f"expected [{', '.join(f'0x{v:08X}' for v in expect)}]"
+                        )
+                entry.pdo_readback_ok = True
+            except RtBusError as exc:
+                entry.pdo_detail = str(exc)
+                report.problems.append(f"slave {entry.position}: PDO mapping not confirmed: {exc}")
+
+        say(f"watching for {seconds:g} s")
+        first: Dict[int, int] = {}
+        first_di: Dict[int, int] = {}
+        enabled_seen = False
+        end = time.monotonic() + max(float(seconds), 0.2)
+        snap = bus.snapshot()
+        while True:
+            bus.heartbeat()
+            snap = bus.snapshot()
+            for a in snap.axes:
+                e = by_pos[a.position]
+                first.setdefault(a.position, a.pos_counts)
+                first_di.setdefault(a.position, a.di_word)
+                e.pos_drift_counts = max(e.pos_drift_counts, abs(a.pos_counts - first[a.position]))
+                e.di_changed_bits |= a.di_word ^ first_di[a.position]
+                enabled_seen = enabled_seen or a.enabled or (a.statusword & 0x6F) == 0x27
+            if time.monotonic() >= end:
+                break
+            time.sleep(0.02)
+        extra = bus.snapshot_extra()
+        for a in snap.axes:
+            e = by_pos[a.position]
+            e.statusword, e.state = a.statusword, cia402_state_name(a.statusword)
+            e.pos_counts, e.di_word = a.pos_counts, a.di_word
+            e.limit_neg, e.limit_pos = bool(a.limit_active.get("neg")), bool(a.limit_active.get("pos"))
+            e.modes_display = int(extra["axes"][a.position]["modes_display"])  # type: ignore[index]
+            if a.fault:
+                report.warnings.append(
+                    f"slave {a.position} reports a fault (statusword 0x{a.statusword:04X}): read the code on "
+                    "the drive's display before enabling it"
+                )
+            if e.modes_display not in (8, -128):
+                report.problems.append(
+                    f"slave {a.position}: mode of operation display (0x6061) is {e.modes_display}, not 8 (CSP)"
+                )
+        report.in_op = snap.in_op
+        report.cycles = snap.cycle_count
+        report.jitter_us_max, report.jitter_us_rms = snap.jitter_us_max, snap.jitter_us_rms
+        report.wkc, report.wkc_expected = int(extra["wkc"]), int(extra["wkc_expected"])  # type: ignore[arg-type]
+        report.wkc_errors, report.overruns = int(extra["wkc_errors"]), int(extra["overruns"])  # type: ignore[arg-type]
+        report.exec_us_max = float(extra["exec_us_max"])  # type: ignore[arg-type]
+        report.dc_active = bool(extra["dc_active"])
+        report.dc_error_ns_max = float(extra["dc_error_ns_max"])  # type: ignore[arg-type]
+        report.rt_scheduled, report.memory_locked = bool(extra["rt_scheduled"]), bool(extra["memory_locked"])
+        report.rt_note = str(extra["rt_note"])
+        report.limit_debounce_cycles = int(extra["limit_debounce_cycles"])  # type: ignore[arg-type]
+
+        cyc = float(cycle_us)
+        if not snap.in_op or not snap.wkc_ok:
+            report.problems.append("the bus did not stay operational" + (f": {snap.stop_reason}" if snap.stop_reason else ""))
+        if snap.stop_latched:
+            report.problems.append(f"the core latched a stop: {snap.stop_reason}")
+        if report.wkc_errors:
+            report.problems.append(
+                f"{report.wkc_errors} cycles had a bad working counter (frames lost or a drive not answering): "
+                "check the cables and that nothing else uses this network port"
+            )
+        if report.overruns:
+            late = f"{report.overruns} cycles started more than one period late"
+            # on the simulator that only says the PC was busy; on a real bus the drives missed targets
+            (report.warnings if snap.sim else report.problems).append(late)
+        if enabled_seen:
+            report.problems.append("a drive was seen enabled during a bus check: something else is commanding it")
+        if not snap.sim:
+            if not report.dc_active:
+                report.problems.append("distributed clocks are not active")
+            elif report.dc_error_ns_max > 0.1 * cyc * 1000.0:
+                report.problems.append(
+                    f"the loop wandered {report.dc_error_ns_max / 1000.0:.0f} us from the reference clock "
+                    f"(more than 10 % of the cycle)"
+                )
+            elif report.dc_error_ns_max > 0.02 * cyc * 1000.0:
+                report.warnings.append(
+                    f"DC phase error reached {report.dc_error_ns_max / 1000.0:.0f} us (over 2 % of the cycle)"
+                )
+            if report.jitter_us_max > 0.25 * cyc:
+                report.problems.append(
+                    f"wake-up jitter reached {report.jitter_us_max:.0f} us, over a quarter of the {cycle_us} us "
+                    "cycle: fix real-time scheduling (docs/PERMISSIONS.md) or use a longer cycle"
+                )
+            elif report.jitter_us_max > 0.1 * cyc:
+                report.warnings.append(f"wake-up jitter reached {report.jitter_us_max:.0f} us (over 10 % of the cycle)")
+            if not report.rt_scheduled:
+                report.warnings.append(
+                    "the cyclic thread is not real-time" + (f": {report.rt_note}" if report.rt_note else "")
+                )
+        report.ok = not report.problems
+    finally:
+        say("closing")
+        bus.close()
+    return report
+
+
+def _main(argv: Optional[Sequence[str]] = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        prog="python3 -m ringdown.bus.rt",
+        description="Low-level checks of the real-time core. None of them can enable a drive.",
+    )
+    sub = parser.add_subparsers(dest="cmd")
+    sub.add_parser("list", help="network interfaces and the simulator entries")
+    p_conf = sub.add_parser("conflict", help="is another EtherCAT master (LinuxCNC / IgH) holding the bus?")
+    p_conf.add_argument("interface", nargs="?", default="")
+    p_scan = sub.add_parser("scan", help="identify the slaves (PREOP only, never OP)")
+    p_scan.add_argument("interface")
+    p_chk = sub.add_parser("check", help="bus check: OP, PDO read-back, DC lock, jitter. Never enables")
+    p_chk.add_argument("interface")
+    p_chk.add_argument("--seconds", type=float, default=10.0)
+    p_chk.add_argument("--cycle-us", type=int, default=1000)
+    p_chk.add_argument("--slaves", default="", help="bus positions to configure, e.g. 0,1,2,3 (default: every drive found)")
+    p_chk.add_argument("--no-rt", action="store_true", help="do not ask for real-time priority or locked memory")
+    args = parser.parse_args(argv)
+
     bus = RtBus()
-    print(bus.version())
-    for itf in bus.list_interfaces():
-        print(f"  {itf.name:28s} {itf.mac:18s} {itf.description}")
-    sys.exit(0)
+    if args.cmd in (None, "list"):
+        print(bus.version())
+        for itf in bus.list_interfaces():
+            print(f"  {itf.name:28s} {itf.mac:18s} {itf.description}")
+        conflict = bus.master_conflict("")
+        if conflict:
+            print("\n" + conflict)
+        return 0
+    if args.cmd == "conflict":
+        conflict = bus.master_conflict(args.interface)
+        print(conflict or "No other EtherCAT master found: the bus is free.")
+        return 1 if conflict else 0
+    try:
+        found = bus.scan(args.interface)
+        if args.cmd == "scan":
+            for sl in found:
+                print(
+                    f"  slave {sl.position}: {sl.name}  vendor 0x{sl.vendor_id:08X} product 0x{sl.product_code:08X} "
+                    f"rev 0x{sl.revision:08X} serial {sl.serial}  DC {'yes' if sl.has_dc else 'no'}  {sl.state}"
+                )
+            if not found:
+                print("  no slaves answered (cable, drive power, right port?)")
+            return 0 if found else 1
+        from ..drives import registry  # the drive profiles know each drive's PDO mapping
+
+        wanted = [int(x) for x in args.slaves.split(",") if x.strip()] if args.slaves else [sl.position for sl in found]
+        configs = []
+        for sl in found:
+            if sl.position not in wanted:
+                continue
+            profile = registry.match_slave(sl)
+            configs.append(
+                SlaveConfig(
+                    position=sl.position,
+                    rx_pdos=list(profile.rx_pdos),
+                    tx_pdos=list(profile.tx_pdos),
+                    startup_sdos=list(getattr(profile, "startup_sdos", ()) or ()),
+                )
+            )
+        if not configs:
+            print("no drives to check")
+            return 1
+        kw: Dict[str, Any] = {"rt_priority": 0, "lock_memory": False} if args.no_rt else {}
+        report = bus_check(
+            args.interface, configs, cycle_us=args.cycle_us, seconds=args.seconds,
+            progress=lambda m: print(f"... {m}", flush=True), **kw,
+        )
+    except RtBusError as exc:
+        print(f"REFUSED: {exc}")
+        return 2
+    print(report.text())
+    return 0 if report.ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(_main())

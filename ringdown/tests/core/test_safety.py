@@ -43,7 +43,7 @@ def test_limit_switch_trips_mid_move_with_a_controlled_stop(make_bus):
     assert a.limit_active == {"neg": False, "pos": True}
     assert a.enabled and not a.fault and not a.busy  # holding position, not dropped
     assert (a.di_word >> DI5) & 1
-    # tripped within a few cycles of the switch closing (2 cycle debounce + 1 cycle of bus latency)
+    # tripped within a few cycles of the switch closing (5 cycle filter + 1 cycle of bus latency)
     closed = int(np.flatnonzero((cap.di[0] >> DI5) & 1)[0])
     last_fast = int(np.flatnonzero(np.diff(cap.cmd[0]) == np.diff(cap.cmd[0]).max())[-1])
     assert 0 <= last_fast + 1 - closed <= 4
@@ -142,7 +142,8 @@ def test_both_sided_limit_blocks_everything_except_a_creep_move(make_bus):
 
 def test_limit_debounce_ignores_a_short_glitch(make_bus):
     cfg = a6_config(0, limit_inputs=[LimitInput(bit=DI5, side="both")])
-    bus = make_bus(1, configs=[cfg], options={"limit_debounce_cycles": 5})
+    bus = make_bus(1, configs=[cfg])  # default filter: 5 ms = 5 cycles at 1 ms
+    assert bus.snapshot_extra()["limit_debounce_cycles"] == 5
     bus.enable(0)
     stiffen(bus, 0)
     x0 = cmd_of(bus, 0)
@@ -151,16 +152,122 @@ def test_limit_debounce_ignores_a_short_glitch(make_bus):
     bus.sim_set_limit_switch(0, DI5, x0 + CPR / 2 - 800, x0 + CPR / 2 + 800)
     cap = bus.play({0: traj}, pre_s=0, post_s=0.05).wait(10)
     seen = int(((cap.di[0] >> DI5) & 1).sum())
-    assert 1 <= seen < 5  # it was seen, for fewer cycles than the debounce
+    assert 1 <= seen < 5  # it was seen, for fewer cycles than the filter
     assert not cap.aborted and not bus.snapshot().stop_latched
-    # the same blip with the default debounce (2 cycles) trips
-    bus2 = make_bus(1, configs=[cfg])
+    # the same blip with a 2-cycle filter trips
+    bus2 = make_bus(1, configs=[cfg], options={"limit_debounce_cycles": 2})
     bus2.enable(0)
     stiffen(bus2, 0)
     x0 = cmd_of(bus2, 0)
     bus2.sim_set_limit_switch(0, DI5, x0 + CPR / 2 - 800, x0 + CPR / 2 + 800)
     cap = bus2.play({0: smooth_move(x0, CPR, 0.3)}, pre_s=0, post_s=0.05).wait(10)
     assert cap.aborted and "limit slave 0 both" in cap.abort_reason
+
+
+def test_limit_debounce_follows_the_cycle_time(make_bus):
+    # about 5 ms whatever the cycle, never fewer than 2 cycles
+    assert make_bus(1, cycle_us=500).snapshot_extra()["limit_debounce_cycles"] == 10
+    assert make_bus(1, cycle_us=2000).snapshot_extra()["limit_debounce_cycles"] == 3
+    assert make_bus(1, cycle_us=4000).snapshot_extra()["limit_debounce_cycles"] == 2
+    assert make_bus(1, options={"limit_debounce_us": 20000}).snapshot_extra()["limit_debounce_cycles"] == 20
+
+
+def test_chattering_limit_contact_still_trips(make_bus):
+    """A contact that bounces (on, off, on, on ...) must not hold the filter at zero."""
+    cfg = a6_config(0, limit_inputs=[LimitInput(bit=DI5, side="pos")])
+    bus = make_bus(1, configs=[cfg])
+    bus.enable(0)
+    stiffen(bus, 0)
+    x0 = cmd_of(bus, 0)
+    # stripes: closed 2000 counts, open 1200, closed 2000 ... crossed at ~1200 counts per cycle,
+    # so the input reads on-on-off repeating and is never on for 5 cycles in a row
+    for slot in range(8):
+        lo = x0 + 0.8 * CPR + slot * 3200
+        bus.sim_set_limit_switch(0, DI5, lo, lo + 2000, slot=slot)
+    cap = bus.play({0: smooth_move(x0, 2 * CPR, 0.4)}, pre_s=0, post_s=0.05).wait(10)
+    bits = (cap.di[0] >> DI5) & 1
+    runs = np.diff(np.flatnonzero(np.diff(np.concatenate([[0], bits, [0]]))))[::2]
+    assert runs.max() < 5  # never 5 consecutive active cycles
+    assert cap.aborted and "limit slave 0 pos" in cap.abort_reason
+
+
+def test_limit_input_wired_to_another_drive(make_bus):
+    """The Lemontart mill's Y limit is on the X drive's DI1: the core must read it there, every cycle."""
+    DI1 = 0
+    y_limit = LimitInput(bit=DI1, side="pos", label="Y limit on the X drive")
+    y_limit.source_slave = 0  # contracts.LimitInput gets this field; rt.py reads it when present
+    cfgs = [a6_config(0), a6_config(1, limit_inputs=[y_limit])]
+    bus = make_bus(2, configs=cfgs)
+    for sl in (0, 1):
+        bus.enable(sl)
+        stiffen(bus, sl)
+    y0 = cmd_of(bus, 1)
+    # nothing on drive 1's own DI1 matters
+    bus.sim_set_limit_switch(1, DI1, -1e12, 1e12)
+    sleep_hb(bus, 0.05)
+    assert axis_of(bus, 1).limit_active == {"neg": False, "pos": False}
+    cap = bus.play({1: smooth_move(y0, 20000, 0.3)}, pre_s=0, post_s=0.05).wait(10)
+    assert not cap.aborted
+    # the switch on drive 0's DI1 closes: Y is on its positive limit, X is not affected
+    bus.sim_set_limit_switch(0, DI1, -1e12, 1e12)
+    sleep_hb(bus, 0.05)
+    assert axis_of(bus, 1).limit_active == {"neg": False, "pos": True}
+    assert axis_of(bus, 0).limit_active == {"neg": False, "pos": False}
+    with pytest.raises(rt.MotionRefused, match=r"limit slave 1 pos \(input bit 0 on slave 0\)"):
+        bus.play({1: smooth_move(cmd_of(bus, 1), 20000, 0.3)})
+    cap = bus.play({1: smooth_move(cmd_of(bus, 1), -20000, 0.3)}, pre_s=0, post_s=0.05).wait(10)
+    assert not cap.aborted  # away from it is allowed
+    cap = bus.play({0: smooth_move(cmd_of(bus, 0), 20000, 0.3)}, pre_s=0, post_s=0.05).wait(10)
+    assert not cap.aborted  # X has no limit input configured
+
+
+def test_limit_on_another_drive_trips_mid_move_within_the_filter_time(make_bus):
+    DI1 = 0
+    y_limit = LimitInput(bit=DI1, side="pos")
+    y_limit.source_slave = 0
+    bus = make_bus(2, configs=[a6_config(0), a6_config(1, limit_inputs=[y_limit])])
+    for sl in (0, 1):
+        bus.enable(sl)
+        stiffen(bus, sl)
+    x0, y0 = cmd_of(bus, 0), cmd_of(bus, 1)
+    # X and Y move together; the switch on the X drive closes when X passes x0 + 30000
+    bus.sim_set_limit_switch(0, DI1, x0 + 30000, 1e12)
+    traj = {0: smooth_move(x0, CPR, 0.5), 1: smooth_move(y0, CPR, 0.5)}
+    cap = bus.play(traj, pre_s=0, post_s=0.05).wait(10)
+    assert cap.aborted and "limit slave 1 pos" in cap.abort_reason and "on slave 0" in cap.abort_reason
+    closed = int(np.flatnonzero((cap.di[0] >> DI1) & 1)[0])
+    v = np.abs(np.diff(cap.cmd[1]))
+    stopping = int(np.flatnonzero(np.diff(v) < -1e-6)[0])  # first cycle the Y command decelerates harder
+    peak = int(np.argmax(v))
+    assert peak - closed <= 5 + 2  # 5 ms filter + bus latency, not a 100 Hz poll
+    assert stopping >= closed
+    set_ = bus.snapshot()
+    assert set_.stop_latched
+
+
+def test_limit_source_must_be_a_configured_drive_with_inputs(make_bus):
+    bad = LimitInput(bit=0, side="pos")
+    bad.source_slave = 3
+    with pytest.raises(rt.RtBusError, match="wired to slave 3, which is not configured"):
+        make_bus(2, configs=[a6_config(0), a6_config(1, limit_inputs=[bad])])
+    # a drive without digital_inputs in its TxPDO cannot carry a limit
+    blind = a6_config(0)
+    blind.tx_pdos = [e for e in blind.tx_pdos if e.role != "digital_inputs"]
+    ok = LimitInput(bit=0, side="pos")
+    ok.source_slave = 0
+    with pytest.raises(rt.RtBusError, match="needs the digital_inputs object of slave 0"):
+        make_bus(2, configs=[blind, a6_config(1, limit_inputs=[ok])])
+    with pytest.raises(rt.RtBusError, match="needs the digital_inputs object of slave 0"):
+        blind.limit_inputs = [LimitInput(bit=0)]
+        make_bus(1, configs=[blind])
+    # and a bit outside the 16-bit word is refused instead of reading as always-off
+    with pytest.raises(rt.RtBusError, match="outside the 16-bit"):
+        make_bus(1, configs=[a6_config(0, limit_inputs=[LimitInput(bit=20)])])
+    # same checks when limits are changed on an open bus
+    bus = make_bus(2)
+    with pytest.raises(rt.RtBusError, match="not configured"):
+        bus.set_limit_inputs(1, [bad])
+    bus.set_limit_inputs(1, [ok])
 
 
 def test_host_following_error_trip(make_bus):

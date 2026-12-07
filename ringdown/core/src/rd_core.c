@@ -43,6 +43,7 @@ int rd_sizeof(int which)
     case 5: return (int)sizeof(rd_interface_info);
     case 6: return (int)sizeof(rd_slave_info);
     case 7: return (int)sizeof(rd_startup_sdo);
+    case 8: return (int)sizeof(rd_limit_input);
     default: return -1;
     }
 }
@@ -117,6 +118,25 @@ int rd_list_interfaces(rd_interface_info *out, int max)
     return n;
 }
 
+int rd_master_conflict(const char *ifname, char *msg, int len)
+{
+    char local[1000];
+    int found = rd_find_master_conflict(ifname, local, sizeof local);
+    if (msg && len > 0) snprintf(msg, (size_t)len, "%s", found ? local : "");
+    return found;
+}
+
+/* One master per network card. A frame from a second master on a bus that
+ * LinuxCNC is running would be a command to live drives, so this is checked
+ * before the adapter is opened at all. */
+static int refuse_other_master(const char *ifname)
+{
+    char msg[1000];
+    if (!rd_find_master_conflict(ifname, msg, sizeof msg)) return 0;
+    rd_set_error("%s", msg);
+    return 1;
+}
+
 int rd_scan(const char *ifname, rd_slave_info *out, int max)
 {
     int rc;
@@ -126,6 +146,7 @@ int rd_scan(const char *ifname, rd_slave_info *out, int max)
     }
     if (strncmp(ifname, "sim://", 6) == 0) return rd_sim_scan(ifname, out, max);
 #if defined(RD_WITH_SOEM)
+    if (refuse_other_master(ifname)) return RD_ERR_REFUSED;
     if ((rc = reg_claim(ifname)) != RD_OK) return rc;
     rc = rd_soem_scan(ifname, out, max);
     reg_release(ifname);
@@ -149,7 +170,9 @@ void rd_default_options(rd_open_options *opt)
     opt->lock_memory = 1;
     opt->heartbeat_timeout_ms = 500;
     opt->wkc_error_limit = 3;
-    opt->limit_debounce_cycles = 2;
+    opt->limit_debounce_cycles = 0; /* from limit_debounce_us */
+    opt->limit_debounce_us = 5000;
+    opt->no_enable = 0;
     opt->ferr_delay_cycles = 2;
     opt->dc_enable = 1;
     opt->dc_lock_window_ns = 100000;
@@ -170,7 +193,7 @@ static int fix_options(rd_open_options *o, const rd_open_options *in)
         *o = *in;
         if (o->heartbeat_timeout_ms <= 0) o->heartbeat_timeout_ms = 500;
         if (o->wkc_error_limit <= 0) o->wkc_error_limit = 3;
-        if (o->limit_debounce_cycles <= 0) o->limit_debounce_cycles = 2;
+        if (o->limit_debounce_us <= 0) o->limit_debounce_us = 5000;
         if (o->ferr_delay_cycles < 0) o->ferr_delay_cycles = 2;
         if (o->ferr_delay_cycles > RD_CMD_HIST) o->ferr_delay_cycles = RD_CMD_HIST;
         if (o->dc_lock_window_ns <= 0) o->dc_lock_window_ns = 100000;
@@ -181,6 +204,13 @@ static int fix_options(rd_open_options *o, const rd_open_options *in)
         rd_set_error("cycle_us must be 250..20000 (got %d)", o->cycle_us);
         return RD_ERR_ARG;
     }
+    if (o->limit_debounce_cycles <= 0) {
+        /* About 5 ms by default: long enough to ignore the spikes a servo
+         * drive's PWM puts on a switch wire, short next to a stop ramp. */
+        o->limit_debounce_cycles = (o->limit_debounce_us + o->cycle_us - 1) / o->cycle_us;
+        if (o->limit_debounce_cycles < 2) o->limit_debounce_cycles = 2;
+    }
+    if (o->limit_debounce_cycles > 10000) o->limit_debounce_cycles = 10000;
     if (o->rt_priority < 0 || o->rt_priority > 99) {
         rd_set_error("rt_priority must be 0..99");
         return RD_ERR_ARG;
@@ -282,6 +312,83 @@ static void bus_free(rd_bus *b)
     free(b);
 }
 
+/* ---- mailbox thread ---------------------------------------------------- */
+/* SDO traffic needs its own datagrams, and each one is a send-and-wait that
+ * can take a whole frame timeout (2 ms in SOEM) when the reply is lost. That
+ * must never happen inside the cyclic thread: at a 1 ms cycle one lost
+ * mailbox frame would make the drives miss two position targets. So the
+ * mailbox handler runs here, at normal priority, once per cycle time. SOEM's
+ * port is built for this (per-frame-index receive buffers, priority
+ * inheritance mutexes held only around a non-blocking recv). */
+static void mbx_thread_fn(void *arg)
+{
+    rd_bus *b = (rd_bus *)arg;
+    int64_t period_us = b->cycle_ns / 1000;
+    if (period_us < 500) period_us = 500;
+    if (period_us > 2000) period_us = 2000;
+    while (!rd_atomic_load(&b->mbx_stop)) {
+        int64_t t0 = rd_now_ns(), dt;
+        b->tr->ops->service(b->tr);
+        dt = rd_now_ns() - t0;
+        if (dt > rd_atomic_load(&b->mbx_max_ns)) rd_atomic_store(&b->mbx_max_ns, dt);
+        rd_atomic_add(&b->mbx_cycles, 1);
+        rd_sleep_us(period_us);
+    }
+}
+
+static int start_mbx_thread(rd_bus *b)
+{
+    if (!b->tr->ops->service || b->tr->sdo_in_rt) return RD_OK;
+    rd_atomic_store(&b->mbx_stop, 0);
+    if (rd_thread_start(&b->mbx_thread, mbx_thread_fn, b) != 0) {
+        rd_set_error("could not start the mailbox thread");
+        return RD_ERR_STATE;
+    }
+    b->mbx_started = 1;
+    return RD_OK;
+}
+
+static void stop_mbx_thread(rd_bus *b)
+{
+    if (b->mbx_started) {
+        rd_atomic_store(&b->mbx_stop, 1);
+        rd_thread_join(&b->mbx_thread);
+        b->mbx_started = 0;
+    }
+}
+
+/* Resolves which drive's DI word a limit input reads. Returns the internal
+ * slave index or -1 (error set). */
+static int limit_source(rd_bus *b, int idx, const rd_limit_input *in, int k)
+{
+    int src = idx, own = b->slaves[idx].position;
+    if (in->bit > 31 || in->side > RD_SIDE_BOTH) {
+        rd_set_error("slave %d: bad limit input %d", own, k);
+        return -1;
+    }
+    if (in->source != 0) {
+        int pos = (int)in->source - 1;
+        src = b->pos_to_idx[pos];
+        if (src < 0) {
+            rd_set_error("slave %d: limit input %d is wired to slave %d, which is not configured on this bus. "
+                         "Add that drive to the setup so the core can read its inputs",
+                         own, k, pos);
+            return -1;
+        }
+    }
+    if (b->slaves[src].lay.di < 0) {
+        rd_set_error("slave %d: limit input %d needs the digital_inputs object of slave %d in its TxPDO", own, k,
+                     b->slaves[src].position);
+        return -1;
+    }
+    if ((int)in->bit >= b->slaves[src].lay.di_bytes * 8) {
+        rd_set_error("slave %d: limit input bit %d is outside the %d-bit digital_inputs word of slave %d", own,
+                     (int)in->bit, b->slaves[src].lay.di_bytes * 8, b->slaves[src].position);
+        return -1;
+    }
+    return src;
+}
+
 static void stop_thread(rd_bus *b)
 {
     if (b->thread_started) {
@@ -332,7 +439,8 @@ rd_bus *rd_open(const char *ifname, const rd_slave_config *slaves, int n_slaves,
             return NULL;
         }
         for (j = 0; j < slaves[i].n_limit_inputs; j++) {
-            if (slaves[i].limit_inputs[j].bit > 31 || slaves[i].limit_inputs[j].side > RD_SIDE_BOTH) {
+            const rd_limit_input *li = &slaves[i].limit_inputs[j];
+            if (li->bit > 31 || li->side > RD_SIDE_BOTH) {
                 rd_set_error("slave %d: bad limit input %d", slaves[i].position, j);
                 return NULL;
             }
@@ -344,6 +452,7 @@ rd_bus *rd_open(const char *ifname, const rd_slave_config *slaves, int n_slaves,
             return NULL;
         }
     }
+    if (!is_sim && refuse_other_master(ifname)) return NULL;
     if (reg_claim(ifname) != RD_OK) return NULL;
 
     b = (rd_bus *)calloc(1, sizeof *b);
@@ -373,7 +482,10 @@ rd_bus *rd_open(const char *ifname, const rd_slave_config *slaves, int n_slaves,
         s->position = slaves[i].position;
         if (rd_layout_build(&slaves[i], &s->lay) != RD_OK) goto fail;
         s->n_lim = slaves[i].n_limit_inputs;
-        for (j = 0; j < s->n_lim; j++) s->lim[j] = slaves[i].limit_inputs[j];
+        for (j = 0; j < s->n_lim; j++) {
+            s->lim[j] = slaves[i].limit_inputs[j];
+            s->lim_src[j] = i;
+        }
         s->has_min = slaves[i].has_soft_min != 0;
         s->has_max = slaves[i].has_soft_max != 0;
         s->soft_min = slaves[i].soft_min_counts;
@@ -388,6 +500,15 @@ rd_bus *rd_open(const char *ifname, const rd_slave_config *slaves, int n_slaves,
         b->shadow[i].soft_min = s->soft_min;
         b->shadow[i].soft_max = s->soft_max;
         b->shadow[i].max_step = s->max_step;
+    }
+
+    /* Limit inputs may sit on another drive: every layout is known now. */
+    for (i = 0; i < n_slaves; i++) {
+        for (j = 0; j < b->slaves[i].n_lim; j++) {
+            int src = limit_source(b, i, &b->slaves[i].lim[j], j);
+            if (src < 0) goto fail;
+            b->slaves[i].lim_src[j] = src;
+        }
     }
 
     if (is_sim) {
@@ -423,6 +544,8 @@ rd_bus *rd_open(const char *ifname, const rd_slave_config *slaves, int n_slaves,
 
     /* DC lock, SAFEOP, OP: with process data already running. */
     if ((rc = b->tr->ops->go_op(b->tr, b)) != RD_OK) goto fail;
+    /* From OP on, SDOs are queued and the mailbox thread moves them. */
+    if ((rc = start_mbx_thread(b)) != RD_OK) goto fail;
 
     /* A few clean cycles so the command already equals the actual position. */
     deadline = rd_now_ns() + 2000000000LL;
@@ -439,6 +562,7 @@ rd_bus *rd_open(const char *ifname, const rd_slave_config *slaves, int n_slaves,
     return b;
 
 fail:
+    stop_mbx_thread(b);
     if (b->thread_started) {
         if (b->tr) b->tr->ops->leave_op(b->tr, b);
         stop_thread(b);
@@ -488,9 +612,11 @@ void rd_close(rd_bus *b)
         } while (busy && rd_now_ns() < deadline);
         /* 3. leave OP while frames still flow, then stop the thread */
         rd_atomic_store(&b->in_op, 0);
+        stop_mbx_thread(b); /* leave_op switches the mailboxes back to direct mode */
         b->tr->ops->leave_op(b->tr, b);
     }
     free(snap);
+    stop_mbx_thread(b);
     stop_thread(b);
     snprintf(ifname, sizeof ifname, "%s", b->ifname);
     bus_free(b);
@@ -519,6 +645,8 @@ int rd_snapshot(rd_bus *b, rd_bus_snapshot *out)
     }
     rd_mutex_lock(&b->snap_mutex);
     *out = b->snap;
+    out->mbx_cycles = rd_atomic_load(&b->mbx_cycles);
+    out->mbx_us_max = (double)rd_atomic_load(&b->mbx_max_ns) / 1000.0;
     if (out->stop_latched && out->stop_code == RD_STOP_COMMS && b->diag[0]) {
         size_t n = strlen(out->stop_reason);
         snprintf(out->stop_reason + n, sizeof out->stop_reason - n, ": %s", b->diag);
@@ -817,11 +945,10 @@ int rd_set_limit_inputs(rd_bus *b, int slave, const rd_limit_input *inputs, int 
     c.slave = idx;
     c.i[0] = n;
     for (k = 0; k < n; k++) {
-        if (inputs[k].bit > 31 || inputs[k].side > RD_SIDE_BOTH) {
-            rd_set_error("slave %d: bad limit input %d", slave, k);
-            return RD_ERR_ARG;
-        }
+        int src = limit_source(b, idx, &inputs[k], k);
+        if (src < 0) return RD_ERR_ARG;
         c.limits[k] = inputs[k];
+        c.limit_src[k] = src;
     }
     return simple_cmd(b, &c);
 }

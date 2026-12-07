@@ -112,6 +112,12 @@ int rd_lock_memory(char *note, size_t note_len)
 
 int rd_pm_qos_request(void) { return -1; }
 void rd_pm_qos_release(int token) { (void)token; }
+int rd_find_master_conflict(const char *ifname, char *msg, size_t len)
+{
+    (void)ifname;
+    if (msg && len) msg[0] = 0;
+    return 0;
+}
 
 #else
 /* ------------------------------------------------------------------ POSIX */
@@ -251,4 +257,107 @@ void rd_pm_qos_release(int token)
 {
     if (token >= 0) close(token);
 }
+
+/* ---- another EtherCAT master on this machine --------------------------- */
+#  if defined(__linux__)
+#    include <dirent.h>
+#    include <stdio.h>
+#    include <stdlib.h>
+#    include <string.h>
+#    include <sys/stat.h>
+
+static void cat(char *msg, size_t len, const char *text)
+{
+    size_t n = strlen(msg);
+    if (n + 1 < len) snprintf(msg + n, len - n, "%s", text);
+}
+
+/* RINGDOWN_SYSROOT lets the tests point this at a fake /sys and /dev. */
+int rd_find_master_conflict(const char *ifname, char *msg, size_t len)
+{
+    const char *root = getenv("RINGDOWN_SYSROOT");
+    char path[512], link[512], found[400], native[64];
+    struct stat st;
+    DIR *d;
+    int master = 0, dev = 0, n_found = 0, sim;
+    ssize_t k;
+
+    if (msg && len) msg[0] = 0;
+    sim = ifname && strncmp(ifname, "sim://", 6) == 0;
+    if (sim) return 0;
+    if (!root) root = "";
+    found[0] = 0;
+    native[0] = 0;
+
+    snprintf(path, sizeof path, "%s/sys/module", root);
+    d = opendir(path);
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            if (strncmp(e->d_name, "ec_", 3) != 0) continue;
+            if (strcmp(e->d_name, "ec_master") == 0) {
+                master = 1;
+            } else if (!native[0]) {
+                /* ec_e1000e, ec_igb, ec_r8169, ec_generic, ...: IgH device drivers */
+                snprintf(native, sizeof native, "%.60s", e->d_name);
+            }
+        }
+        closedir(d);
+    }
+    snprintf(path, sizeof path, "%s/dev/EtherCAT0", root);
+    dev = stat(path, &st) == 0;
+    if (ifname && ifname[0] && !strchr(ifname, '/')) {
+        snprintf(path, sizeof path, "%s/sys/class/net/%.100s/device/driver", root, ifname);
+        k = readlink(path, link, sizeof link - 1);
+        if (k > 0) {
+            const char *base;
+            link[k] = 0;
+            base = strrchr(link, '/');
+            base = base ? base + 1 : link;
+            if (strncmp(base, "ec_", 3) == 0 && !native[0]) snprintf(native, sizeof native, "%.60s", base);
+        }
+    }
+    if (!master && !dev && !native[0]) return 0;
+    if (!msg || !len) return 1;
+
+    if (master) {
+        cat(found, sizeof found, "the IgH master module ec_master is loaded");
+        n_found++;
+    }
+    if (native[0]) {
+        cat(found, sizeof found, n_found ? "; " : "");
+        cat(found, sizeof found, "its network driver ");
+        cat(found, sizeof found, native);
+        cat(found, sizeof found, strcmp(native, "ec_generic") == 0 ? " is loaded" : " holds the network card");
+        n_found++;
+    }
+    if (dev) {
+        cat(found, sizeof found, n_found ? "; " : "");
+        cat(found, sizeof found, "/dev/EtherCAT0 exists");
+    }
+    snprintf(msg, len,
+             "Another EtherCAT master (IgH, the one LinuxCNC uses) has the bus: %s. Only one master can drive a "
+             "network card, so Ringdown will not touch it. Close LinuxCNC, then run: sudo systemctl stop ethercat",
+             found);
+    if (native[0] && strcmp(native, "ec_generic") != 0) {
+        cat(msg, len, " (that unloads ");
+        cat(msg, len, native);
+        cat(msg, len, " and gives the card back to its normal driver; while ");
+        cat(msg, len, native);
+        cat(msg, len, " is loaded the card is not listed as a network interface at all. If it is still "
+                      "missing afterwards: sudo modprobe ");
+        cat(msg, len, native + 3);
+        cat(msg, len, ")");
+    }
+    cat(msg, len, ". To go back to LinuxCNC, close Ringdown and run: sudo systemctl start ethercat");
+    return 1;
+}
+#  else
+int rd_find_master_conflict(const char *ifname, char *msg, size_t len)
+{
+    (void)ifname;
+    if (msg && len) msg[0] = 0;
+    return 0;
+}
+#  endif
 #endif

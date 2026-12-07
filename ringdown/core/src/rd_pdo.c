@@ -48,7 +48,7 @@ void rd_sb_hex(rd_sb *sb, uint32_t v, int digits)
 }
 
 /* ---- thread-local error ------------------------------------------------ */
-static RD_THREAD_LOCAL char g_err[512];
+static RD_THREAD_LOCAL char g_err[1024];
 
 void rd_set_error(const char *fmt, ...)
 {

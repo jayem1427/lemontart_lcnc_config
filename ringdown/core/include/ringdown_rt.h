@@ -36,7 +36,7 @@ extern "C" {
 #  define RD_API __attribute__((visibility("default")))
 #endif
 
-#define RD_ABI_VERSION 1
+#define RD_ABI_VERSION 2
 
 #define RD_MAX_SLAVES 16       /* configured drives per bus */
 #define RD_MAX_PDO_ENTRIES 24  /* per direction, per drive */
@@ -113,7 +113,9 @@ typedef struct rd_limit_input {
     uint8_t bit;         /* bit number in the digital_inputs PDO word */
     uint8_t active_high; /* 1: input level 1 means "on the switch" */
     uint8_t side;        /* rd_limit_side */
-    uint8_t reserved;
+    uint8_t source;      /* 0 = this drive's own inputs; n = the digital_inputs word of the drive at
+                          * bus position n - 1 (a switch wired to another drive). That drive must be
+                          * configured on this bus with digital_inputs mapped. */
 } rd_limit_input;
 
 typedef struct rd_slave_config {
@@ -144,14 +146,16 @@ typedef struct rd_open_options {
     int32_t lock_memory;          /* 1 = try mlockall */
     int32_t heartbeat_timeout_ms; /* 0 = default 500 */
     int32_t wkc_error_limit;      /* consecutive bad cycles before a comms stop, 0 = default 3 */
-    int32_t limit_debounce_cycles;/* cycles a limit input must be active, 0 = default 2 */
+    int32_t limit_debounce_cycles;/* cycles a limit input must be active, 0 = from limit_debounce_us */
     int32_t ferr_delay_cycles;    /* command delay used for cmd-pos when 0x60F4 is not mapped, -1 = default 2 */
     int32_t dc_enable;            /* 1 = distributed clocks + SYNC0 (default), 0 = free run */
     int32_t dc_lock_window_ns;    /* host/reference phase error accepted before OP, 0 = default 100000 */
     int32_t dc_lock_timeout_ms;   /* 0 = default 5000 */
     int32_t state_timeout_ms;     /* SAFEOP / OP transition timeout, 0 = default 10000 */
     int32_t sim_fast;             /* sim only: run captures/moves as fast as possible */
-    int32_t reserved[8];
+    int32_t limit_debounce_us;    /* limit input filter time, 0 = default 5000 (at least 2 cycles) */
+    int32_t no_enable;            /* 1 = bus check: go to OP and exchange data, refuse every enable */
+    int32_t reserved[6];
 } rd_open_options;
 
 typedef struct rd_interface_info {
@@ -211,6 +215,11 @@ typedef struct rd_bus_snapshot {
     double jitter_us_max_ever;
     double exec_us_max;     /* worst time spent in one cycle, last ~8 s */
     double dc_error_ns;     /* host loop phase error to the reference clock */
+    double dc_error_ns_max; /* largest |phase error|, last ~8 s */
+    int32_t no_enable;      /* opened as a bus check: drives cannot be enabled */
+    int32_t limit_debounce_cycles; /* filter length in use */
+    int64_t mbx_cycles;     /* passes of the mailbox thread (0 on the simulator) */
+    double mbx_us_max;      /* longest single pass of the mailbox thread, ever */
     int32_t stop_latched;
     int32_t stop_code;      /* rd_stop_code */
     int32_t play_active;
@@ -255,6 +264,12 @@ RD_API int rd_list_interfaces(rd_interface_info *out, int max);
 /* Brings the slaves to PREOP, reads their identity, puts them back to INIT.
  * Never goes to OP. Returns the slave count or a negative rd_status. */
 RD_API int rd_scan(const char *ifname, rd_slave_info *out, int max);
+/* Is another EtherCAT master (IgH / LinuxCNC) holding the bus? Returns 1 and
+ * fills msg with what was found and how to release it, 0 when clear.
+ * rd_scan and rd_open call this themselves and fail with RD_ERR_REFUSED.
+ * ifname may be NULL or "" to check the machine as a whole. Linux only
+ * (always 0 elsewhere and for "sim://"). */
+RD_API int rd_master_conflict(const char *ifname, char *msg, int len);
 
 /* ---- lifetime --------------------------------------------------------- */
 

@@ -75,4 +75,8 @@ int rd_lock_memory(char *note, size_t note_len);
 int rd_pm_qos_request(void);
 void rd_pm_qos_release(int token);
 
+/* Another EtherCAT master on this machine? 1 = yes, msg says what and how to
+ * free the bus. ifname may be NULL. Linux only. */
+int rd_find_master_conflict(const char *ifname, char *msg, size_t len);
+
 #endif
