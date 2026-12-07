@@ -1,0 +1,109 @@
+# Ringdown (standalone servo tuning app, ringdown/): build and test.
+# Everything runs on the built-in simulator; no hardware, no root.
+name: ringdown-ci
+
+on:
+  push:
+    paths: ['ringdown/**', '.github/workflows/ringdown-*.yml']
+  pull_request:
+    paths: ['ringdown/**', '.github/workflows/ringdown-*.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ringdown-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: ringdown
+
+jobs:
+  linux:
+    name: Linux, Python ${{ matrix.python }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.13']   # oldest supported, and what Debian 13 ships
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install with the same script users run
+        run: packaging/install.sh
+      - name: Installed command works (simulated dry run)
+        run: |
+          ~/.local/bin/ringdown interfaces
+          ~/.local/bin/ringdown tune --sim --dry-run --axis X
+      - name: Tests
+        # The checkout is tested (not the installed copy), with the library the
+        # installer just built in ringdown/lib. Shared runners are not real-time
+        # machines, so tests that failed are run once more before the job fails.
+        run: |
+          venv=~/.local/lib/ringdown/venv
+          $venv/bin/python3 -m pip -q install 'pytest>=8' 'pytest-asyncio>=0.23'
+          $venv/bin/python3 -m pytest -q -p no:cacheprovider tests/engine tests/service tests/server
+          $venv/bin/python3 -m pytest -q tests/core || $venv/bin/python3 -m pytest -q --last-failed tests/core
+      - name: Core under AddressSanitizer
+        if: matrix.python == '3.13'
+        run: core/build.sh --asan
+
+  lint:
+    name: Installer lint and UI build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck packaging/install.sh core/build.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ringdown/web/package-lock.json
+      - name: UI type check and build
+        working-directory: ringdown/web
+        run: |
+          npm ci
+          npm run check
+          npm run build
+
+  windows:
+    name: Windows core and tests
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Core with SOEM (compile and link against the Npcap/WinPcap API)
+        # SOEM ships the wpcap import libraries, so this needs no SDK. The DLL
+        # cannot be loaded here: a runner has no Npcap, and Npcap's free
+        # installer has no silent mode. Running is covered by the next steps.
+        run: |
+          cmake -S core -B build-soem -DRINGDOWN_WITH_SOEM=ON -DRINGDOWN_COPY_LIB=OFF
+          cmake --build build-soem --config Release --parallel
+      - name: Install (simulator only) with the script users run
+        shell: pwsh
+        run: packaging\install.ps1 -SimOnly
+      - name: Installed command works (simulated dry run)
+        shell: pwsh
+        run: |
+          $exe = "$env:LOCALAPPDATA\Ringdown\venv\Scripts\ringdown.exe"
+          & $exe interfaces
+          & $exe tune --sim --dry-run --axis X
+      - name: Tests
+        shell: pwsh
+        run: |
+          $py = "$env:LOCALAPPDATA\Ringdown\venv\Scripts\python.exe"
+          & $py -m pip -q install 'pytest>=8' 'pytest-asyncio>=0.23'
+          & $py -m pytest -q -p no:cacheprovider tests/engine tests/service tests/server
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $py -m pytest -q tests/core
+          if ($LASTEXITCODE -ne 0) { & $py -m pytest -q --last-failed tests/core; exit $LASTEXITCODE }
