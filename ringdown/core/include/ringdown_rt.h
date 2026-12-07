@@ -218,8 +218,6 @@ typedef struct rd_bus_snapshot {
     double dc_error_ns_max; /* largest |phase error|, last ~8 s */
     int32_t no_enable;      /* opened as a bus check: drives cannot be enabled */
     int32_t limit_debounce_cycles; /* filter length in use */
-    int64_t mbx_cycles;     /* passes of the mailbox thread (0 on the simulator) */
-    double mbx_us_max;      /* longest single pass of the mailbox thread, ever */
     int32_t stop_latched;
     int32_t stop_code;      /* rd_stop_code */
     int32_t play_active;
@@ -283,6 +281,10 @@ RD_API void rd_close(rd_bus *bus);
 
 RD_API int rd_snapshot(rd_bus *bus, rd_bus_snapshot *out);
 RD_API int rd_heartbeat(rd_bus *bus);
+/* Zeroes the timing statistics (jitter, execution time, DC phase error,
+ * overruns, working counter errors) so the next snapshots describe only what
+ * happens from now on, not the bring-up. */
+RD_API int rd_reset_stats(rd_bus *bus);
 
 /* ---- SDO (non-real-time thread, any time after rd_open) --------------- */
 

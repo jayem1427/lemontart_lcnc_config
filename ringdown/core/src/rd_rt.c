@@ -561,6 +561,7 @@ static void rt_handle_cmd(rd_bus *b, rd_cmd *c)
     c->result = RD_OK;
     c->err[0] = 0;
     if (c->type != RD_CMD_TRANSPORT && c->type != RD_CMD_STOP_ALL && c->type != RD_CMD_CLEAR_STOP &&
+        c->type != RD_CMD_RESET_STATS &&
         c->type != RD_CMD_PLAY_START && c->type != RD_CMD_PLAY_ABORT) {
         if (c->slave < 0 || c->slave >= b->n_slaves) {
             cmd_fail(c, RD_ERR_ARG, "unknown slave", -1, NULL);
@@ -669,6 +670,13 @@ static void rt_handle_cmd(rd_bus *b, rd_cmd *c)
                 rt_begin_stop(b, c->text[0] ? c->text : "user");
             }
         }
+        break;
+    case RD_CMD_RESET_STATS:
+        memset(b->jb, 0, sizeof b->jb);
+        b->jb_i = 0;
+        b->jitter_max_ever_us = 0.0;
+        b->overruns = 0;
+        b->wkc_errors = 0;
         break;
     case RD_CMD_TRANSPORT:
         if (b->tr->ops->rt_cmd) b->tr->ops->rt_cmd(b->tr, c);
@@ -825,7 +833,8 @@ static void rt_cycle(rd_bus *b, int64_t now)
         int powered = 0;
         for (i = 0; i < b->n_slaves; i++)
             if (b->slaves[i].want_enable || b->slaves[i].op) powered = 1;
-        if (powered && now - rd_atomic_load(&b->last_hb_ns) > (int64_t)b->opt.heartbeat_timeout_ms * 1000000LL)
+        if (powered && now - rd_atomic_load(&b->last_hb_ns) > (int64_t)b->opt.heartbeat_timeout_ms * 1000000LL &&
+            now > rd_atomic_load(&b->sdo_grace_ns))
             rt_latch(b, RD_STOP_HEARTBEAT, "host heartbeat lost", 1);
         if (b->opt.no_enable)
             for (i = 0; i < b->n_slaves; i++) b->slaves[i].want_enable = 0;
@@ -904,8 +913,9 @@ static void rt_cycle(rd_bus *b, int64_t now)
     }
     tr->ops->tx(tr);
 
-    /* 8. capture, snapshot. Mailbox (SDO) work is NOT done here: it waits
-     * for its own frames, so it lives in the mailbox thread (rd_core.c). */
+    /* 8. capture, snapshot. No mailbox (SDO) work here, ever: a mailbox
+     * datagram is a send-and-wait that takes a 2 ms frame timeout when its
+     * reply is lost. SDOs run in the thread that asked for them. */
     if (consume && b->play) rt_capture_row(b);
     rt_publish(b, now);
 }

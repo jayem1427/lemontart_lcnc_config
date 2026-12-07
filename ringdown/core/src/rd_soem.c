@@ -17,20 +17,25 @@
  * phase of that clock. The host clock is never written to the slaves while
  * running.
  *
- * Mailbox / SDO concurrency: before OP only the opening thread talks to the
- * mailboxes (direct mode). In OP every CoE slave is registered with
- * ecx_slavembxcyclic(): ecx_SDOread/write then only queue a request, and the
- * mailbox frames themselves are sent and received by ecx_mbxhandler() in the
- * bus's mailbox thread (rd_core.c), which learns that a reply is waiting
- * from the mailbox-status bytes SOEM maps into the process-data frame. One
- * SDO at a time (rd_bus.sdo_mutex).
+ * Mailbox / SDO: always SOEM's direct mode. ecx_SDOread/ecx_SDOwrite send
+ * the request, poll the drive's mailbox status and fetch the reply with
+ * their own datagrams, in the thread that called rd_sdo_read/rd_sdo_write
+ * (one at a time, rd_bus.sdo_mutex). SOEM's port lets that run next to the
+ * cyclic process data: every datagram has its own frame index and receive
+ * buffer, and the port mutexes use priority inheritance and are only held
+ * around a non-blocking recv().
  *
- * The cyclic thread only ever calls ecx_send_processdata() and
- * ecx_receive_processdata(rx_timeout_us <= 200 us). It never sends a mailbox
- * datagram and never waits for one, so a lost SDO request or reply (2 ms
- * frame timeout per attempt in SOEM, then the repeat-request sequence) costs
- * the caller of rd_sdo_read/write time and nothing else. tests/core/
- * test_emu_bus.py drops mailbox replies on the emulated bus to hold this.
+ * The cyclic thread calls ecx_send_processdata() and
+ * ecx_receive_processdata(rx_timeout_us <= 200 us) and nothing else. It
+ * never sends a mailbox datagram and never waits for one, so a lost SDO
+ * request or reply (2 ms frame timeout per attempt in SOEM, then the
+ * repeat-request sequence, 700 ms in all) costs the caller of
+ * rd_sdo_read/write time and nothing else. SOEM v2's queued mailbox mode
+ * (ecx_slavembxcyclic + ecx_mbxhandler) is deliberately not used: its
+ * handler does those same blocking waits from whichever thread runs it, and
+ * it needs a third FMMU in every drive for the mailbox status byte.
+ * tests/core/test_emu_bus.py drops mailbox frames on an emulated bus during
+ * a move to hold this.
  */
 #include "rd_internal.h"
 
@@ -50,7 +55,6 @@ typedef struct soem_t {
     int nic_open;
     int sent;        /* a process-data frame is on the wire */
     int frame_ok;
-    int cyclic_mbx;  /* mailboxes in queued mode, moved by the mailbox thread */
     int64_t cycle_ns;
     int rx_timeout_us;
     int state_timeout_us;
@@ -181,6 +185,11 @@ static int soem_start(rd_transport *tr, rd_bus *bus)
         rd_set_error("not every slave reached PREOP: %s", msg);
         return RD_ERR_IO;
     }
+    /* The group check above only updates SOEM's record of "slave 0" (the
+     * whole bus). SOEM refuses to send a mailbox to a slave whose own
+     * recorded state is below PREOP, so every SDO below would fail with
+     * "no answer" without this. */
+    (void)ecx_readstate(ctx);
     for (i = 0; i < bus->n_slaves; i++) {
         int pos = bus->slaves[i].position;
         ec_slavet *s;
@@ -251,6 +260,7 @@ static int soem_request_state(soem_t *T, int state, const char *name)
         rd_set_error("not every slave reached %s: %s", name, msg[0] ? msg : "timeout");
         return RD_ERR_IO;
     }
+    (void)ecx_readstate(ctx); /* keep SOEM's per-slave state record current */
     return RD_OK;
 }
 
@@ -265,9 +275,18 @@ static int soem_go_op(rd_transport *tr, rd_bus *bus)
          * First get the host loop onto the reference clock, then start SYNC0
          * so the drives see it at a steady phase from the first pulse. */
         if ((rc = rd_wait_dc_lock(bus)) != RD_OK) return rc;
-        for (i = 0; i < bus->n_slaves; i++) {
-            int pos = bus->slaves[i].position;
-            ecx_dcsync0(ctx, (uint16)(pos + 1), TRUE, (uint32)T->cycle_ns, bus->cfg[i].dc_sync0_shift_ns);
+        /* Every DC slave on the bus gets SYNC0, also drives that are not in
+         * the setup: the whole bus goes to SAFEOP and OP together, and a
+         * drive in DC mode refuses SAFEOP without SYNC0 (AL 0x0030). Drives
+         * that are not configured keep their own PDO mapping and only ever
+         * see zeros (controlword 0: disabled). */
+        for (i = 1; i <= ctx->slavecount; i++) {
+            int32_t shift = 300000;
+            int k;
+            if (!ctx->slavelist[i].hasdc) continue;
+            for (k = 0; k < bus->n_slaves; k++)
+                if (bus->slaves[k].position == i - 1) shift = bus->cfg[k].dc_sync0_shift_ns;
+            ecx_dcsync0(ctx, (uint16)i, TRUE, (uint32)T->cycle_ns, shift);
         }
         rd_sleep_us(200000); /* SYNC0 starts 100 ms after activation (SOEM SyncDelay) */
     }
@@ -275,15 +294,6 @@ static int soem_go_op(rd_transport *tr, rd_bus *bus)
     /* Inputs are valid from SAFEOP: let the command settle on the actual position. */
     rd_sleep_us(100000);
     if ((rc = soem_request_state(T, EC_STATE_OPERATIONAL, "OP")) != RD_OK) return rc;
-
-    /* From here SDOs are queued for the mailbox thread. A slave without a
-     * mailbox-status mapping stays in direct mode (the calling thread sends
-     * and polls itself), which SOEM also allows next to cyclic process data. */
-    rd_mutex_lock(&bus->sdo_mutex);
-    for (i = 1; i <= ctx->slavecount; i++)
-        if (ctx->slavelist[i].CoEdetails > 0) (void)ecx_slavembxcyclic(ctx, (uint16)i);
-    T->cyclic_mbx = 1;
-    rd_mutex_unlock(&bus->sdo_mutex);
     return RD_OK;
 }
 
@@ -291,20 +301,17 @@ static void soem_leave_op(rd_transport *tr, rd_bus *bus)
 {
     soem_t *T = (soem_t *)tr;
     ecx_contextt *ctx = T->ctx;
-    int i;
     if (!T->nic_open || ctx->slavecount <= 0) return;
-    /* Back to direct mailbox mode, then PREOP while frames still flow so no
-     * drive sees its process data stop while in OP. */
+    /* PREOP while frames still flow, so no drive sees its process data stop
+     * while in OP. No SDO may run across the state change. */
     rd_mutex_lock(&bus->sdo_mutex);
-    T->cyclic_mbx = 0;
-    for (i = 1; i <= ctx->slavecount; i++) ctx->slavelist[i].mbxhandlerstate = ECT_MBXH_NONE;
-    rd_mutex_unlock(&bus->sdo_mutex);
     ctx->slavelist[0].state = EC_STATE_SAFE_OP;
     (void)ecx_writestate(ctx, 0);
     (void)ecx_statecheck(ctx, 0, EC_STATE_SAFE_OP, 500000);
     ctx->slavelist[0].state = EC_STATE_PRE_OP;
     (void)ecx_writestate(ctx, 0);
     (void)ecx_statecheck(ctx, 0, EC_STATE_PRE_OP, 1000000);
+    rd_mutex_unlock(&bus->sdo_mutex);
 }
 
 static void soem_destroy(rd_transport *tr)
@@ -360,17 +367,9 @@ static int soem_dc_time(rd_transport *tr, int64_t *t)
     return *t != 0;
 }
 
-static void soem_service(rd_transport *tr)
-{
-    soem_t *T = (soem_t *)tr;
-    /* Mailbox thread only. Each unit of work is one datagram that is sent
-     * and waited for (EC_TIMEOUTRET when it gets lost). */
-    if (T->cyclic_mbx) (void)ecx_mbxhandler(T->ctx, 0, 4);
-}
-
 static const rd_transport_ops g_soem_ops = {
     soem_destroy, soem_start, soem_go_op,   soem_leave_op, soem_sdo_read, soem_sdo_write, soem_diagnose,
-    soem_rx,      soem_tx,    soem_dc_time, soem_service,  NULL,
+    soem_rx,      soem_tx,    soem_dc_time, NULL,          NULL,
 };
 
 static soem_t *soem_alloc(const rd_open_options *opt)

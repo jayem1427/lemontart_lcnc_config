@@ -93,6 +93,21 @@ if(RINGDOWN_COPY_LIB)
     COMMENT "Copying $<TARGET_FILE_NAME:ringdown_rt> to ringdown/ringdown/lib")
 endif()
 
+# Test-only twin of the library: the same sources and the same SOEM, with the
+# raw packet socket redirected into an emulated EtherCAT segment
+# (tests/emu/rd_esc_emu.c). Opened as interface "emu0" by tests/core/test_emu_*.py.
+# Never copied into the Python package.
+if(RINGDOWN_BUILD_TESTS AND RINGDOWN_WITH_SOEM AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_library(ringdown_rt_emu SHARED ${RD_SOURCES} tests/emu/rd_esc_emu.c)
+  target_include_directories(ringdown_rt_emu PUBLIC include PRIVATE src tests/emu)
+  target_compile_definitions(ringdown_rt_emu PRIVATE RINGDOWN_RT_BUILD RD_WITH_SOEM)
+  target_compile_options(ringdown_rt_emu PRIVATE -Wall -Wextra)
+  target_link_libraries(ringdown_rt_emu PRIVATE soem Threads::Threads m rt)
+  target_link_options(ringdown_rt_emu PRIVATE
+    -Wl,--exclude-libs,ALL
+    -Wl,--wrap=socket,--wrap=setsockopt,--wrap=ioctl,--wrap=bind,--wrap=send,--wrap=recv,--wrap=close)
+endif()
+
 if(RINGDOWN_BUILD_TESTS)
   enable_testing()
   add_executable(test_core tests/test_core.c)

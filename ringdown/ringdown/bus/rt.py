@@ -262,8 +262,6 @@ class _BusSnapshot(C.Structure):
         ("dc_error_ns_max", C.c_double),
         ("no_enable", C.c_int32),
         ("limit_debounce_cycles", C.c_int32),
-        ("mbx_cycles", C.c_int64),
-        ("mbx_us_max", C.c_double),
         ("stop_latched", C.c_int32),
         ("stop_code", C.c_int32),
         ("play_active", C.c_int32),
@@ -356,6 +354,7 @@ def _declare(lib: C.CDLL) -> None:
         "rd_close": (None, [p]),
         "rd_snapshot": (C.c_int, [p, C.POINTER(_BusSnapshot)]),
         "rd_heartbeat": (C.c_int, [p]),
+        "rd_reset_stats": (C.c_int, [p]),
         "rd_sdo_read": (C.c_int, [p, C.c_int, C.c_uint16, C.c_uint8, C.c_void_p, C.POINTER(C.c_int)]),
         "rd_sdo_write": (C.c_int, [p, C.c_int, C.c_uint16, C.c_uint8, C.c_void_p, C.c_int]),
         "rd_enable": (C.c_int, [p, C.c_int, C.c_int]),
@@ -814,8 +813,6 @@ class RtBus:
             "dc_error_ns_max": s.dc_error_ns_max,
             "no_enable": bool(s.no_enable),
             "limit_debounce_cycles": s.limit_debounce_cycles,
-            "mbx_cycles": s.mbx_cycles,
-            "mbx_us_max": s.mbx_us_max,
             "wkc": s.wkc,
             "wkc_expected": s.wkc_expected,
             "wkc_errors": s.wkc_errors,
@@ -840,6 +837,11 @@ class RtBus:
     def heartbeat(self) -> None:
         with self._use() as h:
             self._lib.rd_heartbeat(h)
+
+    def reset_stats(self) -> None:
+        """Start the jitter / DC / overrun / working-counter statistics afresh."""
+        with self._use() as h:
+            self._check(self._lib.rd_reset_stats(h))
 
     # -- SDO ----------------------------------------------------------------
 
@@ -1233,6 +1235,8 @@ def bus_check(
                 report.problems.append(f"slave {entry.position}: PDO mapping not confirmed: {exc}")
 
         say(f"watching for {seconds:g} s")
+        bus.reset_stats()  # the numbers below describe the watch, not the bring-up
+        cycle0 = bus.snapshot().cycle_count
         first: Dict[int, int] = {}
         first_di: Dict[int, int] = {}
         enabled_seen = False
@@ -1268,7 +1272,7 @@ def bus_check(
                     f"slave {a.position}: mode of operation display (0x6061) is {e.modes_display}, not 8 (CSP)"
                 )
         report.in_op = snap.in_op
-        report.cycles = snap.cycle_count
+        report.cycles = snap.cycle_count - cycle0
         report.jitter_us_max, report.jitter_us_rms = snap.jitter_us_max, snap.jitter_us_rms
         report.wkc, report.wkc_expected = int(extra["wkc"]), int(extra["wkc_expected"])  # type: ignore[arg-type]
         report.wkc_errors, report.overruns = int(extra["wkc_errors"]), int(extra["overruns"])  # type: ignore[arg-type]

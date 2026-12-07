@@ -13,11 +13,11 @@
  *     try-lock (skipped for a cycle if a reader holds it).
  *   - A play object is built by an API thread, handed over in a command and
  *     then belongs to the RT thread until it sets state = RD_PLAY_DONE.
- *   - One mailbox thread per bus on a real EtherCAT transport (rd_core.c).
- *     It is the only place transport->service() runs: every mailbox datagram
- *     (SDO request, SDO reply, the repeat requests after a lost reply) is
- *     sent and waited for there, at normal priority. The RT thread never
- *     sends or waits for anything but the process-data frame.
+ *   - SDOs never touch the RT thread on a real bus: the calling API thread
+ *     sends and waits for its own mailbox datagrams (rd_bus.sdo_mutex, one
+ *     at a time). The RT thread sends and waits for the process-data frame
+ *     and nothing else. (The simulator answers SDOs through the command
+ *     slot; it has no frames to wait for.)
  */
 #ifndef RD_INTERNAL_H
 #define RD_INTERNAL_H
@@ -81,9 +81,7 @@ typedef struct rd_transport_ops {
     int (*rx)(rd_transport *tr, int *wkc);            /* 1 = a frame came back */
     void (*tx)(rd_transport *tr);
     int (*dc_time)(rd_transport *tr, int64_t *t_ns);  /* 1 = fresh reference clock time */
-    /* NOT RT: mailbox work. Called from the bus's mailbox thread only; may
-     * block for a frame timeout. */
-    void (*service)(rd_transport *tr);
+    void (*service)(rd_transport *tr);                /* unused: nothing but process data runs in RT */
     void (*rt_cmd)(rd_transport *tr, struct rd_cmd *cmd);
 } rd_transport_ops;
 
@@ -128,6 +126,7 @@ typedef enum rd_cmd_type {
     RD_CMD_SET_CREEP,
     RD_CMD_PLAY_START,
     RD_CMD_PLAY_ABORT,
+    RD_CMD_RESET_STATS,
     RD_CMD_TRANSPORT /* handled by transport->rt_cmd (simulator) */
 } rd_cmd_type;
 
@@ -285,15 +284,11 @@ struct rd_bus {
     /* thread */
     rd_thread thread;
     int thread_started;
-    rd_thread mbx_thread;     /* mailbox work, never real-time */
-    int mbx_started;
-    rd_atomic64 mbx_stop;
-    rd_atomic64 mbx_cycles;
-    rd_atomic64 mbx_max_ns;   /* longest single service() call */
     rd_atomic64 thread_stop;
     rd_atomic64 thread_alive;
     rd_atomic64 in_op;        /* set by rd_open once the bus is in OP */
     rd_atomic64 last_hb_ns;
+    rd_atomic64 sdo_grace_ns; /* an SDO is in flight until then: its caller is alive, just waiting */
     rd_atomic64 dc_err_ns;    /* latest |phase error|, for the DC lock wait */
     rd_atomic64 dc_samples;
     rd_atomic64 diag_request;

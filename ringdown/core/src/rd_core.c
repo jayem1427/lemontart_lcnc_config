@@ -312,51 +312,6 @@ static void bus_free(rd_bus *b)
     free(b);
 }
 
-/* ---- mailbox thread ---------------------------------------------------- */
-/* SDO traffic needs its own datagrams, and each one is a send-and-wait that
- * can take a whole frame timeout (2 ms in SOEM) when the reply is lost. That
- * must never happen inside the cyclic thread: at a 1 ms cycle one lost
- * mailbox frame would make the drives miss two position targets. So the
- * mailbox handler runs here, at normal priority, once per cycle time. SOEM's
- * port is built for this (per-frame-index receive buffers, priority
- * inheritance mutexes held only around a non-blocking recv). */
-static void mbx_thread_fn(void *arg)
-{
-    rd_bus *b = (rd_bus *)arg;
-    int64_t period_us = b->cycle_ns / 1000;
-    if (period_us < 500) period_us = 500;
-    if (period_us > 2000) period_us = 2000;
-    while (!rd_atomic_load(&b->mbx_stop)) {
-        int64_t t0 = rd_now_ns(), dt;
-        b->tr->ops->service(b->tr);
-        dt = rd_now_ns() - t0;
-        if (dt > rd_atomic_load(&b->mbx_max_ns)) rd_atomic_store(&b->mbx_max_ns, dt);
-        rd_atomic_add(&b->mbx_cycles, 1);
-        rd_sleep_us(period_us);
-    }
-}
-
-static int start_mbx_thread(rd_bus *b)
-{
-    if (!b->tr->ops->service || b->tr->sdo_in_rt) return RD_OK;
-    rd_atomic_store(&b->mbx_stop, 0);
-    if (rd_thread_start(&b->mbx_thread, mbx_thread_fn, b) != 0) {
-        rd_set_error("could not start the mailbox thread");
-        return RD_ERR_STATE;
-    }
-    b->mbx_started = 1;
-    return RD_OK;
-}
-
-static void stop_mbx_thread(rd_bus *b)
-{
-    if (b->mbx_started) {
-        rd_atomic_store(&b->mbx_stop, 1);
-        rd_thread_join(&b->mbx_thread);
-        b->mbx_started = 0;
-    }
-}
-
 /* Resolves which drive's DI word a limit input reads. Returns the internal
  * slave index or -1 (error set). */
 static int limit_source(rd_bus *b, int idx, const rd_limit_input *in, int k)
@@ -544,8 +499,6 @@ rd_bus *rd_open(const char *ifname, const rd_slave_config *slaves, int n_slaves,
 
     /* DC lock, SAFEOP, OP: with process data already running. */
     if ((rc = b->tr->ops->go_op(b->tr, b)) != RD_OK) goto fail;
-    /* From OP on, SDOs are queued and the mailbox thread moves them. */
-    if ((rc = start_mbx_thread(b)) != RD_OK) goto fail;
 
     /* A few clean cycles so the command already equals the actual position. */
     deadline = rd_now_ns() + 2000000000LL;
@@ -562,7 +515,6 @@ rd_bus *rd_open(const char *ifname, const rd_slave_config *slaves, int n_slaves,
     return b;
 
 fail:
-    stop_mbx_thread(b);
     if (b->thread_started) {
         if (b->tr) b->tr->ops->leave_op(b->tr, b);
         stop_thread(b);
@@ -612,11 +564,9 @@ void rd_close(rd_bus *b)
         } while (busy && rd_now_ns() < deadline);
         /* 3. leave OP while frames still flow, then stop the thread */
         rd_atomic_store(&b->in_op, 0);
-        stop_mbx_thread(b); /* leave_op switches the mailboxes back to direct mode */
         b->tr->ops->leave_op(b->tr, b);
     }
     free(snap);
-    stop_mbx_thread(b);
     stop_thread(b);
     snprintf(ifname, sizeof ifname, "%s", b->ifname);
     bus_free(b);
@@ -645,8 +595,6 @@ int rd_snapshot(rd_bus *b, rd_bus_snapshot *out)
     }
     rd_mutex_lock(&b->snap_mutex);
     *out = b->snap;
-    out->mbx_cycles = rd_atomic_load(&b->mbx_cycles);
-    out->mbx_us_max = (double)rd_atomic_load(&b->mbx_max_ns) / 1000.0;
     if (out->stop_latched && out->stop_code == RD_STOP_COMMS && b->diag[0]) {
         size_t n = strlen(out->stop_reason);
         snprintf(out->stop_reason + n, sizeof out->stop_reason - n, ": %s", b->diag);
@@ -663,7 +611,29 @@ int rd_heartbeat(rd_bus *b)
     return RD_OK;
 }
 
+int rd_reset_stats(rd_bus *b)
+{
+    rd_cmd c;
+    if (!b) return RD_ERR_ARG;
+    memset(&c, 0, sizeof c);
+    c.type = RD_CMD_RESET_STATS;
+    return simple_cmd(b, &c);
+}
+
 /* ---- SDO --------------------------------------------------------------- */
+/* An SDO that the drive is slow to answer, or never answers, blocks its
+ * caller for SOEM's mailbox timeout (700 ms), which is longer than the host
+ * heartbeat timeout. The caller is not dead, it is waiting on the bus right
+ * here, so the watchdog is held off for the length of one SDO, bounded: a
+ * host that hangs anywhere else still trips it. */
+#define RD_SDO_GRACE_NS 1500000000LL
+static void sdo_begin(rd_bus *b) { rd_atomic_store(&b->sdo_grace_ns, rd_now_ns() + RD_SDO_GRACE_NS); }
+static void sdo_end(rd_bus *b)
+{
+    rd_atomic_store(&b->last_hb_ns, rd_now_ns());
+    rd_atomic_store(&b->sdo_grace_ns, 0);
+}
+
 int rd_sdo_read(rd_bus *b, int slave, uint16_t index, uint8_t sub, void *buf, int *size)
 {
     int rc;
@@ -692,7 +662,9 @@ int rd_sdo_read(rd_bus *b, int slave, uint16_t index, uint8_t sub, void *buf, in
         return rc;
     }
     rd_mutex_lock(&b->sdo_mutex);
+    sdo_begin(b);
     rc = b->tr->ops->sdo_read(b->tr, slave, index, sub, buf, size);
+    sdo_end(b);
     rd_mutex_unlock(&b->sdo_mutex);
     return rc;
 }
@@ -725,7 +697,9 @@ int rd_sdo_write(rd_bus *b, int slave, uint16_t index, uint8_t sub, const void *
         return simple_cmd(b, &c);
     }
     rd_mutex_lock(&b->sdo_mutex);
+    sdo_begin(b);
     rc = b->tr->ops->sdo_write(b->tr, slave, index, sub, data, size);
+    sdo_end(b);
     rd_mutex_unlock(&b->sdo_mutex);
     return rc;
 }
