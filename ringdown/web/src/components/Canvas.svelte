@@ -4,13 +4,15 @@
   // lives outside the reactive graph.
   import { onMount } from 'svelte';
 
-  let { draw, live = false, label = '' }: {
+  let { draw, live = false, label = '', decorative = false }: {
     draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
     live?: boolean;
     label?: string;
+    /** The parent describes the picture itself; hide the canvas from assistive tech. */
+    decorative?: boolean;
   } = $props();
 
-  let el: HTMLCanvasElement;
+  let el = $state<HTMLCanvasElement>(null!);
   let size = $state({ w: 0, h: 0 });
   let fonts = $state(0);
 
@@ -40,7 +42,11 @@
   $effect(() => { size; fonts; paint(); });
 </script>
 
-<div class="cv" role="img" aria-label={label}><canvas bind:this={el}></canvas></div>
+{#if decorative}
+  <div class="cv" aria-hidden="true"><canvas bind:this={el}></canvas></div>
+{:else}
+  <div class="cv" role="img" aria-label={label}><canvas bind:this={el}></canvas></div>
+{/if}
 
 <style>
   .cv { width: 100%; height: 100%; }

@@ -80,6 +80,14 @@ async function main() {
       await page.getByLabel('Toward positive').fill('60');
       await click('Save setup');
       await sleep(300);
+      // a change the bus has to be reopened for: the prompt, then back out
+      await page.getByLabel('Bus cycle').selectOption('2000');
+      await click('Save setup');
+      await page.getByText('needs a reconnect').waitFor();
+      await shot('03b-setup-reconnect');
+      await click('Back');
+      await click('Discard changes');
+      await sleep(300);
 
       // 4. Jog: arm all, move X, run a test move
       await go('jog');
@@ -131,6 +139,10 @@ async function main() {
         document.querySelector('li.now')?.textContent?.includes('Position'), null, { timeout: 60000 }).catch(() => {});
       await sleep(900);
       await shot('10-tune-running');
+      // the ladder from the keyboard: focus it and step back one
+      await page.getByRole('listbox').focus();
+      await page.keyboard.press('ArrowLeft');
+      await shot('10b-tune-ladder-keyboard');
       await page.getByText('Run finished').waitFor({ timeout: 120000 });
       await sleep(500);
       await shot('11-tune-finished');

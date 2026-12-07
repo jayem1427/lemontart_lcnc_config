@@ -40,6 +40,9 @@
   const baseScore = $derived(baselines.length ? baselines.reduce((s, m) => s + (m.metrics.score ?? 0), 0) / baselines.length : undefined);
   const ghost = $derived(baselines.length && current && !/^baseline/.test(current.label) ? baselines[baselines.length - 1].trace : null);
   const u = $derived(unitOf(axis));
+  // The service reports the largest spectral peak on every move. It is a
+  // resonance only when the engine judged the move unstable.
+  const judged = $derived(current?.verdict === 'ringing' || current?.verdict === 'hf');
 
   function pickAxis(a: string) { pinAxis = a; pinPhase = ''; picked = null; }
   function pickPhase(p: string) { pinPhase = p; picked = null; }
@@ -70,7 +73,7 @@
       <span><i class="mk ringing"></i>ringing</span>
       <span><i class="mk hf"></i>high-frequency noise</span>
       <span><i class="mk fault"></i>fault</span>
-      <span class="muted">Lower score is better. Click a step to see its move.</span>
+      <span class="muted">Lower score is better. Click a step, or use the arrow keys, to see its move.</span>
     </div>
   </section>
 
@@ -79,7 +82,7 @@
       <h2>Move</h2>
       {#if current}
         <span class="num lbl">{current.axis} {current.label}</span>
-        <span class="verdict {current.verdict}">{VERDICT_TEXT[current.verdict] ?? current.verdict}</span>
+        <span class="verdict {current.verdict}" title={current.why || undefined}>{VERDICT_TEXT[current.verdict] ?? current.verdict}</span>
         <span class="spacer"></span>
         <span class="m">score <b class="num">{num((current.metrics.score ?? NaN) * 1000, 1)}</b></span>
         <span class="m">peak <b class="num">{num((current.metrics.ferr_peak ?? NaN) * 1000, 1)}</b></span>
@@ -100,13 +103,15 @@
     <div class="head">
       <h2>Spectrum of the following error</h2>
       <span class="spacer"></span>
-      {#if current?.resonance}
+      {#if current?.resonance && judged}
         <span class="m">resonance <b class="num">{num(current.resonance.freq_hz, 1)}</b><span class="unit">Hz</span></span>
+      {:else if current?.resonance}
+        <span class="m" title="The move was judged stable, so this peak is not treated as a resonance. It is often the test move itself.">no resonance; largest peak <b class="num">{num(current.resonance.freq_hz, 1)}</b><span class="unit">Hz</span></span>
       {:else if current}
         <span class="m muted">no resonance found</span>
       {/if}
     </div>
-    <div class="screen plot"><SpectrumPlot spectrum={current?.spectrum ?? null} resonance={current?.resonance ?? null} gains={current?.gains ?? {}} unit={u} /></div>
+    <div class="screen plot"><SpectrumPlot spectrum={current?.spectrum ?? null} resonance={current?.resonance ?? null} {judged} gains={current?.gains ?? {}} unit={u} /></div>
   </section>
 </div>
 
