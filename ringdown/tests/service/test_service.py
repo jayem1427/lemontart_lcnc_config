@@ -215,7 +215,6 @@ def test_limit_input_on_another_drive_stops_motion(harness):
     setup.axes[1].limit_inputs = [
         LimitInput(bit=0, active_high=False, side="both", label="Y limit @slave0")
     ]
-    assert any("watched by the app" in w for w in validate_setup(setup))
     h = harness(setup, time_scale=1.0).connect()
     h.bus.set_di(0, 1)
     h.svc.arm("Y")

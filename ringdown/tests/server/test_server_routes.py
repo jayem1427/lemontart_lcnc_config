@@ -66,7 +66,7 @@ def test_setup_roundtrip_warnings_and_validation():
         async with Harness() as h:
             setup = await h.get("/api/setup")
             assert [a["name"] for a in setup["axes"]] == ["X", "Y", "Z", "A"]
-            assert setup["axes"][0]["limit_inputs"][0] == {"bit": 4, "active_high": True, "side": "both", "label": "X end stops"}
+            assert setup["axes"][0]["limit_inputs"][0] == {"bit": 4, "active_high": True, "side": "both", "label": "X end stops", "source_slave": None}
             setup["axes"][0]["travel_pos"] = 12.0
             setup["axes"][1]["limit_inputs"] = []
             out = await h.put("/api/setup", setup)

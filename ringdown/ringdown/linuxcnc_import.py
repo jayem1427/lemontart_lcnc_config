@@ -446,15 +446,16 @@ def import_ini(ini_path: str) -> ImportResult:
         for (di_slave, di_num, inverted), sides in sorted(by_input.items()):
             side = "both" if len(sides) == 2 else next(iter(sides))
             label = f"{name} limit (DI{di_num})"
+            source = None
             if di_slave != slave:
-                label += f" @slave{di_slave}"
+                source = di_slave
+                label += f" on drive {di_slave}"
                 warnings.append(
                     f"{name}: limit switch is wired to drive {di_slave} input DI{di_num}, not "
-                    f"to its own drive {slave}. It is watched by the app (100 Hz), not by "
-                    "the real-time core"
+                    f"to its own drive {slave}"
                 )
             limit_inputs.append(
-                LimitInput(bit=di_num - 1, active_high=not inverted, side=side, label=label)  # type: ignore[arg-type]
+                LimitInput(bit=di_num - 1, active_high=not inverted, side=side, label=label, source_slave=source)  # type: ignore[arg-type]
             )
         homes = [
             {"slave": s, "di": d, "active_high": not inv}

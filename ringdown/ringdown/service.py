@@ -196,8 +196,27 @@ def foreign_slave(inp: LimitInput) -> Optional[int]:
     containing ``@slaveN`` marks an input that lives on drive N. Those are
     watched here at 100 Hz instead of every cycle in the core.
     """
+    if getattr(inp, "source_slave", None) is not None:
+        return int(inp.source_slave)
     found = re.search(r"@slave\s*(\d+)", inp.label or "")
     return int(found.group(1)) if found else None
+
+
+def core_limit_inputs(axis_slave: int, inputs: Sequence[LimitInput], core_reads_other_drives: bool) -> List[LimitInput]:
+    """Limit inputs to hand to the bus for one axis.
+
+    The C core (RtBus) checks inputs on any drive every cycle via
+    ``source_slave``; other buses only see the axis' own drive, so inputs on
+    another drive stay with the Python watcher.
+    """
+    out: List[LimitInput] = []
+    for li in inputs:
+        other = foreign_slave(li)
+        if other in (None, axis_slave):
+            out.append(li)
+        elif core_reads_other_drives:
+            out.append(dataclasses.replace(li, source_slave=other))
+    return out
 
 
 def validate_setup(setup: MachineSetup) -> List[str]:
@@ -239,11 +258,6 @@ def validate_setup(setup: MachineSetup) -> List[str]:
                 warnings.append(
                     where + f"limit input '{inp.label}' is on slave {other}, which is not "
                     "an axis in this setup: it cannot be read and will be ignored"
-                )
-            elif other is not None and other != a.slave:
-                warnings.append(
-                    where + f"limit input '{inp.label}' is wired to slave {other}: "
-                    "it is watched by the app at 100 Hz, not every cycle by the core"
                 )
         if a.travel_neg + a.travel_pos == 0:
             warnings.append(where + "travel is 0: the axis cannot be jogged or tuned")
@@ -529,7 +543,7 @@ class RingdownService:
                         f"({len(scanned)} found). Scan again and fix the setup."
                     )
                 profile = scanned[axis.slave]
-                own = [li for li in axis.limit_inputs if foreign_slave(li) in (None, axis.slave)]
+                own = core_limit_inputs(axis.slave, axis.limit_inputs, self._core_reads_other_drives())
                 configs.append(
                     SlaveConfig(
                         position=axis.slave,
@@ -663,8 +677,14 @@ class RingdownService:
                 self._emit({"type": "scope", "t0": t_batch, "dt": period, "axes": batch})
                 batch, count = {}, 0
 
+    def _core_reads_other_drives(self) -> bool:
+        return self.backend == "rt"
+
     def _foreign_inputs(self, axis: AxisSetup) -> List[Tuple[LimitInput, int]]:
-        out = []
+        """Inputs on another drive that this process has to watch itself."""
+        out: List[Tuple[LimitInput, int]] = []
+        if self._core_reads_other_drives():
+            return out
         for inp in axis.limit_inputs:
             other = foreign_slave(inp)
             if other is not None and other != axis.slave:
@@ -961,7 +981,7 @@ class RingdownService:
         bus.set_soft_limits(setup.slave, ends[0], ends[1])
         bus.set_limit_inputs(
             setup.slave,
-            [li for li in setup.limit_inputs if foreign_slave(li) in (None, setup.slave)],
+            core_limit_inputs(setup.slave, setup.limit_inputs, self._core_reads_other_drives()),
         )
         bus.set_ferr_trip(setup.slave, setup.ferr_trip * setup.counts_per_unit)
         # Optional refinements of the real-time core (not part of MotionBus).

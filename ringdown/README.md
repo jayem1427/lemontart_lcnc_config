@@ -113,3 +113,7 @@ to be distributed under terms compatible with GPLv3. A `--sim-only` build
 contains no SOEM code. The bundled fonts (Barlow Semi Condensed, B612) are
 SIL OFL 1.1. Npcap is not bundled: Windows users install it themselves under
 its own licence.
+
+## First run on real drives
+
+Follow [docs/FIRST_RUN.md](docs/FIRST_RUN.md) stage by stage, with someone at the E-stop. Nothing in Ringdown has run on real hardware yet.

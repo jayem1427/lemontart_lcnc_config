@@ -78,6 +78,10 @@ class LimitInput:
     active_high: bool = True
     side: Literal["neg", "pos", "both"] = "both"
     label: str = ""
+    # Bus position of the drive whose digital inputs carry this switch.
+    # None = the axis' own drive. Machines often wire a limit switch to
+    # whichever drive has a free input.
+    source_slave: Optional[int] = None
 
 
 @dataclass
