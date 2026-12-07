@@ -6,3 +6,5 @@ __pycache__/
 ringdown/lib/*.so
 ringdown/lib/*.dll
 ringdown/lib/*.dylib
+build/
+dist/
