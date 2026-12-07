@@ -4,6 +4,7 @@ LinuxCNC's master, and the bus check that cannot enable a drive."""
 from __future__ import annotations
 
 import os
+import sys
 
 import pytest
 from rt_helpers import a6_config, axis_of, cmd_of, smooth_move
@@ -34,6 +35,10 @@ def _fake_root(tmp_path, modules=(), dev=False, nic_driver=None, nic="enp0s31f6"
     return str(tmp_path)
 
 
+# the IgH master is a Linux kernel module, and so is the test for it
+linux_only = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the IgH master only exists on Linux")
+
+
 def test_no_conflict_on_a_clean_machine(tmp_path, monkeypatch):
     monkeypatch.setenv("RINGDOWN_SYSROOT", _fake_root(tmp_path, modules=("e1000e", "snd")))
     bus = rt.RtBus()
@@ -41,6 +46,7 @@ def test_no_conflict_on_a_clean_machine(tmp_path, monkeypatch):
     assert bus.master_conflict("") == ""
 
 
+@linux_only
 def test_native_igh_driver_is_named_with_the_fix(tmp_path, monkeypatch):
     """The Lemontart mill: ec_master + ec_e1000e loaded, /dev/EtherCAT0 present."""
     monkeypatch.setenv("RINGDOWN_SYSROOT", _fake_root(tmp_path, modules=("ec_master", "ec_e1000e"), dev=True))
@@ -54,6 +60,7 @@ def test_native_igh_driver_is_named_with_the_fix(tmp_path, monkeypatch):
     assert "not listed as a network interface" in msg
 
 
+@linux_only
 def test_generic_igh_driver_and_stale_device_node(tmp_path, monkeypatch):
     monkeypatch.setenv("RINGDOWN_SYSROOT", _fake_root(tmp_path, modules=("ec_master", "ec_generic")))
     msg = rt.RtBus().master_conflict("eth0")
@@ -61,6 +68,7 @@ def test_generic_igh_driver_and_stale_device_node(tmp_path, monkeypatch):
     assert "sudo systemctl stop ethercat" in msg
 
 
+@linux_only
 def test_interface_bound_to_an_ec_driver(tmp_path, monkeypatch):
     monkeypatch.setenv("RINGDOWN_SYSROOT", _fake_root(tmp_path, nic_driver="ec_igb", nic="enp3s0"))
     bus = rt.RtBus()
@@ -68,6 +76,7 @@ def test_interface_bound_to_an_ec_driver(tmp_path, monkeypatch):
     assert bus.master_conflict("enp4s0") == ""
 
 
+@linux_only
 def test_scan_and_open_refuse_before_touching_the_card(tmp_path, monkeypatch):
     monkeypatch.setenv("RINGDOWN_SYSROOT", _fake_root(tmp_path, modules=("ec_master", "ec_e1000e"), dev=True))
     bus = rt.RtBus(rt_priority=0, lock_memory=False)

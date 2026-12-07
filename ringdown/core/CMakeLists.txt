@@ -82,7 +82,7 @@ if(WIN32)
     # the library (and so the simulator) load on a PC that does not have it;
     # rd_packet_driver_ready() checks before anything calls into them.
     target_link_libraries(ringdown_rt PRIVATE delayimp)
-    target_link_options(ringdown_rt PRIVATE /DELAYLOAD:wpcap.dll /DELAYLOAD:Packet.dll)
+    target_link_options(ringdown_rt PRIVATE /DELAYLOAD:wpcap.dll /DELAYLOAD:Packet.dll /IGNORE:4199)
   endif()
 else()
   find_package(Threads REQUIRED)
