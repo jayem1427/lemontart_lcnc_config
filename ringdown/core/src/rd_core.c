@@ -24,7 +24,7 @@ int rd_abi_version(void) { return RD_ABI_VERSION; }
 int rd_has_ethercat(void)
 {
 #if defined(RD_WITH_SOEM)
-    return 1;
+    return rd_packet_driver_ready(NULL, 0);
 #else
     return 0;
 #endif
@@ -98,7 +98,7 @@ int rd_list_interfaces(rd_interface_info *out, int max)
     int n = 0;
     if (!out || max <= 0) return 0;
 #if defined(RD_WITH_SOEM)
-    n = rd_soem_list(out, max);
+    if (rd_packet_driver_ready(NULL, 0)) n = rd_soem_list(out, max);
     if (n < 0) n = 0;
 #endif
     if (n < max) {
@@ -137,6 +137,17 @@ static int refuse_other_master(const char *ifname)
     return 1;
 }
 
+#if defined(RD_WITH_SOEM)
+static int no_packet_driver(void)
+{
+    char why[RD_REASON_LEN * 2];
+    why[0] = 0;
+    if (rd_packet_driver_ready(why, sizeof why)) return 0;
+    rd_set_error("%s", why);
+    return 1;
+}
+#endif
+
 int rd_scan(const char *ifname, rd_slave_info *out, int max)
 {
     int rc;
@@ -146,6 +157,7 @@ int rd_scan(const char *ifname, rd_slave_info *out, int max)
     }
     if (strncmp(ifname, "sim://", 6) == 0) return rd_sim_scan(ifname, out, max);
 #if defined(RD_WITH_SOEM)
+    if (no_packet_driver()) return RD_ERR_UNSUPPORTED;
     if (refuse_other_master(ifname)) return RD_ERR_REFUSED;
     if ((rc = reg_claim(ifname)) != RD_OK) return rc;
     rc = rd_soem_scan(ifname, out, max);
@@ -271,26 +283,35 @@ static int simple_cmd(rd_bus *b, rd_cmd *c)
 
 int rd_bus_cmd(rd_bus *bus, struct rd_cmd *cmd) { return simple_cmd(bus, cmd); }
 
+/* Locked = the phase error was inside the window in at least 80 % of the
+ * last 250 ms. A loop with no lock at all sits inside a +/-100 us window of
+ * a 1 ms cycle 20 % of the time, so this still demands a real lock, but one
+ * late wake-up (a busy PC, Windows) no longer restarts the wait. */
 int rd_wait_dc_lock(rd_bus *bus)
 {
+    enum { WIN = 250, NEED = 200 };
     int64_t deadline = rd_now_ns() + (int64_t)bus->opt.dc_lock_timeout_ms * 1000000LL;
-    int good = 0;
-    while (good < 200) { /* 200 ms inside the window */
-        if (rd_atomic_load(&bus->dc_samples) > 50 && rd_atomic_load(&bus->dc_err_ns) < bus->opt.dc_lock_window_ns) good++;
-        else good = 0;
+    unsigned char ring[WIN];
+    int n = 0, at = 0, good = 0;
+    memset(ring, 0, sizeof ring);
+    for (;;) {
+        int ok = rd_atomic_load(&bus->dc_samples) > 50 && rd_atomic_load(&bus->dc_err_ns) < bus->opt.dc_lock_window_ns;
+        good += ok - ring[at];
+        ring[at] = (unsigned char)ok;
+        at = (at + 1) % WIN;
+        if (n < WIN) n++;
+        if (n == WIN && good >= NEED) return RD_OK;
         if (rd_now_ns() > deadline) {
             rd_set_error("the cyclic loop did not lock to the reference clock in %d ms (phase error %lld ns, "
-                         "window %d ns). Not going to OP",
+                         "window %d ns, inside it %d %% of the last 250 ms). Not going to OP",
                          bus->opt.dc_lock_timeout_ms, (long long)rd_atomic_load(&bus->dc_err_ns),
-                         bus->opt.dc_lock_window_ns);
+                         bus->opt.dc_lock_window_ns, n ? good * 100 / n : 0);
             return RD_ERR_TIMEOUT;
         }
         rd_sleep_us(1000);
     }
-    return RD_OK;
 }
 
-/* ---- open / close ------------------------------------------------------ */
 static void free_play(rd_playrec *p)
 {
     if (p) {
@@ -407,6 +428,9 @@ rd_bus *rd_open(const char *ifname, const rd_slave_config *slaves, int n_slaves,
             return NULL;
         }
     }
+#if defined(RD_WITH_SOEM)
+    if (!is_sim && no_packet_driver()) return NULL;
+#endif
     if (!is_sim && refuse_other_master(ifname)) return NULL;
     if (reg_claim(ifname) != RD_OK) return NULL;
 

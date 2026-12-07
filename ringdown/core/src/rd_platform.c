@@ -93,7 +93,10 @@ void rd_thread_join(rd_thread *t)
 int rd_thread_make_realtime(int priority, int cpu, char *note, size_t note_len)
 {
     if (cpu >= 0 && cpu < 64) SetThreadAffinityMask(GetCurrentThread(), ((DWORD_PTR)1) << cpu);
-    if (priority <= 0) return 0;
+    if (priority <= 0) {
+        note_set(note, note_len, "real-time priority not requested");
+        return 0;
+    }
     timeBeginPeriod(1);
     SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
     if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL)) {
@@ -116,6 +119,24 @@ int rd_find_master_conflict(const char *ifname, char *msg, size_t len)
 {
     (void)ifname;
     if (msg && len) msg[0] = 0;
+    return 0;
+}
+
+/* wpcap.dll and Packet.dll are delay-loaded (core/CMakeLists.txt) so the
+ * simulator works on a PC without Npcap. Nothing may call into SOEM's
+ * network layer unless this says the DLLs are there: a delay-load failure is
+ * a structured exception, not an error code. */
+int rd_packet_driver_ready(char *why, size_t len)
+{
+    static int state; /* 0 unknown, 1 present, 2 missing */
+    if (state == 0) {
+        HMODULE a = LoadLibraryA("wpcap.dll");
+        HMODULE b = a ? LoadLibraryA("Packet.dll") : NULL;
+        state = (a && b) ? 1 : 2; /* kept loaded on purpose */
+    }
+    if (state == 1) return 1;
+    note_set(why, len, "Npcap is not installed (wpcap.dll / Packet.dll not found). Install Npcap from npcap.com "
+                       "to talk to real drives; the simulator works without it");
     return 0;
 }
 
@@ -256,6 +277,13 @@ int rd_pm_qos_request(void)
 void rd_pm_qos_release(int token)
 {
     if (token >= 0) close(token);
+}
+
+int rd_packet_driver_ready(char *why, size_t len)
+{
+    (void)why;
+    (void)len;
+    return 1; /* raw sockets are part of the kernel */
 }
 
 /* ---- another EtherCAT master on this machine --------------------------- */

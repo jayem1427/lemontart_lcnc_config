@@ -5,11 +5,20 @@ EtherCAT segment (``core/tests/emu/rd_esc_emu.c``, built as
 from __future__ import annotations
 
 import ctypes as C
+import os
 from pathlib import Path
 from typing import Optional
 
 ROOT = Path(__file__).resolve().parents[2]
-EMU_LIB = ROOT / "core" / "build" / "libringdown_rt_emu.so"
+_NAME = "libringdown_rt_emu.so"
+# $RINGDOWN_RT_EMU_LIB, the developer build (core/build.sh), or the build
+# directory the installer (packaging/install.sh) leaves behind.
+_CANDIDATES = [
+    Path(os.environ["RINGDOWN_RT_EMU_LIB"]) if os.environ.get("RINGDOWN_RT_EMU_LIB") else None,
+    ROOT / "core" / "build" / _NAME,
+    Path(os.environ.get("RINGDOWN_PREFIX", str(Path.home() / ".local" / "lib" / "ringdown"))) / "build" / _NAME,
+]
+EMU_LIB = next((p for p in _CANDIDATES if p is not None and p.exists()), ROOT / "core" / "build" / _NAME)
 EMU_IF = "emu0"
 MAX = 8
 

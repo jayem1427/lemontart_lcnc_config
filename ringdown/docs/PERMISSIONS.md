@@ -13,10 +13,10 @@ Ringdown is its own EtherCAT master. It cannot share the port with LinuxCNC.
 2. Stop the IgH master: `sudo systemctl stop ethercat` (or `sudo ethercatctl stop`).
 3. If the IgH master uses a **native** driver (this mill does: `ec_e1000e`),
    the port is not a normal network interface while that driver is loaded, and
-   Ringdown will not see it. Load the stock driver for the session:
+   Ringdown will not see it. Stopping the service unloads it. If the port is
+   still missing afterwards, load the stock driver for the session:
 
    ```sh
-   sudo rmmod ec_e1000e ec_master
    sudo modprobe e1000e
    ```
 
@@ -27,6 +27,17 @@ Ringdown is its own EtherCAT master. It cannot share the port with LinuxCNC.
    `nmcli device set <ifname> managed no`
 
 These commands need `sudo` and are yours to run; Ringdown never tries.
+
+Ringdown checks this itself. Scanning or connecting while the IgH master is
+loaded is refused with a message that names what it found and the command
+above. To ask without connecting:
+
+```sh
+~/.local/lib/ringdown/venv/bin/python3 -m ringdown.bus.rt conflict <ifname>
+```
+
+The first time on a machine, follow `FIRST_RUN.md`: it goes from this check
+through a bus check that cannot enable a drive, before anything moves.
 
 ## Linux: what the core asks for
 
@@ -114,7 +125,8 @@ ip -br link                             # interface names
 
 ## Windows
 
-Best effort, and not tested yet.
+Best effort. CI builds the core and runs the simulator tests on Windows; real
+drives have not been tried there. The simulator works without Npcap.
 
 - Install **Npcap** (https://npcap.com), with "WinPcap API-compatible mode"
   ticked. SOEM uses it to send and receive raw frames. Npcap's free licence is

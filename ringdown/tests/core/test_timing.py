@@ -38,10 +38,15 @@ def test_jitter_statistics_are_reported(make_bus):
 def test_dc_follower_locks_to_the_reference_clock(make_bus):
     """The simulated reference clock runs 40 ppm fast; the host loop follows it."""
     bus = make_bus(2, fast=False)
-    time.sleep(1.5)
-    extra = bus.snapshot_extra()
-    assert extra["dc_active"] is True
-    assert abs(extra["dc_error_ns"]) < 200_000  # well inside the cycle
+    time.sleep(1.0)
+    assert bus.snapshot_extra()["dc_active"] is True
+    # typical phase error over a second, not one sample: a single late wake-up
+    # on a busy test machine says nothing about the follower
+    errors = []
+    for _ in range(50):
+        errors.append(abs(bus.snapshot_extra()["dc_error_ns"]))
+        time.sleep(0.02)
+    assert np.median(errors) < 200_000  # well inside the cycle
     a = bus.snapshot().cycle_count
     t0 = time.monotonic()
     time.sleep(1.0)

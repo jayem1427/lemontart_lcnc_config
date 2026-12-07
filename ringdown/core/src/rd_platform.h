@@ -75,6 +75,10 @@ int rd_lock_memory(char *note, size_t note_len);
 int rd_pm_qos_request(void);
 void rd_pm_qos_release(int token);
 
+/* Can the network layer under SOEM be used at all? Windows: is Npcap
+ * installed (1 / 0 with the reason). Always 1 elsewhere. */
+int rd_packet_driver_ready(char *why, size_t len);
+
 /* Another EtherCAT master on this machine? 1 = yes, msg says what and how to
  * free the bus. ifname may be NULL. Linux only. */
 int rd_find_master_conflict(const char *ifname, char *msg, size_t len);

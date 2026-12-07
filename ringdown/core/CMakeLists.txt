@@ -77,6 +77,13 @@ endif()
 
 if(WIN32)
   target_link_libraries(ringdown_rt PRIVATE winmm)
+  if(RINGDOWN_WITH_SOEM AND MSVC)
+    # Npcap is only needed to talk to real drives. Delay-loading its DLLs lets
+    # the library (and so the simulator) load on a PC that does not have it;
+    # rd_packet_driver_ready() checks before anything calls into them.
+    target_link_libraries(ringdown_rt PRIVATE delayimp)
+    target_link_options(ringdown_rt PRIVATE /DELAYLOAD:wpcap.dll /DELAYLOAD:Packet.dll)
+  endif()
 else()
   find_package(Threads REQUIRED)
   target_link_libraries(ringdown_rt PRIVATE Threads::Threads m)

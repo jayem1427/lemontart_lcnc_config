@@ -26,7 +26,7 @@ gitignored. Set `RINGDOWN_RT_LIB` to use a library somewhere else.
 |---|---|---|
 | `RINGDOWN_WITH_SOEM` | ON | Fetch and link SOEM. OFF builds a simulator-only library (`build.sh --sim-only`), no network access needed |
 | `RINGDOWN_SOEM_TAG` | `v2.0.1` | SOEM tag fetched with CMake FetchContent |
-| `RINGDOWN_BUILD_TESTS` | ON | Build `test_core` (ctest name `core_sim`) |
+| `RINGDOWN_BUILD_TESTS` | ON | Build `test_core` (ctest name `core_sim`) and, on Linux with SOEM, the emulator library `libringdown_rt_emu.so` (see "Drive emulator") |
 | `RINGDOWN_SANITIZE` | OFF | AddressSanitizer + UBSan (`build.sh --asan`, builds in `build-asan/`, not copied) |
 | `RINGDOWN_COPY_LIB` | ON | Copy the library into the Python package |
 
@@ -54,8 +54,9 @@ with a linking exception; v2 dropped the exception. So:
   licence, or build with `-DRINGDOWN_WITH_SOEM=OFF` (simulator only, no SOEM
   code in the binary) and add a different transport behind the same
   `rd_transport` interface (`core/src/rd_internal.h`).
-- SOEM v1.4.0 still has the linking exception, but it has no cyclic mailbox
-  handler, so SDO access while in OP would have to be redesigned.
+- SOEM v1.4.0 still has the linking exception. The core no longer uses v2's
+  cyclic mailbox handler (see "SDO access"), so a port to v1.4 is possible but
+  has not been tried.
 
 Nothing from SOEM is copied into this repository; it is downloaded at build time.
 
@@ -69,8 +70,9 @@ Nothing from SOEM is copied into this repository; it is downloaded at build time
 | `src/rd_pdo.c` | PDO layout, drive configuration over SDO in PREOP, error text helpers |
 | `src/rd_soem.c` | SOEM transport (real EtherCAT) |
 | `src/sim/rd_sim.c` | Simulator transport: object dictionary, drive loops, plant |
-| `src/rd_platform.c` | Clock, sleep, threads, mutexes, scheduling (Linux and Win32) |
+| `src/rd_platform.c` | Clock, sleep, threads, mutexes, scheduling (Linux and Win32), and the "is another master on this port" test |
 | `tests/test_core.c` | C tests against the simulator |
+| `tests/emu/rd_esc_emu.c` | Test-only emulated EtherCAT segment, so the SOEM transport runs in tests |
 
 ## Threads and hand-off
 
@@ -87,6 +89,7 @@ server) is "the host".
   before the play starts, handed to the RT thread, and belongs to it until the
   state says done. The RT thread never allocates, frees, or writes to a file.
 - **Heartbeat:** `rd_heartbeat()` stores a timestamp in an atomic.
+- **SDO traffic** never runs on the RT thread. See "SDO access".
 
 The cycle, in order:
 
@@ -98,7 +101,9 @@ The cycle, in order:
 6. Following-error check.
 7. Encode outputs, send the frame.
 8. Append one capture row. Publish the snapshot.
-9. Service mailboxes (SDO traffic), outside the timing-critical part.
+
+Nothing in the cycle waits on a drive: the receive in step 1 is the only
+network wait and it is bounded by the cycle.
 
 ## Timing
 
@@ -124,13 +129,24 @@ The host follows the bus; it never pushes its own time into the drives.
   moves the host's wake-up time so the frame leaves at a fixed phase of the
   reference clock. This is the same relationship as LinuxCNC's M2R mode
   (`refClockSyncCycles="-1"`).
-- SYNC0 is programmed on each drive with the cycle time and
-  `dc_sync0_shift_ns` (default 300 µs), **after** the follower reports lock
-  (error inside `dc_lock_window_ns`, default 100 µs, for 200 ms). If it
-  does not lock within `dc_lock_timeout_ms` (5 s) the open fails.
+- SYNC0 is programmed with the cycle time and `dc_sync0_shift_ns` (default
+  300 µs) **after** the follower reports lock: the error has to be inside
+  `dc_lock_window_ns` (default 100 µs) for at least 200 of the last 250
+  one-millisecond checks. Requiring most rather than all of them keeps one
+  late wake-up on a busy PC from failing the open; a loop that is not locked
+  does not get near 80 %. If it does not lock within `dc_lock_timeout_ms`
+  (5 s) the open fails.
+- SYNC0 is started on **every** DC-capable slave on the bus, including drives
+  that are not in the configuration. An A6-EC left without SYNC0 refuses
+  SAFEOP to OP with AL status `0x0030`, and that would fail the whole open.
+- The snapshot carries the current phase error and the worst since the last
+  `rd_reset_stats()` (`dc_error_ns_max`).
 - `dc_enable = 0` in the options (or `?dc=0` on a sim URL) runs free-run.
 
 ## Bring-up and shutdown
+
+`rd_scan()` and `rd_open()` first ask whether another EtherCAT master holds
+the port (`rd_master_conflict()`, below) and refuse if so.
 
 `rd_open()`:
 
@@ -141,13 +157,42 @@ The host follows the bus; it never pushes its own time into the drives.
    `0x6060 = 8` (CSP) and read it back.
 3. Map the process image and check that the byte counts match the config.
 4. Configure DC, start the RT thread, wait for the follower to lock, program SYNC0.
-5. SAFEOP, then OP, with frames flowing. Mailbox service moves to the RT thread.
+5. SAFEOP, then OP, with frames flowing.
 
 Any step that fails stops the open, returns the bus to INIT and reports a
 sentence that names the slave and the object.
 
 `rd_close()`: stop ramp if moving, disable every drive, leave OP with frames
 still flowing, stop the thread, switch SYNC0 off, INIT, close the socket.
+
+### Another master on the port
+
+`rd_master_conflict(ifname, msg, len)` returns 1 and a sentence with the fix
+when the IgH EtherCAT master would fight Ringdown for the wire. On Linux it
+looks for the `ec_master` module, any `ec_*` network driver module, the
+`/dev/EtherCAT*` device, and whether the interface's driver is an `ec_*` one.
+With a native driver such as `ec_e1000e` the port is not a network interface
+at all while the master runs; the message says so and names
+`sudo systemctl stop ethercat` and, if the port is still missing,
+`sudo modprobe e1000e`. The core only reports. It never unloads anything.
+`RINGDOWN_SYSROOT` points the test at a fake `/sys` and `/dev` tree (tests).
+
+On Windows the same place checks that Npcap is installed and says so if not.
+
+### Bus check mode (`no_enable`)
+
+`rd_open_options.no_enable = 1` opens a bus on which no drive can be enabled:
+the RT thread refuses `rd_enable()` ("this bus was opened as a bus check") and
+holds every controlword at `0x0006`. Everything else is the real bring-up, so
+it is the safe first contact with new hardware. `RtBus.bus_check()` and
+`python3 -m ringdown.bus.rt check <if>` use it: they read `0x1C12`, `0x1C13`,
+`0x1600` and `0x1A00` back and compare them with the config entry by entry,
+reset the statistics, watch for N seconds and report working counter, DC
+phase error, jitter, overruns, inputs and any drift in position. The steps on
+a machine are in `FIRST_RUN.md`.
+
+`rd_reset_stats()` zeroes the jitter, overrun, working-counter-error and DC
+maxima, so a report describes the watch and not the bring-up.
 
 Startup SDOs are for mode and safety windows. For the A6-EC (vendor
 `0x00400000`, product `0x715`) the core refuses gain objects (`0x2000:*`,
@@ -208,10 +253,10 @@ during a play ends it the same way, latches, and the capture says why.
 | Working counter wrong for `wkc_error_limit` (3) cycles in a row, or a slave left OP | Stop, latch `comms` |
 | Statusword fault bit on any configured drive | Stop the others, latch `drive fault slave N` |
 | Drive left "operation enabled" on its own | Stop, latch |
-| Limit input active (after debounce) while the command moves toward it | Stop, latch `limit slave N neg/pos/both` |
+| Limit input active (after the filter) while the command moves toward it | Stop, latch `limit slave N neg/pos/both`, with ` on slave M` when the input is read from another drive |
 | Next command outside a soft limit | Stop, latch `soft limit slave N` |
 | Following error above `ferr_trip_counts` | Stop, latch `following error slave N` |
-| No `rd_heartbeat()` for `heartbeat_timeout_ms` (500) while any drive is powered | Stop, hold 200 ms, **disable all drives**, latch `host heartbeat lost` |
+| No `rd_heartbeat()` for `heartbeat_timeout_ms` (500) while any drive is powered | Stop, hold 200 ms, **disable all drives**, latch `host heartbeat lost`. The host thread that is inside one SDO transfer cannot send heartbeats, so the check is held off for at most 1.5 s per transfer |
 | `rd_stop_all()` | Stop, latch `user` |
 
 "Stop" is a controlled deceleration of **every** drive, not a step to zero
@@ -231,18 +276,60 @@ side per input:
   a play that **starts** on the switch may run if no step exceeds `step` counts
   per cycle and it stays within `distance` of where it started. Running onto a
   both-sided switch always trips.
-- Debounce is `limit_debounce_cycles` (default 2) consecutive active cycles.
-  The mill's home/limit inputs are noisy; raise it if EMI trips it.
+- **Source.** `rd_limit_input.source` is 0 for the drive's own inputs, or
+  *n* for the inputs of the drive at bus position *n − 1*. The RT thread reads
+  the source drive's word in the same cycle, so a switch wired to another
+  drive (the mill's Y limit is on the X drive) stops the axis exactly as fast
+  as its own would. The source has to be a configured drive with a
+  `digital_inputs` entry wide enough for the bit, or the call is refused.
+- **Filter.** `limit_debounce_us` (default 5000, so 5 ms at any cycle time)
+  or `limit_debounce_cycles` if set. It is an up/down counter, not "N in a
+  row": each active cycle counts up, each inactive one counts down, and the
+  input is active when the counter reaches the top. A single noise spike never
+  trips it, and a chattering contact that is closed most of the time still
+  does. The snapshot reports the filter length and each axis's filtered
+  `limit_neg` / `limit_pos`.
 
 Soft limits are checked on the commanded position, not on the measured one.
 
 ## SDO access
 
 `rd_sdo_read()` / `rd_sdo_write()` may be called from any host thread at any
-time, including during a play. One transfer runs at a time (a mutex). In OP the
-mailbox frames are sent and received by the RT thread after the process-data
-frame (SOEM v2's `ecx_mbxhandler`), so the host thread only queues the request
-and waits. An SDO abort comes back as an error with the abort code and its text.
+time, including during a play. One transfer runs at a time (a mutex). An SDO
+abort comes back as an error with the abort code and its text.
+
+The whole transfer runs in the calling host thread, in SOEM's direct mailbox
+mode: that thread sends the request and polls for the reply on its own frames,
+which share the socket with the cyclic frame but not the RT thread. **The RT
+thread never touches a mailbox**, so a drive that does not answer costs the
+caller SOEM's 700 ms timeout and costs the cyclic loop nothing. SOEM v2's
+queued mode (`ecx_mbxhandler` called from the cyclic thread) was tried and
+dropped: each mailbox datagram there blocks for up to 2 ms, which is two whole
+cycles.
+
+The tests prove it on the real SOEM path (`tests/core/test_emu_bus.py`): with
+mailbox replies dropped or a drive silent on one object, the SDO call fails
+after its timeout while the cycle counter keeps its pace, no cycle overruns,
+the working counter stays good, the drive's watchdog does not trip, and the
+emulator counts zero mailbox frames from the cyclic thread.
+
+## Drive emulator (tests only)
+
+The simulator replaces the transport, so it cannot test `rd_soem.c`. The
+emulator fills that gap without hardware: `libringdown_rt_emu.so` is the core
+plus SOEM with the socket calls wrapped at link time (`-Wl,--wrap=socket,...`)
+and answered by an emulated segment of N CiA402 drives (`tests/emu/`): ESC
+registers, SII EEPROM, FMMUs and sync managers, CoE SDO with aborts, DC, the
+AL state machine with its refusals (`0x001D`, `0x001E`, `0x0030`, `0x001B`),
+and a process-data watchdog. Opening interface `emu0` on that library runs the
+real bring-up and cyclic path.
+
+Tests can make it misbehave: drop process-data or mailbox frames, keep a drive
+silent on one object, ignore the PDO remap, refuse SAFEOP, require SYNC0. It is
+Linux only and is never installed into the Python package. It found two bugs
+in the hardware path before any hardware did: every bring-up SDO failed
+because SOEM's per-slave state was never refreshed, and unconfigured drives
+were left without SYNC0.
 
 ## Simulator
 
@@ -328,7 +415,8 @@ What to expect from it:
 
 - `rd_sim_set_limit_switch(bus, slave, slot, bit, lo, hi, level)`: digital
   input `bit` reads `level` while the load is between `lo` and `hi` counts.
-  Eight slots per drive. `rd_sim_clear_limit_switches()` removes them.
+  Eight slots per drive; several slots may share one bit (the bit is active
+  inside any of their ranges). `rd_sim_clear_limit_switches()` removes them.
 - `rd_sim_drop_frames(bus, n)`: the next `n` cycles return a wrong working
   counter (tests the comms stop).
 - The simulated reference clock runs 40 ppm fast, so the DC follower has
@@ -337,8 +425,12 @@ What to expect from it:
 ## Windows
 
 The platform layer has a Win32 branch (waitable timer, `SetThreadPriority`,
-`VirtualLock`, SOEM over Npcap) and the code is written to compile with MSVC,
-but **it has not been built or run on Windows**. Treat it as a starting point.
+`VirtualLock`, SOEM over Npcap). CI builds it with MSVC and runs the simulator
+tests there. **It has not talked to real drives on Windows.**
+
+`wpcap.dll` and `Packet.dll` are delay-loaded, so the library and the
+simulator load on a PC without Npcap. Real interfaces then report that Npcap
+is missing instead of failing to load.
 
 ## Not done yet
 
