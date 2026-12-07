@@ -1,5 +1,9 @@
 # Adding a drive
 
+![Drive parameters screen](screenshots/06-params-1920.png)
+
+*A drive profile is what fills this screen: the parameter list, units, limits and groups.*
+
 Ringdown talks to every drive through a **drive profile**: one Python file in
 `ringdown/ringdown/drives/`. The registry picks up any module there that
 defines `PROFILE` (or a list `PROFILES`), so adding a drive is one new file

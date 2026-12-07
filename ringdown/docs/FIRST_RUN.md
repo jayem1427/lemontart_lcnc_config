@@ -68,6 +68,10 @@ text, so a forgotten LinuxCNC cannot end in two masters on one wire.
 
 ## Stage 1: who is on the bus
 
+![The bus after a scan](screenshots/01-connect-scan-1920.png)
+
+*The Connect screen after a scan (simulated drives shown here).*
+
 ```sh
 rd scan <if>
 ```
@@ -123,6 +127,10 @@ Run it twice. The second run should look like the first.
 
 ## Stage 3: inputs and limits (still no enable)
 
+![Limits screen](screenshots/05-limits-1920.png)
+
+*The Limits screen: every drive input live, and a log of each edge.*
+
 The report prints each drive's digital inputs and which ones changed during
 the watch. Use a long watch and press each switch by hand:
 
@@ -155,6 +163,10 @@ switch has to read active for most of 5 ms to trip, and a chattering contact
 still trips.
 
 ## Stage 4: first enable, one axis, at the E-stop
+
+![Jog screen](screenshots/04-jog-1920.png)
+
+*The Jog screen: arm one axis, check the readout, then nudge it.*
 
 From here on use the app (`ringdown`), connected to the real port. Start with
 **A** (slave 3): it is not connected to anything.
@@ -206,6 +218,10 @@ the creep allowance (small steps, short distance); the app offers it when a
 move is refused for that reason.
 
 ## Stage 7: tuning
+
+![Safety confirmation before a run](screenshots/09-tune-confirm-1920.png)
+
+![A run in progress](screenshots/10-tune-running-1920.png)
 
 Only now. Start with A, then X. Keep the first amplitudes small. Z needs a
 listener: the tuner cannot hear a whine above 500 Hz in 1 ms data, and Z's

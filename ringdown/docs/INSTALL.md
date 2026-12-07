@@ -52,6 +52,10 @@ Options:
 
 ### 3. Try it on the simulator
 
+![Connected to the simulator](screenshots/02-connect-1920.png)
+
+*What you should see once the simulator is connected.*
+
 ```sh
 ringdown serve --sim
 ```

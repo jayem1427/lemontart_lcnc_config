@@ -1,5 +1,9 @@
 # The real-time core (`libringdown_rt`)
 
+![Bus health in the Limits screen](screenshots/05-limits-1920.png)
+
+*The core reports cycle jitter, working counter and every stop reason; the UI shows them here.*
+
 The core is a small C11 library that owns the EtherCAT bus while Ringdown is
 connected. It runs the cyclic exchange, the CiA402 state machines, trajectory
 playback, the safety checks and the capture. Python talks to it through a flat C

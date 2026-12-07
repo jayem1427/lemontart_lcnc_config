@@ -106,14 +106,20 @@ Linux and Windows, the core under AddressSanitizer, and the UI type check.
 
 ## Licence
 
-Not chosen yet. The real-time core links
-[SOEM](https://github.com/OpenEtherCATsociety/SOEM), which is GPLv3 (or a
-commercial licence from RT-Labs), so a build that can talk to real drives has
-to be distributed under terms compatible with GPLv3. A `--sim-only` build
-contains no SOEM code. The bundled fonts (Barlow Semi Condensed, B612) are
-SIL OFL 1.1. Npcap is not bundled: Windows users install it themselves under
-its own licence.
+GPL-3.0-or-later: see [LICENSE](LICENSE). The real-time core links
+[SOEM](https://github.com/OpenEtherCATsociety/SOEM), which is GPLv3. The
+bundled fonts (Barlow Semi Condensed, B612) are SIL OFL 1.1. Npcap is not
+bundled: Windows users install it themselves under its own licence.
 
 ## First run on real drives
 
 Follow [docs/FIRST_RUN.md](docs/FIRST_RUN.md) stage by stage, with someone at the E-stop. Nothing in Ringdown has run on real hardware yet.
+
+## More pictures
+
+| | |
+|---|---|
+| ![Bus scan](docs/screenshots/01-connect-scan-1920.png) Scan: every drive in bus order, with the matched drive profile | ![Setup, reconnect prompt](docs/screenshots/03b-setup-reconnect-1920.png) Setup changes that need a reconnect say so |
+| ![Tune setup](docs/screenshots/08-tune-setup-1920.png) Choosing axes, mode and profile | ![Safety confirmation](docs/screenshots/09-tune-confirm-1920.png) What will move, how far and how fast, before anything does |
+| ![Live run](docs/screenshots/10-tune-running-1920.png) A run in progress | ![Ladder from the keyboard](docs/screenshots/10b-tune-ladder-keyboard-1920.png) Stepping through ladder points from the keyboard |
+| ![Finished](docs/screenshots/11-tune-finished-1920.png) Before and after for every axis | ![Parameter write](docs/screenshots/07-params-confirm-1920.png) Every hand edit shows its diff and makes a backup first |
