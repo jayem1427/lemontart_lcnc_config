@@ -112,19 +112,25 @@ hunt on this mill.
 | X home | `lcec.0.0.di-2` | 9 | NC, inverted in HAL, 5 ms debounce |
 | X limit (both ends, in series) | `lcec.0.0.di-5` | 11 | NC, ignored while X homes |
 | Y limit (both ends) | `lcec.0.0.di-1` | 10 | Uses the input that used to be Z−. Y's own input was damaged |
-| Y home **and** Z home | `lcec.0.1.di-4` | 7 | **One shared bus**, see below |
+| Y home | `lcec.0.1.di-4` | 7 | NC, 8 ms debounce. Also the Y drive's home input (function 5) |
+| Z home | `lcec.0.2.di-2` | 9 | NC, 5 ms debounce. Own wire to the Z drive since 2026-12-07, also its home input (function 5) |
 | Touch probe | `lcec.0.1.di-2` | 9 | Only listened to when T99 is loaded |
 | Contact tool setter | `lcec.0.1.di-5` | 11 | Only listened to when any other tool is loaded |
-| Laser beam broken | `lcec.0.2.di-5` | 11 | TRUE = beam blocked, level-shifted 5 V → 24 V |
+| Laser beam broken | `lcec.0.2.di-5` | 11 | TRUE = beam blocked, level-shifted 5 V → 24 V. **Laser disconnected 2026-12-07** (HAL net left in place) |
 | Software E-stop | `lcec.0.3.di-1` | 10 | NC. Opening it drops machine enable |
 | Z− limit, Z+ limit, A home/limits | none | | Forced off in HAL (`and2.0`, net `a-lims-gagged`) |
 
-**The shared Y/Z home bus.** The Y and Z home switches are shorted together
-(along with a few spare inputs: `0.0.di-3/4`, `0.1.di-3`). It works because
-homing is sequential: Z first, then X, then Y, so only one axis is ever
-looking at the bus. HAL also ignores the bus if it is already closed when an
-axis starts homing, until it has been seen open. That stops Y from "homing" in
-place. Don't use `HOME_IS_SHARED = 1` to solve this: it aborts Z homing.
+**The Y/Z home short is gone (2026-12-07).** Until then the Y and Z home
+switches were shorted together on one bus (with `0.0.di-3/4` and `0.1.di-3`),
+and HAL had to serialize and guard the two homes. The wiring was fixed, and Z's
+switch now has its own wire to the Z drive's DI2, so each drive sees only its
+own switch. Y keeps its old "ignore the switch if already closed at the start"
+logic. Every input was checked one at a time with `scripts/di_announce.py`.
+
+**Every drive needs COM (pin 13) wired.** For the NPN sensors here it goes to
++24 V. Slave 2's COM had been part of the laser's wiring; with the laser off it
+was floating and none of slave 2's inputs responded, even though a meter showed
+24 V / 0 V between the input pin and pin 13 (no current can flow without COM).
 
 **Known compromises.** Z− has no limit switch input left, the A axis has no
 switches, and there is some electrical noise on the home inputs. These are

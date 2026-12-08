@@ -17,7 +17,7 @@ ethercat_mill.ini
  [HAL] (TWOPASS = on)
   1. ethercat_loadusr.hal   starts lcec_conf with ethercat-conf.xml (once only)
   2. ethercat_mill.hal      EtherCAT driver, joints, homing/limits, probe routing, E-stop
-  3. probe_beep.hal         beep on probe / laser trip (optional)
+  3. probe_beep.hal         beep on probe / laser / home switch trip (optional)
   4. xhc-whb04b-6.hal       pendant
   5. custom.hal             spindle over Modbus, at-speed, VFD faults, servo telemetry
   6. coolant.hal            Microject MQL coolant over Modbus
@@ -42,7 +42,7 @@ is a separate file marked `#NOTWOPASS` and listed first.
 | `custom.hal` | Spindle RPM ↔ VFD frequency, run/direction, at-speed delay, VFD fault → E-stop, drive telemetry for tuning | Different spindle, changing at-speed behaviour |
 | `coolant.hal` | Hz / duty % → Microject pulse and period, M7/M8 → injector on | Different coolant hardware |
 | `xhc-whb04b-6.hal` | Pendant wiring (stock LinuxCNC example, lightly changed) | Different pendant |
-| `probe_beep.hal` | Plays `beep.mp3` when the probe input or laser trips | Never, or comment it out |
+| `probe_beep.hal` | Plays `beep.mp3` when the probe input, the laser or a home switch (X, Y, Z) trips | Never, or comment it out |
 | `h100.mb2hal`, `microject.mb2hal` | Modbus register maps for the two serial devices | Different VFD / coolant, different adapter |
 | `probe_basic/subroutines/` | All G-code macros: M600 tool change, probing, laser, coolant | Changing tool-change behaviour |
 | `probe_basic/python/` | Remap Python (`toplevel.py`, coolant profiles) and servo-tuning engines | Rarely |
@@ -236,7 +236,8 @@ These rules keep the HAL files loading. Break one and LinuxCNC won't start.
   |----------|---------|
   | `or2.0`, `or2.3` | Probe routing (`ethercat_mill.hal`) |
   | `or2.1` | VFD fault → E-stop (`custom.hal`) |
-  | `or2.2`, `or2.4` | Shared Y/Z home ignore logic |
+  | `or2.4` | Y home ignore logic (`or2.2`, `and2.11` are free since Z got its own switch) |
+  | `or2.6`, `or2.7`, `flipflop.0/1`, `oneshot.0/1` | Y and Z drive-home guards (switch closed at the start → abort) |
   | `or2.5` | Flood OR mist → coolant on (`coolant.hal`) |
   | `not.0` | Reserved by `probe_basic_postgui.hal` |
   | `mult2.4`–`.6`, `near.0`–`.2` | Spindle (`custom.hal`) |
@@ -261,7 +262,7 @@ More detail for AI assistants: [agent-skills/linuxcnc-hal-edits](agent-skills/li
 | At-speed | Immediate | RPM match + 5 s delay | [SPINDLE.md](SPINDLE.md) |
 | M3 / M4 | Forward / reverse | Swapped to match VFD wiring | [SPINDLE.md](SPINDLE.md) |
 | Coolant | Relay on M7/M8 | Pulsed MQL injector; `M201`/`M202` set rate and duty | [COOLANT.md](COOLANT.md) |
-| Homing | Forced | `NO_FORCE_HOMING = 1`; shared Y/Z switch; A homes in place | [Homing](#homing) |
+| Homing | Forced | `NO_FORCE_HOMING = 1`; X/Y/Z on drive (index) homing; A homes in place | [Homing](#homing) |
 | Following error | Tight INI values | Loose INI, drive enforces | [Following error](#following-error) |
 | Feed override max | 200 % | 250 % | |
 | ATC | Carousel tab | Hidden; `POCKETS = 1` keeps Probe Basic macros happy | [PROBE_BASIC_UI.md](PROBE_BASIC_UI.md) |

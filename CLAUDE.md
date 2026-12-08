@@ -111,18 +111,19 @@ their own machine: plain language, short sections, real values from the config.
   (only di-1…5 exist). Drive DI functions are cleared with `0x2004:01/05/09/0d/11 = 0`.
   DB15/CN1: DI1=pin 10, DI2=9, DI3=8, DI4=7 (TouchProbe2), DI5=11 (TouchProbe1),
   COM=13, +24 V=15. Check NPN vs PNP wiring (GND+SIG vs 24V+SIG).
-- **Current DI map after the Oct–Nov 2026 rewire QC** (`ethercat_mill.hal`):
+- **Current DI map** (`ethercat_mill.hal`; Y/Z short cleared and Z re-wired 2026-12-07):
 
   | Function | Pin | Notes |
   |---|---|---|
   | X home | `lcec.0.0.di-2` | debounce 5 ms |
   | X limit (both ends) | `lcec.0.0.di-5` | suppressed while X homes |
   | Y limit | `lcec.0.0.di-1` | took over the former Z− limit input |
-  | Y home **+** Z home | `lcec.0.1.di-4` | **one shared, shorted bus** (also ties 0.0.di-3/4, 0.1.di-3); 8 ms debounce; homes are serialized |
+  | Y home | `lcec.0.1.di-4` | 8 ms debounce; signal still named `yz-home`; Y drive DI4 function 5 |
+  | Z home | `lcec.0.2.di-2` | own wire, CN1 pin 9; 5 ms debounce; Z drive DI2 function 5. Slave 2 COM (pin 13) must be at +24 V |
   | Z− limit | — | disabled (no free DI) |
   | Touch probe (T99) | `lcec.0.1.di-2` | swapped in HAL, not rewired |
   | Contact toolsetter | `lcec.0.1.di-5` | |
-  | Laser DS-5V-M beam | `lcec.0.2.di-5` | TRUE = blocked |
+  | Laser DS-5V-M beam | `lcec.0.2.di-5` | TRUE = blocked. **Disconnected 2026-12-07** |
   | Software E-stop (NC) | `lcec.0.3.di-1` | gates `emc-enable-in` |
 
 - **Homing:** REF ALL runs Z(seq 0) → X(1) → Y(2) → A(3, in place). Branch `dev-drive-homing`
@@ -225,7 +226,11 @@ their own machine: plain language, short sections, real values from the config.
   driver, but that's not proven (it was rare on generic too). Not yet run on X
   or Z, or with a microphone. The drive's C13.09 invalid-frame counter read
   24 064 on slave 0 (others 0) on 2026-11-28. Check whether it grows.
-- **Index (drive) homing, 2026-11-28: X and Y are on it, Z is not.** `dev-drive-homing` is
+- **Index (drive) homing: X and Y since 2026-11-28, Z configured 2026-12-07** (method 3,
+  `HOME_OFFSET = -5.0130`, switch on slave 2 DI2, polarity and index checked; a Z or Y drive
+  home that starts on its own switch is aborted by HAL). Z's first drive home was clean
+  (2026-12-07); the guard test and a repeatability run are not done. Older notes below that
+  say Z is on its switch are from 11-28. `dev-drive-homing` is
   merged: lcec v1.49.0 + its `cia402` + `cia402_homecomp` (b13bf72, **patched**, see below),
   built for the tpnext RIP by `scripts/install-drive-homing.sh tpnext`. `[JOINT_n]DRIVE_HOME_ENABLE`
   picks drive or switch homing per joint. X: method 5, `HOME_OFFSET = -3.5782`, 20 homes within

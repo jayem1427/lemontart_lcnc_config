@@ -60,14 +60,15 @@ errors.
 | Symptom | Cause / fix |
 |---------|-------------|
 | No drive input responds | A CN1 cable is unplugged. Really: check it |
+| None of one drive's inputs respond, but a meter shows 24 V / 0 V between the input pin and pin 13 | That drive's COM (DB15 pin 13) isn't connected; no current flows through the input. For NPN sensors wire pin 13 to +24 V. Happened on slave 2 on 2026-12-07 after the laser harness came off. Find inputs with `scripts/di_announce.py` (speaks every DI edge on every drive) |
 | Axis homes the wrong way | Home input polarity (an inverter on a normally-open sensor), not the velocity sign |
 | An axis on drive homing homes with no fault but exactly 10 mm (one screw turn) off | It took the neighbouring index: the home switch's **release** edge is on the wrong side of, or too close to, an index. Happened on Y 2026-11-28 (switch hysteresis had grown from 0.08 to 1.04 mm). Check with `scripts/y_index_trial.py`; put the axis back on switch homing. [DRIVE_HOMING.md](DRIVE_HOMING.md#y-one-screw-turn-off-2026-11-28) |
-| Y "homes" without moving | The shared Y/Z home switch was already closed. HAL's ignore-until-open logic handles this. Don't add `HOME_IS_SHARED` |
+| Y "homes" without moving | The Y home switch was already closed. HAL's ignore-until-open logic handles this. Don't add `HOME_IS_SHARED` |
 | Y runs away on REF ALL | `HOME_ABSOLUTE_ENCODER = 1`. Never use it here |
 | Tool setter only works after pressing Z home | It's on a different input than HAL expects. Trip each sensor and watch `halcmd` |
-| `cia402_homecomp: joint N homing aborted: drive fault` (branch `dev-drive-homing`) | **No motion, Y or Z, right at the start:** the shared Y/Z home bus was already closed (HAL guard). Jog whichever of Y/Z sits on its switch off it and home again. **During the move:** the drive alarmed; read the panel code (Er47.0, or a C10.08 homing timeout) |
+| `cia402_homecomp: joint N homing aborted: drive fault` (branch `dev-drive-homing`) | **No motion, Y or Z, right at the start:** that axis was already on its home switch (HAL guard), or its sensor is stuck closed. Jog it off and home again. **During the move:** the drive alarmed; read the panel code (Er47.0, or a C10.08 homing timeout) |
 | `cia402_homecomp: joint N homing aborted: drive reported homing error` | Statusword bit 13: unsupported method (panel ALF4.2), C10.08 timeout, or the switch was never found (is the DI function 5 set on that drive, and its polarity right? test H1.5). Run `scripts/drive_homing_d0.sh` |
-| A drive-homed axis starts **away** from its home switch | The drive sees the switch as active: polarity (`0x2004` logic, test H1.5), or on Y/Z the other axis is holding the shared bus. E-stop; do not wait for the timeout |
+| A drive-homed axis starts **away** from its home switch | The drive sees the switch as active: polarity (`0x2004` logic, test H1.5), or a short between home inputs. E-stop; do not wait for the timeout |
 | Home lands 10 mm off (one screw turn) | The index next to the switch edge is too close to it (`scripts/index_survey.py`, want 2–8 mm). Move the switch flag or re-clock the coupling |
 | A joint shows homed instantly without moving | `DRIVE_HOME_ENABLE = 0` with `HOME_SEARCH_VEL = HOME_LATCH_VEL = 0`: homed in place. Change the three together |
 | `cia402_homecomp: joint N homing aborted: timeout` | Took longer than `DRIVE_HOME_TIMEOUT_MS`. If `joint.N.cia-state` sat at 1, the drive never reported mode 6 in `0x6061` (check `lcec.0.N.opmode-display`). If it sat at 2, the A6 may never set statusword bit 12: log `lcec.0.N.status-word` ([DRIVE_HOMING.md](DRIVE_HOMING.md), H2) |

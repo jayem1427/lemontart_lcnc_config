@@ -71,7 +71,7 @@ ethercat_mill.hal        joints, homing/limits, probe routing, E-stop
 custom.hal               spindle (VFD), servo telemetry for tuning
 coolant.hal              MQL coolant
 xhc-whb04b-6.hal         pendant
-probe_beep.hal           beep when a probe or the laser trips (optional)
+probe_beep.hal           beep when a probe, the laser or a home switch trips (optional)
 ethercat-conf.xml        EtherCAT slaves, PDOs, drive startup settings
 h100.mb2hal              spindle Modbus map
 microject.mb2hal         coolant Modbus map
