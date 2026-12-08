@@ -277,4 +277,18 @@ their own machine: plain language, short sections, real values from the config.
   re-home with no restart, and restart vs power-cycle. The likely fix is index homing. Write-up:
   `logs/metrology/20261123_block/plots.html`. The T99 length (45.0422) is still unverified.
 - **The INI on `dev-main` uses tpnext-only keys** (`TPMOD=tpnextmod`,
-  `PLANNER_TYPE`, `MAX_JERK`). Check that the stock `launch.sh` still starts before relying on it.
+  `PLANNER_TYPE`, `MAX_JERK`) and the HAL has `initf`. Since 2026-12-03 `launch.sh` writes
+  gitignored `ethercat_mill_stock.ini/.hal` copies with `TPMOD` and `initf` commented out and
+  starts those (issue #68): edit the originals, never the copies. Not yet run on the machine.
+- **Fixed 2026-12-03 from the open issues, not yet run on the machine** (checks in
+  `docs/ROADMAP.md`): E-stop chain now also needs `lcec.0.all-op` and every
+  `lcec.0.N.slave-oper` (`estop-chain`, a 6-input `logic`, `BUS-LOSS ESTOP`, #65); any non-zero
+  VFD fault code E-stops (`comp.1`, `ANY-VFD-FAULT`, #67 part 1); M600 ignores `#5183` and
+  spindle zero is always measured from G53 Z0 (`SETTER-Z-AT-HOME`, #66); tool-change ABORT
+  aborts before releasing M6 (#73); Laser Setter LED reads `stat.din[3]` (#70); var-file
+  writes are atomic (#71); metrology macros pass mode 1 instead of touching `#3030` (#74);
+  coolant duty clamped 0–100 % after override (`limit1.5`, #75).
+- **Still open:** #67 parts 2–3 (feed-hold when at-speed drops, Modbus-loss watchdog), #69
+  (`POSITION_FILE` + Z max 400), #72 (laser BEAM Z `GT 0`: switching to `NE 0` enables an
+  open-loop `G1` toward the laser that is only safe if BEAM Z was taught with the tool length
+  applied; decide what BEAM Z means first).

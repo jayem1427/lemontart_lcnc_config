@@ -7,6 +7,7 @@ import time
 
 import linuxcnc
 from qtpy import uic
+from qtpy.QtCore import QTimer
 from qtpyvcp import hal
 from qtpyvcp.plugins import getPlugin
 from qtpyvcp.widgets.dialogs.base_dialog import BaseDialog
@@ -74,25 +75,46 @@ class ToolChangeDialog(BaseDialog):
     def accept(self):
         self.changed_pin.value = True
 
-    def _wait_idle(self, timeout_s=5.0):
-        deadline = time.time() + timeout_s
-        while time.time() < deadline:
-            self._stat.poll()
-            if self._stat.interp_state == linuxcnc.INTERP_IDLE:
-                return True
-            time.sleep(0.05)
-        return False
+    ABORT_POLL_MS = 50
+    ABORT_TIMEOUT_S = 5.0
 
     def abort_cycle(self):
-        """Cancel tool change / job; park at tool-load XY if still enabled."""
+        """Cancel tool change / job; park at tool-load XY if still enabled.
+
+        Order matters (issue #73): abort first, so the interpreter can't run on
+        past the M6 and queue the next moves. The old code set `changed` first,
+        which completed the M6 before the abort landed. The wait for the
+        interpreter to go idle is a QTimer poll, so the GUI doesn't freeze.
+        """
+        if self._aborting:
+            return
         self._aborting = True
         try:
-            # Drop the change request so LinuxCNC does not stay waiting on M6.
-            self.changed_pin.value = True
             self.hide()
-
             self._cmd.abort()
-            self._wait_idle()
+        except Exception:
+            self._aborting = False
+            raise
+        self._abort_deadline = time.monotonic() + self.ABORT_TIMEOUT_S
+        QTimer.singleShot(self.ABORT_POLL_MS, self._abort_poll)
+
+    def _abort_poll(self):
+        try:
+            self._stat.poll()
+            idle = self._stat.interp_state == linuxcnc.INTERP_IDLE
+        except Exception:
+            idle = False
+        if not idle and time.monotonic() < self._abort_deadline:
+            QTimer.singleShot(self.ABORT_POLL_MS, self._abort_poll)
+            return
+        self._abort_finish()
+
+    def _abort_finish(self):
+        try:
+            # The abort normally clears the M6 request. If it is somehow still
+            # up, release it now, after the abort, so nothing waits on M6.
+            if self.change_pin.value:
+                self.changed_pin.value = True
 
             self._stat.poll()
             # After e-stop the machine is disabled — skip park moves

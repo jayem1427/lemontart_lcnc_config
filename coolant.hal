@@ -9,13 +9,14 @@ loadusr -Wn microject mb2hal config=microject.mb2hal
 
 # Extra count= loads append instances (mill already has limit1.0-3, div2.0-7, mult2.0-15).
 loadrt mux2 names=coolant-pulse-gate
-loadrt limit1 count=1
+loadrt limit1 count=2
 loadrt div2 count=1
 loadrt mult2 count=2
 
 # or2.0/3 probe, or2.1 VFD, or2.2/4 shared Y/Z home — coolant enable is or2.5
 addf or2.5 servo-thread
 addf limit1.4 servo-thread
+addf limit1.5 servo-thread
 addf div2.8 servo-thread
 addf mult2.16 servo-thread
 addf mult2.17 servo-thread
@@ -43,7 +44,14 @@ net coolant-period-modbus microject-period-scale.out => microject.coolant_period
 # to 0.01. REVERT: remove the FLOW OVERRIDE card in mql_control.py.
 setp mult2.16.in1 0.01
 net coolant-duty-cmd motion.analog-out-05 => mult2.16.in0
-net coolant-duty-frac mult2.16.out => mult2.17.in1
+# DUTY CLAMP (issue #75): the duty fraction AFTER flow override is held to 0-1, so a
+# bad M201 Q, a bad preset or 300 % override can't make the pulse longer than the
+# period (injector held open) or negative. REVERT: restore
+#   net coolant-duty-frac mult2.16.out => mult2.17.in1
+setp limit1.5.min 0.0
+setp limit1.5.max 1.0
+net coolant-duty-raw mult2.16.out => limit1.5.in
+net coolant-duty-frac limit1.5.out => mult2.17.in1
 net coolant-period-ms => mult2.17.in0
 setp coolant-pulse-gate.in0 0
 net coolant-pulse-ms mult2.17.out => coolant-pulse-gate.in1

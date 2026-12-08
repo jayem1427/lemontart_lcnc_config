@@ -154,6 +154,28 @@ Anything not listed follows alphabetically.
 To remove the hub: move the hosted folders back to `user_tabs/` and delete
 `user_tabs/shop_hub/` and `hub_tabs/`.
 
+### Regenerating the README screenshots
+
+The tab screenshots in `docs/assets/readme/` are rendered offscreen from the
+real `UserTab` classes, on any PC (no LinuxCNC needed):
+
+```bash
+pip install PyQt5 pyqtgraph numpy qtpy
+QT_QPA_PLATFORM=offscreen python3 scripts/render_readme_screens.py   # --only tab_mql ... for some
+```
+
+`scripts/_render_stubs.py` stands in for `linuxcnc`, `hal`, `qtpyvcp` and the
+drives: machine on, homed, idle, T3 loaded; SDO reads answered from the X/Y
+presets in `config/tuning/presets/`; plots fed from `logs/tuning/one_click/20261127_233356_X/`
+and a `logs/signals/` Reducer run. Every subprocess (`ethercat`, `halcmd setp`,
+`sudo`) is refused and every write into the repo goes to a temp folder, so
+`linuxcnc.var`, `coolant_tools.ini` and the presets are never touched. The font
+is `scripts/fonts/BebasKai.ttf` (SIL OFL, from dharmatype/Bebas-Kai; it registers
+as "Bebas Kai", so the script maps the QSS's `BebasKai` to it). On the FFT
+shot the script puts the header chip and resonance text back to their
+pre-ANALYZE state after ANALYZE, so the verdict isn't shown. Re-run after
+changing a tab; never edit the PNGs by hand.
+
 ---
 
 ## Local fixes to Probe Basic macros

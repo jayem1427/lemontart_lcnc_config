@@ -15,12 +15,12 @@
 (  4. Units are machine units from the active LinuxCNC config, mm here.)
 
 (Behavior:)
-(  - Forces probe measure-only mode with #3030 = 1.)
+(  - Probes in measure-only mode: passes mode 1 to probe_z_minus_sub.)
 (  - Does not set or rewrite WCO Z.)
 (  - Uses #1009 from probe_z_minus_sub.ngc for each WCS Z sample.)
 (  - Reports count, mean, sample stdev, and population stdev.)
 (  - Stores summary values in #1090..#1093.)
-(  - Restores the prior #3030 value before exiting.)
+(  - Never touches the saved probe mode #3030, so an aborted probe cannot leave it at 1.)
 (Returns sample standard deviation in the endsub return value.)
 
 o<probe_z_repeat_stats> sub
@@ -36,12 +36,11 @@ o<probe_z_repeat_stats> sub
   #<mean> = 0
   #<m2> = 0
 
-  (Keep the current probe mode, then force measure-only mode)
-  #<saved_probe_mode> = #3030
-  #3030 = 1
+  (Measure-only: mode 1 goes to probe_z_minus_sub as its 7th argument.)
+  (#3030 is not touched, so an aborted probe cannot leave it at 1. Issue 74)
 
   o200 while [#<count> LT #<sample_count>]
-    o<probe_z_minus_sub> call [#3014][#3015][#3016][#3017][#3020][#3021][#3030]
+    o<probe_z_minus_sub> call [#3014][#3015][#3016][#3017][#3020][#3021][1]
 
     (probe_z_minus_sub publishes probed Z to #1009)
     #<z_sample> = #1009
@@ -53,7 +52,6 @@ o<probe_z_repeat_stats> sub
     #<m2> = [#<m2> + [#<delta> * #<delta2>]]
   o200 endwhile
 
-  #3030 = #<saved_probe_mode>
 
   o300 if [#<count> GT 1]
     #<variance_sample> = [#<m2> / [#<count> - 1]]
