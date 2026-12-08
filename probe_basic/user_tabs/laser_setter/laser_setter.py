@@ -47,6 +47,7 @@ PB_FONT = "BebasKai"
 PB_FONT_PATH = "/usr/share/fonts/truetype/BebasKai.ttf"
 HAL_LASER_BROKEN = "laser-beam-broken"
 HAL_LASER_DIO = "motion.digital-in-03"  # live M66 source
+BEAM_DIN_INDEX = 3  # laser-beam-broken is netted to motion.digital-in-03 (linuxcnc.stat().din[3])
 LED_CLEAR = "#c01c28"      # beam clear (nothing in slot)
 LED_BROKEN = "#f5c211"     # tool breaking beam
 LED_UNKNOWN = "#4a4f51"
@@ -76,22 +77,6 @@ def _pixel_greenness(r, g, b):
     return min(1.0, (dominance - _CHROMA_DOMINANCE_THRESH) / float(_CHROMA_FEATHER))
 
 
-def _hal_get_bit(name: str):
-    """Read a HAL bit pin (`getp`) or signal (`gets`)."""
-    for cmd in ("getp", "gets"):
-        try:
-            out = subprocess.check_output(
-                ["halcmd", cmd, name], stderr=subprocess.STDOUT, text=True
-            ).strip().upper()
-            if out in ("TRUE", "1"):
-                return True
-            if out in ("FALSE", "0"):
-                return False
-        except Exception as exc:
-            LOG.debug("laser_setter: hal %s %s failed: %s", cmd, name, exc)
-    return None
-
-
 def _hal_get_float(pin: str):
     """Read a HAL float pin (`getp`) or signal (`gets`)."""
     for cmd in ("getp", "gets"):
@@ -103,6 +88,34 @@ def _hal_get_float(pin: str):
         except Exception as exc:
             LOG.debug("laser_setter: hal %s float %s failed: %s", cmd, pin, exc)
     return None
+
+def _atomic_write_lines(path, lines):
+    """Replace a file in one step: write a temp file beside it, fsync, rename.
+
+    LinuxCNC owns linuxcnc.var while it runs. Rewriting it in place means a crash
+    or kill mid-write leaves it empty or half written, and every persistent
+    parameter (work offsets, setter, probe settings) is lost. os.replace is
+    atomic on the same filesystem, so readers see the old file or the new one,
+    never a partial one (issue #71).
+    """
+    folder = os.path.dirname(os.path.abspath(path))
+    tmp = os.path.join(folder, ".{}.tmp{}".format(os.path.basename(path), os.getpid()))
+    try:
+        with open(tmp, "w", encoding="utf-8") as handle:
+            handle.writelines(lines)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+        except OSError:
+            pass
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 # Button objectName  ->  MDI command string
 BUTTON_MDI = {
@@ -192,12 +205,37 @@ class UserTab(QWidget):
         self._hit_evt_seq = 0
         self._load_saved_laser_params()
 
+        # Beam LED: reads linuxcnc.stat (no halcmd subprocess) and only while the
+        # tab is visible: showEvent starts the timer, hideEvent stops it (issue #70).
         self._beam_timer = QTimer(self)
         self._beam_timer.setInterval(200)
         self._beam_timer.timeout.connect(self._poll_beam_led)
-        self._beam_timer.start()
         self._poll_beam_led()
         self._set_status("")
+
+    def showEvent(self, event):
+        super(UserTab, self).showEvent(event)
+        self._poll_beam_led()
+        self._beam_timer.start()
+
+    def hideEvent(self, event):
+        self._beam_timer.stop()
+        super(UserTab, self).hideEvent(event)
+
+    def _read_beam_broken(self):
+        """Beam state from linuxcnc.stat: True = tool in the beam, None = unknown.
+
+        laser-beam-broken drives motion.digital-in-03, and stat.din mirrors the
+        motion digital inputs, so this needs no halcmd process (issue #70).
+        """
+        if self._stat is None:
+            return None
+        try:
+            self._stat.poll()
+            return bool(self._stat.din[BEAM_DIN_INDEX])
+        except Exception as exc:
+            LOG.debug("laser_setter: stat.din read failed: %s", exc)
+            return None
 
     def _var_file_path(self):
         """Config-dir linuxcnc.var (PARAMETER_FILE)."""
@@ -250,8 +288,7 @@ class UserTab(QWidget):
             out_lines = list(comments)
             for num in sorted(values):
                 out_lines.append("{}\t{:.6f}\n".format(num, values[num]))
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.writelines(out_lines)
+            _atomic_write_lines(path, out_lines)
             LOG.info("laser_setter: wrote params %s to %s", sorted(updates), path)
             return True
         except OSError as exc:
@@ -309,11 +346,7 @@ class UserTab(QWidget):
 
     def _beam_is_broken(self):
         """True if tool is blocking beam (signal or digital-in-03)."""
-        broken = _hal_get_bit(HAL_LASER_BROKEN)
-        if broken is True:
-            return True
-        dio = _hal_get_bit(HAL_LASER_DIO)
-        return dio is True
+        return self._read_beam_broken() is True
 
     def _mdi_set_numbered_params(self, assignments):
         """Write #N=value via MDI (reliable; does not use oword call args)."""
@@ -450,19 +483,19 @@ class UserTab(QWidget):
         led = getattr(self, 'ledLaserHealthy', None)
         if led is None:
             return
-        broken = _hal_get_bit(HAL_LASER_BROKEN)
+        broken = self._read_beam_broken()
         if broken is None:
             color = LED_UNKNOWN
             tip = (
-                "Cannot read HAL signal laser-beam-broken "
-                "(try: halcmd gets laser-beam-broken)"
+                "Cannot read the beam state (motion.digital-in-03). "
+                "Check: halcmd gets laser-beam-broken"
             )
         elif broken:
             color = LED_BROKEN
-            tip = "laser-beam-broken = TRUE (tool blocking beam)"
+            tip = "Beam blocked (tool in the beam)"
         else:
             color = LED_CLEAR
-            tip = "laser-beam-broken = FALSE (beam clear)"
+            tip = "Beam clear"
         led.setStyleSheet(
             "background-color: %s; border-radius: 9px; border: 1px solid #2e3436;"
             % color

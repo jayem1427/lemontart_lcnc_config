@@ -235,7 +235,9 @@ These rules keep the HAL files loading. Break one and LinuxCNC won't start.
   | Instance | Used by |
   |----------|---------|
   | `or2.0`, `or2.3` | Probe routing (`ethercat_mill.hal`) |
-  | `or2.1` | VFD fault → E-stop (`custom.hal`) |
+  | `or2.1`, `comp.1` | VFD fault → E-stop (`custom.hal`) |
+  | `estop-chain` (`logic`, 6 inputs) | E-stop chain: UI enable, E-stop switch, EtherCAT bus state |
+  | `limit1.5` | Coolant duty clamp (`coolant.hal`) |
   | `or2.4` | Y home ignore logic (`or2.2`, `and2.11` are free since Z got its own switch) |
   | `or2.6`, `or2.7`, `flipflop.0/1`, `oneshot.0/1` | Y and Z drive-home guards (switch closed at the start → abort) |
   | `or2.5` | Flood OR mist → coolant on (`coolant.hal`) |

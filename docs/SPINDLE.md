@@ -40,7 +40,7 @@ M3 / M4 / M5 → mux4 → vfd_ctrl                        (3 = run fwd, 5 = run 
 freq_fb.00 → × 6 → spindle.0.speed-in                 (back to RPM)
 freq_fb.02 → × 0.01 → spindle-current                 (amps)
 |command − feedback| ≤ 50 RPM → wait 5 s → spindle.0.at-speed
-fault code 64 or 92 → halui.estop.activate
+any fault code ≠ 0 → halui.estop.activate
 ```
 
 - **M3 and M4 are swapped.** The VFD's forward/reverse is backwards relative
@@ -50,8 +50,15 @@ fault code 64 or 92 → halui.estop.activate
   spindle really is. After the feedback matches the command (±50 RPM), HAL
   waits another 5 s before releasing the program. Change
   `spindle-at-speed-delay.on-delay` to tune it.
-- **Critical faults stop the machine.** Fault 64 (E.OCS, overcurrent) and 92
-  (E.oHS, inverter overheat) trigger a software E-stop.
+- **Any VFD fault stops the machine.** Every non-zero fault code triggers a
+  software E-stop (`comp.1`, marked `ANY-VFD-FAULT` in `custom.hal`). Until
+  2026-12-03 only 64 (E.OCS, overcurrent) and 92 (E.oHS, inverter overheat)
+  did, so any other trip let the spindle coast to a stop while the program
+  kept feeding (issue #67). The E-stop fires on the change to a fault, so a
+  code the VFD keeps reporting E-stops once: reset it at the VFD.
+- **Not covered yet:** a Modbus link loss (adapter unplugged) freezes the last
+  readings, so it neither trips the fault nor drops at-speed, and a spindle
+  that sags mid-cut doesn't pause the program. Both are still open in issue #67.
 - **Probe Basic's RPM and load gauges** read `spindle-speed-in` and
   `spindle-current` (`probe_basic_postgui.hal`). Load % assumes about 4.2 A at
   full load (`mult2.7.in1 = 23.81`).

@@ -40,5 +40,6 @@ Before running either macro:
    `#3020`.
 4. Confirm the probe input behaves correctly before motion.
 
-Both macros force `#3030 = 1` while running, so they measure only and do not set
-or rewrite WCO Z.
+Both macros pass measure-only mode (`1`) to `probe_z_minus_sub` as an argument,
+so they don't set or rewrite WCO Z. They never change the saved probe mode
+`#3030`, so a probe that aborts mid-run can't leave it stuck at 1.

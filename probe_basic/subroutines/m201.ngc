@@ -9,7 +9,15 @@ o100 if [EXISTS[#<p>]]
 o100 endif
 
 o110 if [EXISTS[#<q>]]
-    M68 E5 Q#<q>
+    (Duty is a percent: clamp to 0-100. HAL clamps again after flow override. Issue 75)
+    #<duty> = #<q>
+    o111 if [#<duty> LT 0]
+        #<duty> = 0
+    o111 endif
+    o112 if [#<duty> GT 100]
+        #<duty> = 100
+    o112 endif
+    M68 E5 Q#<duty>
 o110 endif
 
 o120 if [EXISTS[#<r>]]
