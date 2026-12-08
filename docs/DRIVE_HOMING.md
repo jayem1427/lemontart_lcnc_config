@@ -7,7 +7,7 @@ its switch. A homes in place.** The module bug that caused the vibration is patc
 |---|---|---|
 | X | **Drive homing, method 5**, `HOME_OFFSET = -3.5782` | Works. 10 homes land within 0.23 µm (σ 0.07); switch homing was 24.3 µm (σ 6.8). Switch edge to index 1.35 mm, switch hysteresis 0.05–0.1 mm, unchanged all day |
 | Y | **Drive homing, method 5**, `HOME_OFFSET = 8.5167`, parks at `HOME = 10` | Works since the home switch was re-fixed 5.617 mm toward +Y that evening. 20 homes within 0.46 µm (σ 0.11); switch homing was 22–29 µm. Release edge to index 3.83 mm, previous index 6.17 mm behind. Its first attempt landed 10 mm off: see "Y: one screw turn off" |
-| Z | Switch | Its switch is not wired to the Z drive (one jumper, see Hardware prep). Index 7.01 mm from the edge: ideal once wired |
+| Z | **Drive homing, method 3**, `HOME_OFFSET = -5.0130` (on since 2026-12-07) | The switch has its own wire to the Z drive's **DI2** (CN1 pin 9), function 5 + logic 0 in `ethercat-conf.xml`. Polarity checked by hand (`0x60FD` bit 2: 0 off, 1 on). Index re-read on the new input: −5.0110, clearance 7.011 mm, 3 switch homes within 2.1 µm. First drive home (`drive_home_capture.py Z`): homed in 10 s, hand-back CLEAN, following error max 1324 counts (0.10 mm), torque max 72 %. A home that starts on the switch is aborted by HAL (`REVERT: Z HOME GUARD`, **not tested on the machine**). Repeatability run still to do |
 | A | In place | Bare motor. Used as the bench test: drive-homed cleanly alone and inside REF ALL |
 
 ## What was measured on the real machine (2026-11-28)
@@ -94,10 +94,8 @@ switch closes at 3.591 after a drive home, 3.593 predicted), so stored Y positio
 Two side effects of the move:
 - **Y parks at `HOME = 10`**, and GO TO HOME (`go_to_home.ngc`) goes to `G53 X0 Y10`. The old Y0
   is 3.6 mm inside the switch zone.
-- **Below about Y 4.7 the Y switch holds the shared Y/Z home bus closed.** If Y sits there at
-  REF ALL, Z's HAL logic ignores the bus "until it opens" and Z keeps searching upward. Y's
-  drive home is guarded against a closed bus; **Z's switch home is not**. Jog Y past 5 before a
-  REF ALL, or add the same abort for Z (not done).
+- ~~Below about Y 4.7 the Y switch holds the shared Y/Z home bus closed.~~ Fixed 2026-12-07:
+  the Y/Z short is gone and Z has its own switch input, so Y's position no longer affects Z.
 
 If the switch moves again (one bolt): `scripts/home_index_repeat.py Y --run` gives the new
 clearance; under 2 mm either way means move it or change `HOME_OFFSET` to the other index.
@@ -430,11 +428,12 @@ existing `cia-stat-fault` input. The only cost is the misleading "drive fault" w
 
 ## Hardware prep
 
-1. **Z: one jumper wire.** From the shared Y/Z home bus (the node already on slave 0 DI3/DI4
-   and slave 1 DI3/DI4) to **slave 2 (Z drive) CN1 pin 8 = DI3**. Until then Z stays on switch
-   homing. Wire it the same way round as the others (same COM, pin 13).
-2. **Better, when convenient: un-short the Y and Z home switches** so each drive sees only its
-   own. Then the guard never fires and Y/Z can start from anywhere.
+1. **Z: done 2026-12-07.** The Y/Z short is cleared and the Z switch goes to **slave 2 CN1 pin 9
+   = DI2** (not pin 8 as first planned; DI5 / pin 11 was tried first and read nothing until
+   COM was fixed). Slave 2's **pin 13 (COM) had to be wired to +24 V**: it had gone with the
+   laser harness.
+2. **Done:** Y and Z home switches un-shorted. Both keep a guard: a drive home that starts with
+   that axis's own switch closed is aborted (protects against a stuck or mis-wired sensor).
 3. Nothing for X or A.
 4. If H0 finds a switch-to-index clearance under 2 mm or over 8 mm on an axis, that axis needs
    its switch flag moved a few mm, or the motor coupling re-clocked on the screw. Software can't
@@ -545,11 +544,15 @@ numbers are new). Then the power-cycle series.
 
 ### H6: Z (after the jumper)
 
-1. Edit together: `[JOINT_2]` `DRIVE_HOME_ENABLE = 1`, method 3, `HOME_OFFSET` from H0,
-   velocities 0; slave 2 DI3 function `05 00` + logic.
-2. Polarity on slave 2 with Y off its switch.
-3. **Guard test first:** Y on its switch, home Z → immediate abort, no motion. This one matters
-   most: without the guard Z would go **down**.
+1. Slave 2 DI2 function `05 00` + logic `00 00` (done 2026-12-07, in `ethercat-conf.xml`).
+2. Polarity on slave 2: `ethercat upload -p 2 -t uint32 0x60FD 0`, bit 2 = 0 off the switch,
+   1 on it. Inverted, Z would go **down** looking for it.
+3. `home_index_repeat.py Z --run` on switch homing: confirm the index (-5.0130 on 11-28).
+   Then edit together: `[JOINT_2]` `DRIVE_HOME_ENABLE = 1`, method 3, `HOME_OFFSET` = that
+   index, velocities 0. **Steps 1–3 done 2026-12-07** (index −5.0110; `HOME_OFFSET` kept at
+   −5.0130 so machine zero does not move).
+4. **Guard test first:** jog Z up onto its switch, home Z → immediate abort ("drive fault"),
+   no motion. Jog back down.
 4. Home Z from 20–30 mm below the switch. Expect: up, switch, slow down, stop. As H3 steps 3–6.
 
 ### H7: whole machine

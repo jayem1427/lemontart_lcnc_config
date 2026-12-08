@@ -1,0 +1,8 @@
+# home vs index, Z, 2026-12-07T22:22:00
+note: Z switch on slave 2 DI2, first run after rewire
+cycles: 3
+switch-to-index clearance: mean 7.0110 mm, range 2.14 um, std 0.88 um
+  -> this spread is the homing repeatability (switch or drive/index, whichever [JOINT_n] uses) measured against the index
+index residue (latched count mod 131072): 65548 .. 65548, spread 0 counts (0.00 um)  OK
+clearance verdict for drive homing: OK (want 2.0 to 8.0 mm)
+HOME_OFFSET that keeps machine zero where it is now: -5.0110

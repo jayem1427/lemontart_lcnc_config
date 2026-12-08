@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""HAL userspace component: play beep.mp3 on probe/laser rising edges.
+"""HAL userspace component: play beep.mp3 on probe/laser/home rising edges.
 
 Wired from probe_beep.hal:
   - trigger  ← probe-in (touch probe, contact toolsetter, or laser G38)
   - laser    ← laser-beam-broken (jog/capture feedback even when M62 is off)
+  - home-x / home-y / home-z ← the home switches (x-home, yz-home, z-home)
 
 Requires an MP3-capable CLI player (mpg123, ffplay, or gst-play-1.0).
 Disable by commenting out HALFILE = probe_beep.hal in ethercat_mill.ini.
@@ -20,6 +21,8 @@ COMPONENT_NAME = "probe-beep"
 POLL_S = 0.01
 # Ignore extra rising edges while a beep is still playing (rapid laser G38).
 COOLDOWN_S = 0.05
+# Every pin beeps on its own rising edge.
+PINS = ("trigger", "laser", "home-x", "home-y", "home-z")
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
@@ -93,25 +96,23 @@ def main() -> int:
         )
 
     h = hal.component(COMPONENT_NAME)
-    h.newpin("trigger", hal.HAL_BIT, hal.HAL_IN)
-    h.newpin("laser", hal.HAL_BIT, hal.HAL_IN)
+    for name in PINS:
+        h.newpin(name, hal.HAL_BIT, hal.HAL_IN)
     h.ready()
 
-    prev_probe = False
-    prev_laser = False
+    prev = dict.fromkeys(PINS, False)
     last_play = 0.0
     proc: subprocess.Popen | None = None
 
     try:
         while True:
             try:
-                probe_on = bool(h["trigger"])
-                laser_on = bool(h["laser"])
+                cur = {name: bool(h[name]) for name in PINS}
             except Exception:
                 break
 
             now = time.monotonic()
-            rising = (probe_on and not prev_probe) or (laser_on and not prev_laser)
+            rising = any(cur[name] and not prev[name] for name in PINS)
             if (
                 rising
                 and player is not None
@@ -121,8 +122,7 @@ def main() -> int:
                 proc = play_beep(player, beep_path, proc)
                 last_play = now
 
-            prev_probe = probe_on
-            prev_laser = laser_on
+            prev = cur
             time.sleep(POLL_S)
     except KeyboardInterrupt:
         pass

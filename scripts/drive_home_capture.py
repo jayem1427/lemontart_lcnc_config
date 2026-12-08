@@ -41,7 +41,7 @@ AX = {"X": 0, "Y": 1, "Z": 2, "A": 3}
 SCALE = {"X": 13107.2, "Y": 13107.2, "Z": 13107.2, "A": 364.0889}
 UNIT = {"X": "mm", "Y": "mm", "Z": "mm", "A": "deg"}
 # HAL signal of the home switch as LinuxCNC sees it, and the direction (sign) of the switch
-SWITCH = {"X": ("x-home", -1), "Y": ("yz-home", -1), "Z": ("yz-home", +1)}
+SWITCH = {"X": ("x-home", -1), "Y": ("yz-home", -1), "Z": ("z-home", +1)}
 
 
 def hc(*args):
@@ -105,8 +105,8 @@ def main():
     on_switch = None
     if sw:
         on_switch = hc("gets", sw[0]) == "TRUE"
-        if ax in ("Y", "Z") and on_switch:
-            problems.append("the shared Y/Z home bus is closed: jog the axis that is on its switch off it first")
+        if ax in ("Y", "Z") and on_switch:  # HAL aborts a Y or Z drive home that starts on its switch
+            problems.append("the %s home switch is closed: jog %s off it first" % (ax, ax))
     if rt_capture._getp("sampler.0.enable") >= 0.5:
         problems.append("sampler.0 is busy: stop the Servo Tuning plot")
 

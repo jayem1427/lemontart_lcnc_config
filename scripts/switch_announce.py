@@ -23,7 +23,8 @@ WATCH = [
     ("X home", "x-home"),
     ("X limit", "x-limit"),
     ("Y limit", "y-limit"),
-    ("Y and Z home", "yz-home"),
+    ("Y home", "yz-home"),  # signal name kept; Y only since 2026-12-07
+    ("Z home", "z-home"),
     # Z- limit DI hijacked for Y limit — joint.2 neg lim is gagged
 ]
 

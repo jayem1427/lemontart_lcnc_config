@@ -169,11 +169,15 @@
       <!-- C01.10 speed feedback filter: 3 = speed observer -->
       <sdoConfig idx="2001" subIdx="11"><sdoDataRaw data="03 00"/></sdoConfig>
       <sdoConfig idx="2004" subIdx="01"><sdoDataRaw data="00 00"/></sdoConfig>
-      <sdoConfig idx="2004" subIdx="05"><sdoDataRaw data="00 00"/></sdoConfig>
-      <!-- DRIVE-HOMING stage 3 (test H6, Z): after the jumper from the shared home bus to this
-           drive's DI3 (CN1 pin 8), change the next line to data="05 00" and add
-           <sdoConfig idx="2004" subIdx="0a"><sdoDataRaw data="00 00"/></sdoConfig>
-           (logic 0 = active low, as verified on X and Y 2026-11-28; check 0x60FD bit 2 on Z too). -->
+      <!-- DRIVE-HOMING START (Z, 2026-12-07): the Z home switch has its own wire to this drive's
+           DI2 (CN1 pin 9), no longer the shared Y/Z bus. Function 5 = home switch, logic 0 =
+           active low (as X and Y; check 0x60FD bit 2 on slave 2: 0 off the switch, 1 on it).
+           Pin 13 (COM) on this drive must go to +24 V for the NPN sensor (it was unwired after
+           the laser came off). lcec.0.2.di-2 keeps reading the raw input.
+           REVERT: both lines to data="00 00" (the A6 stores SDO writes, so don't just delete). -->
+      <sdoConfig idx="2004" subIdx="05"><sdoDataRaw data="05 00"/></sdoConfig>
+      <sdoConfig idx="2004" subIdx="06"><sdoDataRaw data="00 00"/></sdoConfig>
+      <!-- DRIVE-HOMING END -->
       <sdoConfig idx="2004" subIdx="09"><sdoDataRaw data="00 00"/></sdoConfig>
       <sdoConfig idx="2004" subIdx="0d"><sdoDataRaw data="00 00"/></sdoConfig>
       <sdoConfig idx="2004" subIdx="11"><sdoDataRaw data="00 00"/></sdoConfig>
