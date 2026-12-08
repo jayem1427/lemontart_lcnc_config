@@ -81,13 +81,15 @@ When a branch passes: `git checkout dev-main && git merge <branch>`.
 | Vise Stop tab and renders | [VISE_STOP.md](VISE_STOP.md) |
 | MQL down to 0.1 Hz | [COOLANT.md](COOLANT.md): slow-rate section |
 | Launchers clean leftover tab folders | Switch branch, launch: a line `clean_stale_tabs: removed ...` in the terminal, Probe Basic starts |
-| EtherCAT bus loss → E-stop (#65) | Machine on, unplug the EtherCAT cable at the **last** drive: LinuxCNC goes to E-stop at once. Plug it back: it stays in E-stop until reset. Then repeat at the first drive. If the machine won't leave E-stop at all: `halcmd show pin estop-chain`, see TROUBLESHOOTING |
+| ~~EtherCAT bus loss → E-stop (#65)~~ **passed 2026-12-07** | Cable pulled at the last drive with LinuxCNC up: E-stop. Coming back without a restart was not pursued (Jon: a real bus loss warrants a full restart). The Y drive kept a latched `0x8700` afterwards, now handled by `drive_faults.hal`. Not repeated at the first drive |
 | Any VFD fault → E-stop (#67, part 1) | Spindle running, trip the VFD with any fault other than 64/92 (or the VFD's own stop/fault test): LinuxCNC E-stops. Start-up with a stale fault on the VFD E-stops once, by design |
 | Stock launcher (#68) | `./launch.sh` (Desktop "Launch_Mill") reaches Machine On and jogs. Needs `scripts/install-drive-homing.sh stock` once |
 | M600 always probes from G53 Z0 (#66) | Run PROBE SPINDLE NOSE ZERO once (it goes up to Z0 first), then re-measure **every** tool, T99 included, and check one against a known length. A low Z taught with SET TOOL TOUCH OFF POS no longer changes the result |
 | Tool-change ABORT (#73) | ABORT in the M600 dialog: no move starts before the abort, the GUI stays responsive, then it parks at the tool-load spot as before |
 | Laser Setter LED (#70), atomic var writes (#71) | LED follows the beam with the tab open; `top` shows no `halcmd` processes with Probe Basic idle. CAPTURE / CALIBRATE and Vise Stop SAVE still update `linuxcnc.var` |
-| Metrology macros keep `#3030` (#74), duty clamp (#75) | Abort `probe_z_repeat_stats` mid-run: `#3030` unchanged. `M201 P10 Q150`: `halcmd getp microject.coolant_pulse.00.float` ≤ the period |
+| Metrology macros keep `#3030` (#74) | Abort `probe_z_repeat_stats` mid-run: `#3030` unchanged |
+| ~~Duty clamp (#75)~~ **passed 2026-12-07** | `M201 P10 Q150` commands 100 % (the macro clamps), and with FLOW OVERRIDE forced to 200 % `limit1.5` held the duty fraction at 1.0 (raw 2.0) |
+| Drive fault log + reset on E-stop reset (2026-12-07) | `scripts/drive_fault_log.py --selftest` passes; start-up blips were seen and are filtered; a manual pulse on `cia402.1.fault-reset` cleared a real `0x8700`. **Not yet seen end to end:** a real fault → row in `logs/drive_faults.csv` → E-stop reset clears it |
 
 ## Found and fixed while reviewing these branches
 

@@ -18,9 +18,10 @@ ethercat_mill.ini
   1. ethercat_loadusr.hal   starts lcec_conf with ethercat-conf.xml (once only)
   2. ethercat_mill.hal      EtherCAT driver, joints, homing/limits, probe routing, E-stop
   3. probe_beep.hal         beep on probe / laser / home switch trip (optional)
-  4. xhc-whb04b-6.hal       pendant
-  5. custom.hal             spindle over Modbus, at-speed, VFD faults, servo telemetry
-  6. coolant.hal            Microject MQL coolant over Modbus
+  4. drive_faults.hal       drive fault log; E-stop reset clears logged drive faults (optional)
+  5. xhc-whb04b-6.hal       pendant
+  6. custom.hal             spindle over Modbus, at-speed, VFD faults, servo telemetry
+  7. coolant.hal            Microject MQL coolant over Modbus
  POSTGUI_HALFILE
   7. probe_basic/probe_basic_postgui.hal   UI widgets (spindle RPM/load, tool change dialog, cycle timer)
 ```
@@ -43,6 +44,7 @@ is a separate file marked `#NOTWOPASS` and listed first.
 | `coolant.hal` | Hz / duty % → Microject pulse and period, M7/M8 → injector on | Different coolant hardware |
 | `xhc-whb04b-6.hal` | Pendant wiring (stock LinuxCNC example, lightly changed) | Different pendant |
 | `probe_beep.hal` | Plays `beep.mp3` when the probe input, the laser or a home switch (X, Y, Z) trips | Never, or comment it out |
+| `drive_faults.hal` | Loads `scripts/drive_fault_log.py`: every drive fault goes to `logs/drive_faults.csv`, and resetting the E-stop clears the faults that are logged | Never, or comment it out |
 | `h100.mb2hal`, `microject.mb2hal` | Modbus register maps for the two serial devices | Different VFD / coolant, different adapter |
 | `probe_basic/subroutines/` | All G-code macros: M600 tool change, probing, laser, coolant | Changing tool-change behaviour |
 | `probe_basic/python/` | Remap Python (`toplevel.py`, coolant profiles) and servo-tuning engines | Rarely |

@@ -1,0 +1,32 @@
+# =========================================================
+# Drive fault log + fault reset on E-stop reset (2026-12-07)
+# =========================================================
+# scripts/drive_fault_log.py watches each drive's statusword fault bit. When a
+# fault appears it reads the drive's error codes (0x603F, 0x203F) and appends a
+# row to logs/drive_faults.csv with what the machine was doing. Resetting the
+# E-stop then sends a fault reset to every drive whose fault is already on disk
+# (never before, and never to an enabled drive).
+#   Read the log:  python3 scripts/drive_fault_log.py --show
+#   Logic test:    python3 scripts/drive_fault_log.py --selftest
+#
+# REVERT (whole feature): comment out HALFILE = drive_faults.hal in ethercat_mill.ini.
+# Then a latched drive fault needs a drive power cycle, or by hand:
+#   halcmd setp cia402.N.fault-reset 1 ; halcmd setp cia402.N.fault-reset 0
+# REVERT (keep the log, no automatic reset): delete the four drive-fault-reset-N lines.
+# Must load AFTER ethercat_mill.hal (creates the *-stat-fault and estop-ui-ok signals).
+
+loadusr -Wn drive-fault-log python3 scripts/drive_fault_log.py
+
+# Readers on existing nets (cia402.N.stat-fault = statusword bit 3)
+net x-stat-fault => drive-fault-log.fault-0
+net y-stat-fault => drive-fault-log.fault-1
+net z-stat-fault => drive-fault-log.fault-2
+net a-stat-fault => drive-fault-log.fault-3
+# iocontrol.0.user-enable-out goes TRUE when the operator resets the E-stop
+net estop-ui-ok  => drive-fault-log.reset-request
+
+# The only writers of cia402.N.fault-reset (auto-fault-reset stays 0)
+net drive-fault-reset-0 drive-fault-log.reset-0 => cia402.0.fault-reset
+net drive-fault-reset-1 drive-fault-log.reset-1 => cia402.1.fault-reset
+net drive-fault-reset-2 drive-fault-log.reset-2 => cia402.2.fault-reset
+net drive-fault-reset-3 drive-fault-log.reset-3 => cia402.3.fault-reset

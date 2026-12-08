@@ -288,6 +288,12 @@ their own machine: plain language, short sections, real values from the config.
   aborts before releasing M6 (#73); Laser Setter LED reads `stat.din[3]` (#70); var-file
   writes are atomic (#71); metrology macros pass mode 1 instead of touching `#3030` (#74);
   coolant duty clamped 0–100 % after override (`limit1.5`, #75).
+- **Drive faults (2026-12-07):** `drive_faults.hal` + `scripts/drive_fault_log.py` write every
+  drive fault to `logs/drive_faults.csv` (codes `0x603F`/`0x203F`, statusword, machine state)
+  and an E-stop reset then pulses `cia402.N.fault-reset` for the logged ones (those four nets
+  are the only writers; `auto-fault-reset` stays 0). `--show` reads the log. Start-up `0x8700`
+  blips (bus syncing, ~0.2 s, machine off) are filtered. Not yet seen end to end on a real
+  fault. #65 and #75 passed on the machine 2026-12-07.
 - **Still open:** #67 parts 2–3 (feed-hold when at-speed drops, Modbus-loss watchdog), #69
   (`POSITION_FILE` + Z max 400), #72 (laser BEAM Z `GT 0`: switching to `NE 0` enables an
   open-loop `G1` toward the laser that is only safe if BEAM Z was taught with the tool length
