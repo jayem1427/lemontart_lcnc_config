@@ -1,0 +1,41 @@
+config: signals
+session: live
+duration_s: 3.63
+samples: 358
+csv: /home/jon/linuxcnc/configs/ethercat_mill/logs/signals/20261014_161119_live.csv
+
+x_ferr: max=0.869814 mm rms=0.318859 mm pin=joint.0.f-error
+  vs_limit: 0.1% of 1270.0
+y_ferr: max=0.000443 mm rms=0.000109 mm pin=joint.1.f-error
+  vs_limit: 0.0% of 1270.0
+z_ferr: max=0.000279 mm rms=0.000086 mm pin=joint.2.f-error
+  vs_limit: 0.0% of 1270.0
+a_ferr: max=0.008240 deg rms=0.002841 deg pin=joint.3.f-error
+  vs_limit: 0.0% of 1270.0
+x_ferr_drive: max=0.027924 mm rms=0.008993 mm pin=tune-drive-ferr.0.out
+  vs_limit: 0.0% of 1270.0
+y_ferr_drive: max=0.000458 mm rms=0.000103 mm pin=tune-drive-ferr.1.out
+  vs_limit: 0.0% of 1270.0
+z_ferr_drive: max=0.000305 mm rms=0.000080 mm pin=tune-drive-ferr.2.out
+  vs_limit: 0.0% of 1270.0
+a_ferr_drive: max=0.008240 deg rms=0.002870 deg pin=tune-drive-ferr.3.out
+  vs_limit: 0.0% of 1270.0
+x_torque: max=37.500000 % rms=11.075322 % pin=tune-torque.0.out
+y_torque: max=4.800000 % rms=3.865511 % pin=tune-torque.1.out
+z_torque: max=8.100000 % rms=7.068464 % pin=tune-torque.2.out
+a_torque: max=2.400000 % rms=1.500102 % pin=tune-torque.3.out
+x_vel: max=29900.001526 mm/min rms=10906.127406 mm/min pin=tune-velocity.0.out
+y_vel: max=19.999695 mm/min rms=2.241872 mm/min pin=tune-velocity.1.out
+z_vel: max=18.118286 mm/min rms=5.092474 mm/min pin=tune-velocity.2.out
+a_vel: max=300.256348 deg/min rms=108.133126 deg/min pin=tune-velocity.3.out
+x_pos: max=131.636887 mm rms=47.850330 mm pin=joint.0.pos-fb
+y_pos: max=11.974716 mm rms=11.974412 mm pin=joint.1.pos-fb
+z_pos: max=18.129959 mm rms=18.129811 mm pin=joint.2.pos-fb
+a_pos: max=0.645447 deg rms=0.639093 deg pin=joint.3.pos-fb
+spindle_rpm_cmd: max=0.000000 rpm rms=0.000000 rpm pin=spindle.0.speed-out-abs
+spindle_rpm_fb: max=0.000000 rpm rms=0.000000 rpm pin=spindle.0.speed-in
+spindle_amps: max=0.000000 A rms=0.000000 A pin=mult2.6.out
+spindle_at_speed: max=1.000000 0/1 rms=1.000000 0/1 pin=spindle.0.at-speed
+spindle_vfd_fault: max=0.000000 code rms=0.000000 code pin=mb2hal.vfd_fault.00.float
+spindle_freq_cmd: max=0.000000 0.1Hz rms=0.000000 0.1Hz pin=mb2hal.freq_set.00.float
+spindle_freq_fb: max=0.000000 0.1Hz rms=0.000000 0.1Hz pin=mb2hal.freq_fb.00.float

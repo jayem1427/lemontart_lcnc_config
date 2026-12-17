@@ -1,0 +1,49 @@
+config: signals
+session: Reducer_-_Op2_Hat_Removal_Z0_hat_top_.ngc
+duration_s: 129.63
+samples: 12962
+csv: /home/jon/linuxcnc/configs/ethercat_mill/logs/signals/20261130_025502_Reducer_-_Op2_Hat_Removal_Z0_hat_top_.ngc.csv
+
+x_ferr: max=0.281355 mm rms=0.036576 mm pin=joint.0.f-error
+  vs_limit: 0.0% of 1270.0
+y_ferr: max=0.358309 mm rms=0.038177 mm pin=joint.1.f-error
+  vs_limit: 0.0% of 1270.0
+z_ferr: max=0.296607 mm rms=0.017316 mm pin=joint.2.f-error
+  vs_limit: 0.0% of 1270.0
+a_ferr: max=0.010986 deg rms=0.002890 deg pin=joint.3.f-error
+  vs_limit: 0.0% of 1270.0
+x_ferr_drive: max=0.004578 mm rms=0.000397 mm pin=tune-drive-ferr.0.out
+  vs_limit: 0.0% of 1270.0
+y_ferr_drive: max=0.037537 mm rms=0.002119 mm pin=tune-drive-ferr.1.out
+  vs_limit: 0.0% of 1270.0
+z_ferr_drive: max=0.058670 mm rms=0.002758 mm pin=tune-drive-ferr.2.out
+  vs_limit: 0.0% of 1270.0
+a_ferr_drive: max=0.010986 deg rms=0.002877 deg pin=tune-drive-ferr.3.out
+  vs_limit: 0.0% of 1270.0
+x_torque: max=24.100000 % rms=7.469208 % pin=tune-torque.0.out
+y_torque: max=39.100000 % rms=10.055276 % pin=tune-torque.1.out
+z_torque: max=58.300000 % rms=9.297595 % pin=tune-torque.2.out
+a_torque: max=3.100000 % rms=1.822826 % pin=tune-torque.3.out
+x_vel: max=9589.997864 mm/min rms=1250.918884 mm/min pin=tune-velocity.0.out
+y_vel: max=12009.997559 mm/min rms=1301.603955 mm/min pin=tune-velocity.1.out
+z_vel: max=9986.640930 mm/min rms=632.634877 mm/min pin=tune-velocity.2.out
+a_vel: max=435.058594 deg/min rms=112.505421 deg/min pin=tune-velocity.3.out
+x_pos: max=251.478410 mm rms=221.618734 mm pin=joint.0.pos-fb
+y_pos: max=204.003532 mm rms=173.789788 mm pin=joint.1.pos-fb
+z_pos: max=77.557037 mm rms=75.957078 mm pin=joint.2.pos-fb
+a_pos: max=0.010986 deg rms=0.002858 deg pin=joint.3.pos-fb
+spindle_rpm_cmd: max=24000.000000 rpm rms=23998.148362 rpm pin=spindle.0.speed-out-abs
+spindle_rpm_fb: max=23994.000000 rpm rms=23634.888467 rpm pin=spindle.0.speed-in
+spindle_amps: max=2.670000 A rms=2.034095 A pin=mult2.6.out
+spindle_at_speed: max=1.000000 0/1 rms=0.958762 0/1 pin=spindle.0.at-speed
+spindle_vfd_fault: max=0.000000 code rms=0.000000 code pin=mb2hal.vfd_fault.00.float
+spindle_freq_cmd: max=3999.984000 0.1Hz rms=3999.675395 0.1Hz pin=mb2hal.freq_set.00.float
+spindle_freq_fb: max=3999.000000 0.1Hz rms=3939.148170 0.1Hz pin=mb2hal.freq_fb.00.float
+coolant_freq_cmd: max=1.000000 Hz rms=1.000000 Hz pin=motion.analog-out-04
+coolant_duty_cmd: max=0.300000 % rms=0.300000 % pin=motion.analog-out-05
+coolant_psi_cmd: max=0.000000 psi rms=0.000000 psi pin=motion.analog-out-06
+coolant_run: max=1.000000 0/1 rms=0.999923 0/1 pin=microject.coolant_run.00.bit
+coolant_pulse: max=3.000000 ms rms=2.999769 ms pin=microject.coolant_pulse.00.float
+coolant_period: max=1000.000000 ms rms=1000.000000 ms pin=microject.coolant_period.00.float
+tool_vel: max=15357.052899 mm/min rms=1916.273492 mm/min pin=motion.current-vel
+tool_vel_req: max=38442.194626 mm/min rms=3954.630672 mm/min pin=motion.requested-vel
