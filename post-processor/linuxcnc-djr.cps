@@ -201,6 +201,14 @@ properties = {
     value: false,
     scope: "post"
   },
+  mqlWholeJob: {
+    title: "MQL on for the whole job",
+    description: "Microject MQL: spray on (M8) once the first tool is loaded and keep it on through every tool change until the program ends (M9). Ignores each tool's coolant setting. Probing operations still run dry. Off = per-tool coolant from Fusion, with M9 at each tool change.",
+    group: "general",
+    type: "boolean",
+    value: true,
+    scope: "post"
+  },
   parkAfterJob: {
     title: "Park after job",
     description: "End the program with o<park_after_job> call: spindle and coolant off, Z to the top, then X Y to the job park position taught in LinuxCNC (Teach Points: JOB PARK). Off = Z to the top only, as before.",
@@ -1057,8 +1065,8 @@ function onSection() {
     setRotation(remaining);
   }
 
-  // set coolant after we have positioned at Z
-  setCoolant(tool.coolant);
+  // set coolant after we have positioned at Z (MQL whole job: always on, whatever the tool says)
+  setCoolant(getProperty("mqlWholeJob") ? COOLANT_FLOOD : tool.coolant);
 
   forceAny();
   gMotionModal.reset();
@@ -1684,7 +1692,21 @@ function onCircular(clockwise, cx, cy, cz, x, y, z, feed) {
 var currentCoolantMode = undefined;
 var coolantOff = undefined;
 
+var mqlJobEnding = false;
+
 function setCoolant(coolant) {
+  if (getProperty("mqlWholeJob") && !mqlJobEnding) {
+    if (coolant == COOLANT_OFF) {
+      return undefined; // MQL stays on through tool changes; onClose turns it off
+    }
+    if (currentCoolantMode == undefined) {
+      currentCoolantMode = COOLANT_OFF; // nothing is spraying yet: no M9 before the first M8
+      if (getToolChangeMcode() != 600) {
+        writeBlock(mFormat.format(202)); // load the MQL recipe (M600 already runs M202)
+      }
+    }
+    coolant = COOLANT_FLOOD;
+  }
   var coolantCodes = getCoolantCodes(coolant);
   if (Array.isArray(coolantCodes)) {
     for (var c in coolantCodes) {
@@ -1912,17 +1934,21 @@ function writeRetract() {
 }
 
 function onClose() {
-  setCoolant(COOLANT_OFF);
-
   writeRetract(Z);
 
   setWorkPlane(new Vector(0, 0, 0)); // reset working plane
 
+  if (!getProperty("parkAfterJob")) {
+    writeRetract(X, Y);
+  }
+
+  // Everything below is the end run (M9, park, M30) that DJR Batch Post strips from all but the
+  // last per-tool file, so MQL stays on and the park runs once when it joins them.
+  mqlJobEnding = true;
+  setCoolant(COOLANT_OFF);
   if (getProperty("parkAfterJob")) {
     // LemonTart: park out of the way for unloading (probe_basic/subroutines/park_after_job.ngc)
     writeBlock("o<park_after_job> call");
-  } else {
-    writeRetract(X, Y);
   }
 
   onImpliedCommand(COMMAND_END);
