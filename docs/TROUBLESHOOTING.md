@@ -94,6 +94,12 @@ errors.
 | Pocket probe moves dangerously fast | `[3017]` vs `[#3017]` typo in a Probe Basic macro. Fixed here; re-check after upgrading |
 | "Probe tripped during non-probe move" | Laser mux left on. MDI `M63 P0` |
 
+## Program won't load
+
+| Symptom | Cause / fix |
+|---------|-------------|
+| "Nested comment found" on a line that has no comment, e.g. `o<park_after_job> call` near the end of a Fusion program | The error is inside the **called macro**, not the program: LinuxCNC reports the caller's line. Seen 2026-12-17 in `park_after_job.ngc` line 6, `( … (Teach Points: …), )`, so every job posted with *Park after job* failed to load until it was fixed. Never put `(` `)` inside a comment; use dashes. Check every macro with the script in `docs/agent-skills/linuxcnc-ngc-macros/SKILL.md` |
+
 ## Spindle and coolant
 
 | Symptom | Cause / fix |

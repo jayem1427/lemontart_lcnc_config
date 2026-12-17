@@ -3,7 +3,7 @@ o<park_after_job> sub
 (this just before M30 when its "Park after job" setting is on; it can also be)
 (called by hand: o<park_after_job> call)
 (  Spindle and coolant off, Z to G53 Z0, then G53 X Y:)
-(  #5593 #5594 if taught (Teach Points: JOB PARK, TEACH HERE),)
+(  #5593 #5594 if taught - Teach Points: JOB PARK, TEACH HERE -)
 (  otherwise the INI park position [JOINT_0]HOME / [JOINT_1]HOME.)
 (  #5595 = 0 turns the XY move off: Z up only.)
 (Never parks Y below 5: below Y 4.7 the Y home switch holds the shared Y/Z)
