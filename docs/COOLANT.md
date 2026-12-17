@@ -65,9 +65,12 @@ PRESET = Dry
 - If `[DEFAULT]` or a tool names a preset that doesn't exist, M202 falls back
   to the `[DEFAULT]` numbers and shows one message saying so.
 
-Presets on this mill (2026-11-28): **Heavy** 10 Hz / 2 %, **Light pulse**
-1 Hz / 0.3 %, **Dry** 0 / 0 %. No all-tools preset is chosen yet, so M202
-gives every tool the `[DEFAULT]` numbers, 10 Hz / 1 %.
+Presets on this mill (2026-12-17): **iwp023 mql** 2 Hz / 3 %, **Light pulse**
+1 Hz / 0.3 %, **Dry** 0 / 0 % (Heavy was removed). The all-tools preset is
+**iwp023 mql** (`[DEFAULT] PRESET = iwp023 mql`), so every tool change (M600
+runs M202) gives every cutting tool 2 Hz / 3 %; T99 stays dry. The `[DEFAULT]`
+numbers, 10 Hz / 1 %, are only the fallback if that preset is deleted.
+Programs from the Fusion post have `M8` but no `M202`: they rely on M600.
 
 ### The MQL tab
 
