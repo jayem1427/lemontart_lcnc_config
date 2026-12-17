@@ -38,6 +38,13 @@ place, kept in permanent parameters so it survives whatever happens to G54.
 The first one is **LEFT 52MM PLATE, H67 JAWS ALONG Y** (`#5590 #5591 #5592`,
 X Y Z in machine mm; row `H67 LEFT`).
 
+**G54 is the work offset for anything in the H67 vise on the zero-point
+plate** (set 2026-12-17). Its value was saved into this fixture the same day:
+X 97.4299, Y 142.1589, Z −74.1291. That Z is 22.4 mm above the jaw top the
+VISE ZERO wizard probed (`#4901` = −96.532), so it's the top of the part or
+block that was clamped then, not the jaw. Re-probe Z for each part. If G54
+ever gets overwritten, make G54 active, tap H67 LEFT, **SET G5x**.
+
 - **Teach it:** probe the vise zero into a work offset as usual, make that
   offset active, tap the fixture row, **SAVE FROM G5x**. It asks first, then
   copies the offset's X Y Z into the fixture (`o<teach_fixture_save>`).
@@ -70,9 +77,9 @@ a macro. Values are the ones committed in the repo, in machine (G53) mm.
 
 | Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
-| Home | `INI [JOINT_n] HOME_OFFSET` | REF ALL. A joint with DRIVE_HOME_ENABLE = 1 homes on its encoder index, the rest on their switch. Offsets are measured, see DRIVE_HOMING.md | Everything in G53 |  | X -3.5782  Y 8.5167  Z 2.0 |
+| Home | `INI [JOINT_n] HOME_OFFSET` | REF ALL. A joint with DRIVE_HOME_ENABLE = 1 homes on its encoder index, the rest on their switch. Offsets are measured, see DRIVE_HOMING.md | Everything in G53 |  | X -3.5782  Y 8.5167  Z -5.0130 |
 | Park | `INI [JOINT_n] HOME` | Edit the INI. GO TO HOME (go_to_home.ngc) uses the same X and Y | Where each axis stops after REF ALL | XY Z | X 0.000  Y 10.0  Z 0.0 |
-| Job Park | `#5593 #5594  (#5595 = 0: off)` | Jog there, tap the row, TEACH HERE. Not taught: the PARK position. Y must be 5 or more | End of every job posted with 'Park after job' (o<park_after_job>) | XY | X 0.000  Y 10.0  (PARK) |
+| Job Park | `#5593 #5594  (#5595 = 0: off)` | Jog there, tap the row, TEACH HERE. Not taught: the PARK position. Y must be 5 or more | End of every job posted with 'Park after job' (o<park_after_job>) | XY | X 158.073  Y 234.448 |
 
 ## Tool Change (G53 mm)
 
@@ -102,22 +109,22 @@ a macro. Values are the ones committed in the repo, in machine (G53) mm.
 
 | Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
-| Vise | `#5586 #5580 #5581` | Vise Stop tab. The WCS itself is probed at the vise center | GO TO STOP |  | NOT SET  JAWS Y  PART - |
-| Stop Pin | `#5583 #5587 #5585` | Vise Stop tab. DEPTH below the vise Z0 and nose CLEARance above it: edit linuxcnc.var | GO TO STOP |  | DEPTH 10.0  CLEAR 5.0  LEN 0.000 |
+| Vise | `#5586 #5580 #5581` | Vise Stop tab. The WCS itself is probed at the vise center | GO TO STOP |  | G54  JAWS Y  PART - |
+| Stop Pin | `#5583 #5587 #5585` | Vise Stop tab. DEPTH below the vise Z0 and nose CLEARance above it: edit linuxcnc.var | GO TO STOP |  | DEPTH 10.0  CLEAR 5.0  LEN 30.000 |
 
 ## Fixtures (G53 mm)
 
 | Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
-| Left 52Mm Plate, H67 Jaws Along Y | `#5590 #5591 #5592` | Probe its zero into a work offset, make that offset active, then SAVE | SET copies it into the active work offset | XY Z | X 0.000  Y 0.000  Z 0.000 |
+| Left 52Mm Plate, H67 Jaws Along Y | `#5590 #5591 #5592` | Probe its zero into a work offset, make that offset active, then SAVE | SET copies it into the active work offset | XY Z | X 97.430  Y 142.159  Z -74.129 |
 
 ## Work Offsets (G53 mm)
 
 | Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
-| G54 | `#5221-#5223  (R #5230)` | Probe screen routines, SET Z, or G10 L2 P1 | Programs running in G54; vise stop if selected | XY Z | X 97.013  Y 141.891  Z -96.891 |
+| G54 | `#5221-#5223  (R #5230)` | Probe screen routines, SET Z, or G10 L2 P1 | Programs running in G54; vise stop if selected | XY Z | X 97.430  Y 142.159  Z -74.129 |
 | G55 | `#5241-#5243  (R #5250)` | Probe screen routines, SET Z, or G10 L2 P2 | Programs running in G55; vise stop if selected | XY Z | X 97.013  Y 141.891  Z 0.000 |
-| G56 | `#5261-#5263  (R #5270)` | Probe screen routines, SET Z, or G10 L2 P3 | Programs running in G56; vise stop if selected | XY Z | not set |
+| G56 | `#5261-#5263  (R #5270)` | Probe screen routines, SET Z, or G10 L2 P3 | Programs running in G56; vise stop if selected | XY Z | X 223.253  Y 175.778  Z -94.940 |
 | G57 | `#5281-#5283  (R #5290)` | Probe screen routines, SET Z, or G10 L2 P4 | Programs running in G57; vise stop if selected | XY Z | not set |
 | G58 | `#5301-#5303  (R #5310)` | Probe screen routines, SET Z, or G10 L2 P5 | Programs running in G58; vise stop if selected | XY Z | not set |
 | G59 | `#5321-#5323  (R #5330)` | Probe screen routines, SET Z, or G10 L2 P6 | Programs running in G59; vise stop if selected | XY Z | not set |
