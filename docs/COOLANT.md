@@ -72,6 +72,11 @@ runs M202) gives every cutting tool 2 Hz / 3 %; T99 stays dry. The `[DEFAULT]`
 numbers, 10 Hz / 1 %, are only the fallback if that preset is deleted.
 Programs from the Fusion post have `M8` but no `M202`: they rely on M600.
 
+**2 Hz / 3 % was not enough on 2026-12-17.** `OP1 pocket side.ngc`, OP1-2
+Outside rough, T3 (1/4" 3-flute flat), S24000: the chips welded to the
+endmill. Jon is coming back with better coolant and better endmills; raise the
+recipe (or FLOW OVERRIDE) before the next aluminium roughing pass.
+
 ### The MQL tab
 
 Probe Basic's **MQL** tab is a front end for the same commands:

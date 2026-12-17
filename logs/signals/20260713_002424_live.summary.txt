@@ -1,0 +1,30 @@
+config: signals
+session: live
+duration_s: 17.67
+samples: 17485
+csv: /home/jon/linuxcnc/configs/ethercat_mill/logs/signals/20260713_002424_live.csv
+
+x_ferr: max=0.673732 mm rms=0.136323 mm pin=joint.0.f-error
+  vs_limit: 0.1% of 1270.0
+y_ferr: max=0.000421 mm rms=0.000075 mm pin=joint.1.f-error
+  vs_limit: 0.0% of 1270.0
+z_ferr: max=0.000275 mm rms=0.000096 mm pin=joint.2.f-error
+  vs_limit: 0.0% of 1270.0
+a_ferr: max=0.013733 deg rms=0.003837 deg pin=joint.3.f-error
+  vs_limit: 0.0% of 1270.0
+x_ferr_drive: max=0.005722 mm rms=0.001506 mm pin=tune-drive-ferr.0.out
+  vs_limit: 0.0% of 1270.0
+y_ferr_drive: max=0.000381 mm rms=0.000064 mm pin=tune-drive-ferr.1.out
+  vs_limit: 0.0% of 1270.0
+z_ferr_drive: max=0.000229 mm rms=0.000084 mm pin=tune-drive-ferr.2.out
+  vs_limit: 0.0% of 1270.0
+a_ferr_drive: max=0.010986 deg rms=0.002768 deg pin=tune-drive-ferr.3.out
+  vs_limit: 0.0% of 1270.0
+x_torque: max=34.000000 % rms=5.693553 % pin=tune-torque.0.out
+y_torque: max=3.200000 % rms=1.077494 % pin=tune-torque.1.out
+z_torque: max=24.600000 % rms=22.570126 % pin=tune-torque.2.out
+a_torque: max=2.500000 % rms=1.209375 % pin=tune-torque.3.out
+x_vel: max=5028.796000 mm/s rms=1020.326967 mm/s pin=tune-velocity.0.out
+y_vel: max=4.369000 mm/s rms=0.606190 mm/s pin=tune-velocity.1.out
+z_vel: max=5.333000 mm/s rms=1.551574 mm/s pin=tune-velocity.2.out
+a_vel: max=5.233000 deg/s rms=1.382668 deg/s pin=tune-velocity.3.out

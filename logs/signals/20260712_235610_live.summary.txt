@@ -1,0 +1,22 @@
+config: signals
+session: live
+duration_s: 3.19
+samples: 1596
+csv: /home/jon/linuxcnc/configs/ethercat_mill/logs/signals/20260712_235610_live.csv
+
+x_ferr: max=0.000000 mm rms=0.000000 mm pin=joint.0.f-error
+y_ferr: max=0.000000 mm rms=0.000000 mm pin=joint.1.f-error
+z_ferr: max=0.000000 mm rms=0.000000 mm pin=joint.2.f-error
+a_ferr: max=0.000000 deg rms=0.000000 deg pin=joint.3.f-error
+x_ferr_drive: max=0.000000 mm rms=0.000000 mm pin=tune-drive-ferr.0.out
+y_ferr_drive: max=0.000000 mm rms=0.000000 mm pin=tune-drive-ferr.1.out
+z_ferr_drive: max=0.000000 mm rms=0.000000 mm pin=tune-drive-ferr.2.out
+a_ferr_drive: max=0.000000 deg rms=0.000000 deg pin=tune-drive-ferr.3.out
+x_torque: max=0.000000 % rms=0.000000 % pin=tune-torque.0.out
+y_torque: max=0.000000 % rms=0.000000 % pin=tune-torque.1.out
+z_torque: max=0.000000 % rms=0.000000 % pin=tune-torque.2.out
+a_torque: max=0.000000 % rms=0.000000 % pin=tune-torque.3.out
+x_vel: max=0.000000 mm/s rms=0.000000 mm/s pin=tune-velocity.0.out
+y_vel: max=0.000000 mm/s rms=0.000000 mm/s pin=tune-velocity.1.out
+z_vel: max=0.000000 mm/s rms=0.000000 mm/s pin=tune-velocity.2.out
+a_vel: max=0.000000 deg/s rms=0.000000 deg/s pin=tune-velocity.3.out

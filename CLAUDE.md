@@ -300,3 +300,21 @@ their own machine: plain language, short sections, real values from the config.
   (`POSITION_FILE` + Z max 400), #72 (laser BEAM Z `GT 0`: switching to `NE 0` enables an
   open-loop `G1` toward the laser that is only safe if BEAM Z was taught with the tool length
   applied; decide what BEAM Z means first).
+- **Session 2026-12-17 (state left on the machine):**
+  - **A part is still clamped in the H67 vise.** `OP1 pocket side.ngc` was stopped at line 6187
+    (OP1-2 Outside rough, T3, tip at G54 Z0.5) after chip welding: not enough MQL at
+    2 Hz / 3 % (docs/COOLANT.md). Jon will finish it with better coolant and endmills. Don't
+    move or re-zero G54 before then.
+  - **G54 = H67 vise WCS, Z0 = jaw top** (re-probed: G54 Z −96.5594, matches the VISE ZERO
+    wizard's −96.532). The fixture copy H67 LEFT (`#5592`) still holds the older part-top Z
+    (−74.129), so update it with SAVE FROM G5x if you're restoring it. G55 = Inception vise
+    (fixture INCEPTION, `#5596–5598`). Job park `#5593/5594` = X 158.0727 Y 234.4483.
+  - **Jerk limiting was switched off live** (`ini.traj_planner_type 0`); the INI still says
+    `PLANNER_TYPE = 1`, so a restart turns it back on.
+  - **Abort left the spindle on:** after an `abort()` mid-program (warm-up, VFD link down)
+    the spindle stayed enabled at 10000 RPM until a manual M5, although `on_abort.ngc` has M5.
+    Not investigated yet.
+  - The VFD Modbus link dropped (loose wire in the RS485 chain). After a USB re-enumeration
+    (CH340 moved ttyUSB0 → ttyUSB2) only a LinuxCNC restart reconnects mb2hal.
+  - LinuxCNC cut the T16 comment in `tool.tbl` short when it rewrote the file
+    (`... 4FL 4.76 NECK 3.33 x 19` became `... 4FL 4.`).
