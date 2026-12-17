@@ -45,6 +45,13 @@ VISE ZERO wizard probed (`#4901` = −96.532), so it's the top of the part or
 block that was clamped then, not the jaw. Re-probe Z for each part. If G54
 ever gets overwritten, make G54 active, tap H67 LEFT, **SET G5x**.
 
+**G55 is the work offset for the Inception vise** (set 2026-12-17), saved in
+fixture **INCEPTION** (`#5596 #5597 #5598`): X 260.7079, Y 195.6527,
+Z −108.3711. X0 Y0 is the **back right corner of the fixed jaw**, which lines
+up with the back right corner of the part's machined face. Z0 is probed on
+**top of the fixed jaw**. To restore it, make G55 active, tap INCEPTION,
+**SET G5x**.
+
 - **Teach it:** probe the vise zero into a work offset as usual, make that
   offset active, tap the fixture row, **SAVE FROM G5x**. It asks first, then
   copies the offset's X Y Z into the fixture (`o<teach_fixture_save>`).
@@ -52,7 +59,7 @@ ever gets overwritten, make G54 active, tap H67 LEFT, **SET G5x**.
   asks, then writes the fixture's X Y Z into the active offset
   (`o<teach_fixture_apply>`, `G10 L2 P0`).
 - **Add another:** add a line to `FIXTURES` in `points.py` with three free
-  parameter numbers (5593 to 5599 are free) and add those numbers to
+  parameter numbers (5599 is the last free one) and add those numbers to
   `linuxcnc.var`, keeping it sorted, so LinuxCNC keeps them.
 
 The values come from `linuxcnc.var`, which LinuxCNC only saves on a mode
@@ -72,6 +79,7 @@ is a parameter in `linuxcnc.var`, anything else is an INI key or a constant in
 a macro. Values are the ones committed in the repo, in machine (G53) mm.
 
 ---
+
 
 ## Machine
 
@@ -117,13 +125,14 @@ a macro. Values are the ones committed in the repo, in machine (G53) mm.
 | Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
 | Left 52Mm Plate, H67 Jaws Along Y | `#5590 #5591 #5592` | Probe its zero into a work offset, make that offset active, then SAVE | SET copies it into the active work offset | XY Z | X 97.430  Y 142.159  Z -74.129 |
+| Inception Vise, Fixed Jaw Back Right | `#5596 #5597 #5598` | Probe its zero into a work offset, make that offset active, then SAVE | SET copies it into the active work offset | XY Z | X 260.708  Y 195.653  Z -108.371 |
 
 ## Work Offsets (G53 mm)
 
 | Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
 | G54 | `#5221-#5223  (R #5230)` | Probe screen routines, SET Z, or G10 L2 P1 | Programs running in G54; vise stop if selected | XY Z | X 97.430  Y 142.159  Z -74.129 |
-| G55 | `#5241-#5243  (R #5250)` | Probe screen routines, SET Z, or G10 L2 P2 | Programs running in G55; vise stop if selected | XY Z | X 97.013  Y 141.891  Z 0.000 |
+| G55 | `#5241-#5243  (R #5250)` | Probe screen routines, SET Z, or G10 L2 P2 | Programs running in G55; vise stop if selected | XY Z | X 260.708  Y 195.653  Z -108.371 |
 | G56 | `#5261-#5263  (R #5270)` | Probe screen routines, SET Z, or G10 L2 P3 | Programs running in G56; vise stop if selected | XY Z | X 223.253  Y 175.778  Z -94.940 |
 | G57 | `#5281-#5283  (R #5290)` | Probe screen routines, SET Z, or G10 L2 P4 | Programs running in G57; vise stop if selected | XY Z | not set |
 | G58 | `#5301-#5303  (R #5310)` | Probe screen routines, SET Z, or G10 L2 P5 | Programs running in G58; vise stop if selected | XY Z | not set |
