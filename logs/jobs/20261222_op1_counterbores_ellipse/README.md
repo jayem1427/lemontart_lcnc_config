@@ -1,5 +1,18 @@
 # OP1-9 D10 counterbores come out elliptical, 2026-12-22
 
+> **Found 2026-12-23: the Y axis has massive mechanical play. The table can be
+> pushed back and forth in Y by hand.** That's the most likely cause of the oval
+> holes here and on the OP2 D5 holes. It also explains the OP2 part measuring
+> **X 60.09 / Y 60.90** (should be 60 × 60), a chamfer that bit too deep on the
+> faces along X and too light along Y, and a dial indicator on the table that
+> moved, then stalled, then moved again while the Y motor turned (encoder +1.2 mm,
+> indicator about 0.002"). The motor encoders can't see play after the motor, so
+> the logs below show perfect motion. Earlier "backlash ruled out" (12-22) was a
+> check that didn't catch this. The part-flex idea below is now second at best.
+> Source of the play (coupling, ballscrew nut mount, thrust bearing/end float)
+> not found yet. Y also needed much more torque than X all along (it hits the 80 %
+> limit on rapids, X about 55 %), which points to binding as well as play.
+
 **Measured on the part: about 10 × 8.4 mm**, an ellipse whose axes don't line
 up with X and Y. They should be round, Ø10. Same part as
 [../20261221_op1_pocket_side_chip_weld](../20261221_op1_pocket_side_chip_weld/README.md),
@@ -38,8 +51,7 @@ which is about 1/80 of the error measured on the part.
 
 The axes put the tool centre where it was told. A 10 × 8.4 hole means the
 cutting edge was up to about 0.8 mm away from where the path put it, in a
-direction that isn't X or Y. **Ruled out: backlash** (measured by Jon on the machine, 2026-12-22;
-the motor encoders can't see it, so it had to be measured). Possible causes, not yet checked:
+direction that isn't X or Y. ~~Ruled out: backlash~~ **Wrong, see the top: Y has large play (found 2026-12-23).** Possible causes, not yet checked:
 
 - **The part flexing locally during the cut (most likely; fits the measured shape).** Each hole was cut
   once, so a part that had shifted *before* would only move the hole, not

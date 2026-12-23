@@ -301,6 +301,11 @@ their own machine: plain language, short sections, real values from the config.
   (`POSITION_FILE` + Z max 400), #72 (laser BEAM Z `GT 0`: switching to `NE 0` enables an
   open-loop `G1` toward the laser that is only safe if BEAM Z was taught with the tool length
   applied; decide what BEAM Z means first).
+- **Y axis mechanical play (found 2026-12-23): DON'T CUT until fixed.** The table can be pushed
+  in Y by hand. That explains the oval counterbores and D5 holes, the OP2 part at X 60.09 / Y 60.90,
+  and the uneven chamfer. The encoder logs looked perfect because the play is after the motor.
+  Source (coupling / nut mount / thrust bearing) not found yet. Y also runs much higher torque than X.
+  Notes: `logs/jobs/20261222_op1_counterbores_ellipse/README.md`.
 - **Session 2026-12-17 (state left on the machine):**
   - **A part is still clamped in the H67 vise.** `OP1 pocket side.ngc` was stopped at line 6187
     (OP1-2 Outside rough, T3, tip at G54 Z0.5) after chip welding: not enough MQL at
