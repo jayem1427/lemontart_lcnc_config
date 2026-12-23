@@ -124,3 +124,10 @@ net stall-tripped-load => stall-guard.trip-load
 net stall-feed-hold => stall-guard.holding
 net z-torque-pct => stall-guard.z-torque
 net spindle-current => stall-guard.amps
+
+# ---- START REVERT: STALL RETRACT (2026-12-22) ----
+# In STOP mode, after the feed stops: abort the job and lift Z only to G53 Z0
+# (5 mm at F500, then rapid). Done by scripts/stall_guard.py, not by HAL.
+# 0 = feed hold only (spindle keeps turning, you STOP and jog up by hand).
+setp stall-guard.retract-enable 1
+# ---- END REVERT: STALL RETRACT ----
