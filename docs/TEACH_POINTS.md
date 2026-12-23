@@ -47,7 +47,8 @@ ever gets overwritten, make G54 active, tap H67 LEFT, **SET G5x**.
 
 **G55 is the work offset for the Inception vise** (set 2026-12-17), saved in
 fixture **INCEPTION** (`#5596 #5597 #5598`): X 260.7079, Y 195.6527,
-Z −108.3711. X0 Y0 is the **back right corner of the fixed jaw**, which lines
+Z −108.3047 (Z re-set 2026-12-23: T3's tip, length 23.7223, touched on the top of
+the Inception vise's jaw; was −108.3711). X0 Y0 is the **back right corner of the fixed jaw**, which lines
 up with the back right corner of the part's machined face. Z0 is probed on
 **top of the fixed jaw**. To restore it, make G55 active, tap INCEPTION,
 **SET G5x**.
@@ -125,14 +126,14 @@ a macro. Values are the ones committed in the repo, in machine (G53) mm.
 | Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
 | Left 52Mm Plate, H67 Jaws Along Y | `#5590 #5591 #5592` | Probe its zero into a work offset, make that offset active, then SAVE | SET copies it into the active work offset | XY Z | X 97.430  Y 142.159  Z -74.129 |
-| Inception Vise, Fixed Jaw Back Right | `#5596 #5597 #5598` | Probe its zero into a work offset, make that offset active, then SAVE | SET copies it into the active work offset | XY Z | X 260.708  Y 195.653  Z -108.371 |
+| Inception Vise, Fixed Jaw Back Right | `#5596 #5597 #5598` | Probe its zero into a work offset, make that offset active, then SAVE | SET copies it into the active work offset | XY Z | X 260.708  Y 195.653  Z -108.305 |
 
 ## Work Offsets (G53 mm)
 
 | Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
-| G54 | `#5221-#5223  (R #5230)` | Probe screen routines, SET Z, or G10 L2 P1 | Programs running in G54; vise stop if selected | XY Z | X 97.430  Y 142.159  Z -74.129 |
-| G55 | `#5241-#5243  (R #5250)` | Probe screen routines, SET Z, or G10 L2 P2 | Programs running in G55; vise stop if selected | XY Z | X 260.708  Y 195.653  Z -108.371 |
+| G54 | `#5221-#5223  (R #5230)` | Probe screen routines, SET Z, or G10 L2 P1 | Programs running in G54; vise stop if selected | XY Z | X 97.430  Y 142.159  Z -96.559 |
+| G55 | `#5241-#5243  (R #5250)` | Probe screen routines, SET Z, or G10 L2 P2 | Programs running in G55; vise stop if selected | XY Z | X 260.708  Y 195.653  Z -108.305 |
 | G56 | `#5261-#5263  (R #5270)` | Probe screen routines, SET Z, or G10 L2 P3 | Programs running in G56; vise stop if selected | XY Z | X 223.253  Y 175.778  Z -94.940 |
 | G57 | `#5281-#5283  (R #5290)` | Probe screen routines, SET Z, or G10 L2 P4 | Programs running in G57; vise stop if selected | XY Z | not set |
 | G58 | `#5301-#5303  (R #5310)` | Probe screen routines, SET Z, or G10 L2 P5 | Programs running in G58; vise stop if selected | XY Z | not set |
