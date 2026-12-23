@@ -41,17 +41,23 @@ cutting edge was up to about 0.8 mm away from where the path put it, in a
 direction that isn't X or Y. **Ruled out: backlash** (measured by Jon on the machine, 2026-12-22;
 the motor encoders can't see it, so it had to be measured). Possible causes, not yet checked:
 
-- **The part flexing locally during the cut (leading idea).** Each hole was cut
+- **The part flexing locally during the cut (most likely; fits the measured shape).** Each hole was cut
   once, so a part that had shifted *before* would only move the hole, not
   make it oval. The shape has to come from something moving *during* the helix.
   The holes are at the corners: hole wall at ±28.57, part face at ±30.0 (outside
   finish path ±33.175 minus the 3.175 tool radius), so **only about 1.4 mm of wall**
   is left between each hole and the outside, on both the X and the Y side, and the
   vise grips the X faces, not the corners. That thin corner springs away from
-  the cutter, so the hole comes out short toward the corner (a diagonal). That
-  matches an ellipse not lined up with X/Y. Check: on all four holes, does the
-  short (8.4) axis point toward the nearest part corner? Fix: a light spring
-  pass at full depth after the helix, plus a lower feed and pitch.
+  the cutter, so the hole is cut small on those sides.
+  **Checked 2026-12-22: on all four holes the long (10 mm) axis points to the part
+  corner.** That diagonal is the stiff direction (about 4 mm of material to a
+  sharp corner at one end, the solid middle of the part at the other), and it
+  reads exactly the nominal Ø10. The hole is small where the 1.4 mm side walls are.
+  Still to measure: each hole straight across in X and in Y (through the thin walls),
+  expected near 8.4.
+  Fix in CAM: cut the counterbores before the outside is taken down (thick
+  walls while cutting), add a light spring pass at full depth, and lower the helix
+  feed and pitch.
 - **Cutter deflection.** The load is aggressive (chip load ×2.74 at the wall,
   nearly a full slot, 1 mm/turn), but spindle current only reached 3.3–3.9 A,
   about 2 A over idle. It's hard to see that bending a 1/4" endmill 0.8 mm
