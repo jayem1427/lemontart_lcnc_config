@@ -68,8 +68,8 @@ any fault code ≠ 0 → halui.estop.activate
 
 `stall_guard.hal` watches for a cutter that is loading up. Added after the
 12-21 chip weld, when T3 snapped in a ramp with every drive under its 80 %
-torque limit. **It ships in warn only and has never been loaded on the
-machine**: the first-run steps are in [ROADMAP.md](ROADMAP.md).
+torque limit. **Stop mode is on (2026-12-22)**: a trip stops the feed. It has
+not yet been seen on the machine: the first-run steps are in [ROADMAP.md](ROADMAP.md).
 
 | Check | Trips when | Must last |
 |-------|-----------|-----------|
@@ -85,11 +85,11 @@ There is no rpm check. The VFD reports the frequency it is sending, not the
 speed of the spindle, so the "feedback" sits 6 rpm under the command whatever
 the load (it did so through the whole 12-21 failure).
 
-**Warn only (the default).** A trip shows a red message and adds a row to
+**Warn only** (`stall-hold.in-3` = 0). A trip shows a red message and adds a row to
 `logs/stall_guard.csv`. The program carries on. Each check warns once per run.
 
-**Stop mode.** Set `stall-hold.in-3` to 1 at the bottom of `stall_guard.hal`
-(or `halcmd setp stall-hold.in-3 1` until the next restart; do it with no
+**Stop mode (the default).** `stall-hold.in-3` is 1 at the bottom of `stall_guard.hal`
+(switch live with `halcmd setp stall-hold.in-3 0/1` until the next restart; do it with no
 program running, or a warning already given in that run stops the feed at once). A trip then holds
 `motion.feed-inhibit`: the axes stop, the spindle keeps turning, nothing
 retracts by itself. Press **STOP** (this also stops the spindle), jog Z up and

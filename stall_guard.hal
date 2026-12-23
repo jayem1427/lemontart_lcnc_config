@@ -7,8 +7,8 @@
 # There is no rpm check: the VFD reports the frequency it outputs, not the speed
 # the spindle turns at, so it reads 6 rpm under the command whatever the load.
 #
-# SHIPS IN WARN ONLY: a trip shows a message and logs a row, the feed carries on.
-# To make it stop the feed, set stall-hold.in-3 to 1 at the bottom of this file.
+# STOP MODE IS ON (Jon, 2026-12-22). For warn only (message + log row, the feed
+# carries on), set stall-hold.in-3 to 0 at the bottom of this file.
 # In STOP mode a trip latches motion.feed-inhibit: the axes stop, the spindle
 # keeps turning, nothing retracts by itself. The latch clears when the program
 # is stopped or paused, so: STOP, then jog Z up. Or FEED HOLD, then CYCLE START
@@ -114,7 +114,7 @@ net stall-tripped-load stall-latch-load.out => stall-latch-load.in-1 stall-hold.
 # lut5 0xFE00 = in-3 AND (in-0 OR in-1 OR in-2). Only writer of motion.feed-inhibit.
 # (motion.feed-hold is not used: it only acts while M53 P1 is active.)
 setp stall-hold.function 0xFE00
-setp stall-hold.in-3 0
+setp stall-hold.in-3 1   # 1 = STOP (default since 2026-12-22), 0 = WARN ONLY
 net stall-feed-hold stall-hold.out => motion.feed-inhibit
 
 # ---- Message + CSV row. The stop above does not depend on this ----
