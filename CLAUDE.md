@@ -95,8 +95,9 @@ their own machine: plain language, short sections, real values from the config.
   in HAL (`mult2`/`div2`), not by lcec.
 - **Limits:** X −254…370, Y −254…308, Z −203.2…400 (raised from 3.048 so you can
   jog unhomed). Velocity XY 500 mm/s (30 m/min), Z 166.7 mm/s.
-- **Accel/jerk (tpnext branch):** 6865 mm/s² (0.7 g), `PLANNER_TYPE=1`, jerk
-  30 000 mm/s³ on all axes. Keep X and Y jerk equal so arcs feed evenly. On the
+- **Accel/jerk (tpnext branch):** 6865 mm/s² (0.7 g). **Jerk limiting is off by default since
+  2026-12-22** (`PLANNER_TYPE = 0`, trapezoidal; Jon's choice). The jerk values stay set,
+  30 000 mm/s³ on all axes, for when it's switched back to 1. Keep X and Y jerk equal so arcs feed evenly. On the
   tpnext build these are live pins (`ini.traj_planner_type`,
   `ini.traj_max_jerk`, `ini.N.max_jerk`); change them with `halcmd setp` and no relaunch.
   tpnext needs `initf lcec.activate servo-thread` in HAL.
@@ -309,8 +310,7 @@ their own machine: plain language, short sections, real values from the config.
     wizard's −96.532). The fixture copy H67 LEFT (`#5592`) still holds the older part-top Z
     (−74.129), so update it with SAVE FROM G5x if you're restoring it. G55 = Inception vise
     (fixture INCEPTION, `#5596–5598`). Job park `#5593/5594` = X 158.0727 Y 234.4483.
-  - **Jerk limiting was switched off live** (`ini.traj_planner_type 0`); the INI still says
-    `PLANNER_TYPE = 1`, so a restart turns it back on.
+  - Jerk limiting: made the default off in the INI on 2026-12-22 (`PLANNER_TYPE = 0`).
   - **Abort left the spindle on:** after an `abort()` mid-program (warm-up, VFD link down)
     the spindle stayed enabled at 10000 RPM until a manual M5, although `on_abort.ngc` has M5.
     Not investigated yet.
