@@ -91,11 +91,25 @@ the load (it did so through the whole 12-21 failure).
 **Stop mode (the default).** `stall-hold.in-3` is 1 at the bottom of `stall_guard.hal`
 (switch live with `halcmd setp stall-hold.in-3 0/1` until the next restart; do it with no
 program running, or a warning already given in that run stops the feed at once). A trip then holds
-`motion.feed-inhibit`: the axes stop, the spindle keeps turning, nothing
-retracts by itself. Press **STOP** (this also stops the spindle), jog Z up and
-look at the cutter. To carry on instead: **FEED HOLD**, then **CYCLE START**.
+`motion.feed-inhibit`: the axes stop at once (realtime HAL, no Python involved).
+
+**Then it stops the job and lifts Z (2026-12-22, `REVERT: STALL RETRACT`).**
+`scripts/stall_guard.py` aborts the program, waits for the latch to clear (it
+releases when the program stops), and lifts **Z only** to `G53 Z0`: the first
+5 mm at F500 so a welded lump or a broken stub comes out gently, then a rapid.
+X and Y never move. The abort runs `on_abort.ngc` (M5), but the lift starts
+within a fraction of a second, while the VFD is still slowing the spindle down,
+so the cutter climbs out turning. After the lift it sends `M5 M9` again (an abort
+once left the spindle on) and switches to Manual so you can jog. It only moves if
+the machine is on, Z is homed and the latch has cleared; otherwise it says why and
+you jog up by hand. The log row says what it did. The job can't be resumed: start
+again from a line. Switch off: `setp stall-guard.retract-enable 0` at the bottom of
+`stall_guard.hal` (live: `halcmd setp stall-guard.retract-enable 0`); you then get
+the plain feed hold: **STOP**, jog Z up, or **FEED HOLD**, **CYCLE START** to carry on.
+Not yet seen on the machine. Also not known: how long the VFD takes to slow down
+from 24 000 rpm (the logs stop too soon after an M5 to show it).
 LinuxCNC ignores feed-inhibit while feed override is switched off (M50 P0) and
-in spindle-synchronised moves.
+in spindle-synchronised moves, and a feed override of 0 % stalls the lift.
 
 - Trips so far: `python3 scripts/stall_guard.py --show`
 - Try a limit on old logs first:

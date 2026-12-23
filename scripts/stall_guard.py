@@ -35,12 +35,80 @@ REASONS = {
 
 
 # ---------------------------------------------------------------- on the machine
-def message(check, holding, z, amps):
+def message(check, holding, z, amps, retract=False):
     head = "STALL GUARD: %s (Z %.0f %%, %.1f A). " % (REASONS[check], z, amps)
     if not holding:
         return head + "Warn only: feed NOT stopped."
+    if retract:
+        return head + "Job stopped, lifting Z to the top. Check the cutter before restarting."
     return head + ("Feed stopped, spindle still on. Press STOP, then jog Z up and check the cutter. "
                    "To carry on: FEED HOLD, then CYCLE START.")
+
+
+# ---- START REVERT: STALL RETRACT (2026-12-22) ----
+# On a trip in STOP mode: abort the job, then lift Z only, to G53 Z0. The first
+# RETRACT_STEP mm go up at RETRACT_FEED so a welded lump or a broken stub comes out
+# gently, then a rapid to the top. X and Y never move. The abort runs on_abort.ngc
+# (M5), but the lift starts while the VFD is still slowing the spindle down.
+# Off: setp stall-guard.retract-enable 0 in stall_guard.hal (feed hold only, as before).
+RETRACT_STEP = 5.0     # mm at feed before the rapid
+RETRACT_FEED = 500.0   # mm/min
+RETRACT_WAIT = 3.0     # s to wait for the abort and for feed-inhibit to clear
+
+
+def retract_lines(z_machine):
+    """MDI lines that lift Z from z_machine (G53 mm) to G53 Z0. Never above Z0 (rule 2)."""
+    if z_machine >= -0.01:
+        return []
+    step = min(z_machine + RETRACT_STEP, 0.0)
+    lines = ["G90 G53 G1 Z%.4f F%.0f" % (step, RETRACT_FEED)]
+    if step < 0.0:
+        lines.append("G90 G53 G0 Z0")
+    return lines
+
+
+def retract(lc, stat, cmd, holding_pin, sleep=time.sleep):
+    """Abort and lift Z. Returns a short result for the log. lc is the linuxcnc module."""
+    stat.poll()
+    if stat.task_state != lc.STATE_ON or stat.estop:
+        return "no retract: machine not on"
+    if not stat.homed[2]:
+        cmd.abort()
+        return "aborted, no retract: Z not homed"
+    cmd.abort()
+    # Wait for the program to stop (that clears the HAL latch, so feed-inhibit drops).
+    t = 0.0
+    while t < RETRACT_WAIT:
+        sleep(0.05)
+        t += 0.05
+        stat.poll()
+        if stat.interp_state == lc.INTERP_IDLE and not holding_pin():
+            break
+    else:
+        return "aborted, no retract: still busy or feed held after %.0f s" % RETRACT_WAIT
+    if stat.task_state != lc.STATE_ON:
+        return "aborted, no retract: machine went off"
+    lines = retract_lines(stat.actual_position[2])
+    cmd.mode(lc.MODE_MDI)
+    cmd.wait_complete(2.0)
+    for line in lines:
+        cmd.mdi(line)
+        # Wait for each move to finish before the next (up to 60 s; feed override can slow it).
+        t = 0.0
+        while t < 60.0:
+            sleep(0.05)
+            t += 0.05
+            stat.poll()
+            if stat.interp_state == lc.INTERP_IDLE:
+                break
+        if stat.task_state != lc.STATE_ON:
+            return "aborted, retract interrupted"
+    # on_abort.ngc already sends M5 M9, but an abort once left the spindle on (2026-12-17).
+    cmd.mdi("M5 M9")
+    cmd.wait_complete(2.0)
+    cmd.mode(lc.MODE_MANUAL)  # so jog works afterwards (see issue #78)
+    return "aborted, Z lifted to G53 Z0" if lines else "aborted, Z already at the top"
+# ---- END REVERT: STALL RETRACT ----
 
 
 def append(row):
@@ -57,7 +125,7 @@ def component():
     import hal
     import linuxcnc
     c = hal.component("stall-guard")
-    for name in ("trip-z", "trip-load", "holding"):
+    for name in ("trip-z", "trip-load", "holding", "retract-enable"):
         c.newpin(name, hal.HAL_BIT, hal.HAL_IN)
     for name in ("z-torque", "amps"):
         c.newpin(name, hal.HAL_FLOAT, hal.HAL_IN)
@@ -73,10 +141,11 @@ def component():
                 if on and not prev[check]:
                     new_trip = True
                     z, amps, holding = c["z-torque"], c["amps"], bool(c["holding"])
+                    lift = holding and bool(c["retract-enable"])
                     row = {"time": datetime.datetime.now().isoformat(timespec="milliseconds"),
                            "check": check, "action": "stopped" if holding else "warned",
                            "z_torque_pct": "%.1f" % z, "amps": "%.2f" % amps}
-                    text = message(check, holding, z, amps)
+                    text = message(check, holding, z, amps, lift)
                     try:
                         cmd = cmd or linuxcnc.command()
                         cmd.error_msg(text)
@@ -89,6 +158,19 @@ def component():
                         row.update(zip("xyz", ("%.3f" % p for p in stat.actual_position[:3])))
                     except Exception:  # noqa: BLE001
                         pass
+                    if lift:
+                        try:
+                            stat = stat or linuxcnc.stat()
+                            cmd = cmd or linuxcnc.command()
+                            result = retract(linuxcnc, stat, cmd, lambda: bool(c["holding"]))
+                        except Exception as exc:  # noqa: BLE001
+                            result = "retract failed: %s" % exc
+                        row["action"] = "stopped; " + result
+                        if "Z lifted" not in result and "already" not in result:
+                            try:
+                                cmd.error_msg("STALL GUARD: " + result + ". Jog Z up by hand.")
+                            except Exception:  # noqa: BLE001
+                                sys.stderr.write("stall_guard: %s\n" % result)
                     try:
                         append(row)
                     except OSError as exc:
@@ -256,13 +338,78 @@ def selftest():
         run(0.2, h)
         check(name, run(secs, h, **kw), want)
     h = load()
-    check("ships in warn only: no hold", run(0.1, h, z=-40), False)
-    check("ships in warn only: still reports", bool(h.sig["stall-tripped-z"]), True)
+    check("ships in STOP (stall_guard.hal as it is): holds", run(0.1, h, z=-40), True)
+    h = load({"stall-hold.in-3": 0.0})
+    check("warn only: no hold", run(0.1, h, z=-40), False)
+    check("warn only: still reports", bool(h.sig["stall-tripped-z"]), True)
     h = load(stop)
     run(0.1, h, z=-40)
     check("stays held after the push is gone", run(1.0, h, vel=0), True)
     check("clears when stopped or paused", run(0.01, h, vel=0, running=0), False)
     check("runs on after resume", run(1.0, h), False)
+
+    # ---- retract (STALL RETRACT), against a fake linuxcnc ----
+    check("lift from Z-72.9: 5 mm at feed, then rapid to Z0",
+          retract_lines(-72.9), ["G90 G53 G1 Z-67.9000 F500", "G90 G53 G0 Z0"])
+    check("lift from Z-3: feed straight to Z0, no rapid", retract_lines(-3.0), ["G90 G53 G1 Z0.0000 F500"])
+    check("already at the top: no move", retract_lines(0.0), [])
+    check("never a target above Z0", all(float(l.split("Z")[1].split()[0]) <= 0.0
+                                         for z in (-200, -5, -4.99, -0.5) for l in retract_lines(z)), True)
+
+    class Lc:
+        STATE_ON, STATE_ESTOP, INTERP_IDLE, INTERP_READING = 4, 1, 1, 2
+        MODE_MDI, MODE_MANUAL = 3, 1
+
+    class Stat:
+        def __init__(self, z=-72.9, state=4, homed=(1, 1, 1), busy_polls=3):
+            self.task_state, self.estop, self.homed = state, 0, homed
+            self.actual_position = (0.0, 0.0, z)
+            self.interp_state, self.busy = Lc.INTERP_READING, busy_polls
+
+        def poll(self):
+            if self.busy > 0:
+                self.busy -= 1
+            else:
+                self.interp_state = Lc.INTERP_IDLE
+
+    class Cmd:
+        def __init__(self, stat):
+            self.log, self.stat = [], stat
+
+        def abort(self):
+            self.log.append("abort")
+            self.stat.busy = 3
+
+        def mode(self, m):
+            self.log.append("mode %d" % m)
+
+        def wait_complete(self, t=0):
+            pass
+
+        def mdi(self, line):
+            self.log.append(line)
+            self.stat.interp_state, self.stat.busy = Lc.INTERP_READING, 3
+
+    nosleep = lambda s: None  # noqa: E731
+    st = Stat()
+    cm = Cmd(st)
+    res = retract(Lc, st, cm, lambda: False, nosleep)
+    check("retract: abort, MDI, lift, rapid, M5 M9, back to Manual",
+          cm.log, ["abort", "mode 3", "G90 G53 G1 Z-67.9000 F500", "G90 G53 G0 Z0", "M5 M9", "mode 1"])
+    check("retract: reports the lift", res, "aborted, Z lifted to G53 Z0")
+    st = Stat(state=Lc.STATE_ESTOP)
+    cm = Cmd(st)
+    check("retract: machine off, nothing sent", (retract(Lc, st, cm, lambda: False, nosleep), cm.log),
+          ("no retract: machine not on", []))
+    st = Stat(homed=(1, 1, 0))
+    cm = Cmd(st)
+    retract(Lc, st, cm, lambda: False, nosleep)
+    check("retract: Z not homed, abort only", cm.log, ["abort"])
+    st = Stat()
+    cm = Cmd(st)
+    res = retract(Lc, st, cm, lambda: True, nosleep)
+    check("retract: feed-inhibit never clears, no motion sent", (cm.log, res.startswith("aborted, no retract")),
+          (["abort"], True))
     print("%s" % ("ALL OK" if not bad else "%d FAILED" % bad))
     return 1 if bad else 0
 
@@ -318,7 +465,7 @@ def wiring():
         if mine in fs and len(fs) > 1:
             bad.append("pin %s is also connected or set in %s" % (pin, sorted(fs - {mine})))
     known = {"motion.motion-type", "motion.current-vel", "motion.feed-inhibit"}
-    known |= {"stall-guard." + n for n in ("trip-z", "trip-load", "holding", "z-torque", "amps")}
+    known |= {"stall-guard." + n for n in ("trip-z", "trip-load", "holding", "z-torque", "amps", "retract-enable")}
     for pin, fs in pins.items():
         if fs == {mine} and re.match(r"(motion|stall-guard|halui|spindle|joint|iocontrol)\.", pin) and pin not in known:
             bad.append("pin %s is not one this check knows (typo?)" % pin)
