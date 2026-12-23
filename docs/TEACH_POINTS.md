@@ -48,7 +48,9 @@ ever gets overwritten, make G54 active, tap H67 LEFT, **SET G5x**.
 **G55 is the work offset for the Inception vise** (set 2026-12-17), saved in
 fixture **INCEPTION** (`#5596 #5597 #5598`): X 260.7079, Y 195.6527,
 Z −108.3047 (Z re-set 2026-12-23: T3's tip, length 23.7223, touched on the top of
-the Inception vise's jaw; was −108.3711). X0 Y0 is the **back right corner of the fixed jaw**, which lines
+the Inception vise's jaw; was −108.3711). **The part sits 3.4 mm below that:** the
+jaw top is 3.4 mm above the surface the part's bottom rests on, so the part bottom is
+at G55 Z−3.4 (G53 Z −111.7047). In CAM: stock bottom at Z−3.4 in this WCS. X0 Y0 is the **back right corner of the fixed jaw**, which lines
 up with the back right corner of the part's machined face. Z0 is probed on
 **top of the fixed jaw**. To restore it, make G55 active, tap INCEPTION,
 **SET G5x**.
