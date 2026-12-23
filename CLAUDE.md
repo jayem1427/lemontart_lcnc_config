@@ -95,7 +95,7 @@ their own machine: plain language, short sections, real values from the config.
   in HAL (`mult2`/`div2`), not by lcec.
 - **Limits:** X −254…370, Y −254…308, Z −203.2…400 (raised from 3.048 so you can
   jog unhomed). Velocity XY 500 mm/s (30 m/min), Z 166.7 mm/s.
-- **Accel/jerk (tpnext branch):** 6865 mm/s² (0.7 g). **Jerk limiting is off by default since
+- **Accel/jerk (tpnext branch):** 1471 mm/s² (0.15 g) on XYZ since 2026-12-23 (was 6865 = 0.7 g). **Jerk limiting is off by default since
   2026-12-22** (`PLANNER_TYPE = 0`, trapezoidal; Jon's choice). The jerk values stay set,
   30 000 mm/s³ on all axes, for when it's switched back to 1. Keep X and Y jerk equal so arcs feed evenly. On the
   tpnext build these are live pins (`ini.traj_planner_type`,
