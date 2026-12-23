@@ -40,7 +40,7 @@ Where this page and a config file disagree, **the config file wins**:
 - **Scale**: 131 072 counts/rev ÷ 10 mm pitch = 13 107.2 counts/mm. One count
   is about 76 nm. The scaling is done in HAL (`mult2`/`div2`), not by the
   EtherCAT driver.
-- **Acceleration**: 6865 mm/s² (0.7 g) on XYZ, with a jerk limit of
+- **Acceleration**: 1471 mm/s² (0.15 g) on XYZ since 2026-12-23 (was 6865 = 0.7 g), with a jerk limit of
   30 000 mm/s³ on the tpnext build. Keep X and Y jerk equal or arcs won't feed
   evenly.
 - **Z max limit is 400 mm** (above home) on purpose. The encoders are absolute,
