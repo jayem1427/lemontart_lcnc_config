@@ -251,6 +251,7 @@ coolant.hal              MQL coolant
 xhc-whb04b-6.hal         pendant
 probe_beep.hal           beep when a probe, the laser or a home switch trips (optional)
 drive_faults.hal         drive fault log + fault reset on E-stop reset (optional)
+stall_guard.hal          warns (or stops the feed) when a cutter is loading up (optional)
 ethercat-conf.xml        EtherCAT slaves, PDOs, drive startup settings
 h100.mb2hal              spindle Modbus map
 microject.mb2hal         coolant Modbus map

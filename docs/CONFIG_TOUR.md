@@ -21,9 +21,10 @@ ethercat_mill.ini
   4. drive_faults.hal       drive fault log; E-stop reset clears logged drive faults (optional)
   5. xhc-whb04b-6.hal       pendant
   6. custom.hal             spindle over Modbus, at-speed, VFD faults, servo telemetry
-  7. coolant.hal            Microject MQL coolant over Modbus
+  7. stall_guard.hal        warning or feed stop on high Z push or ramp load (optional)
+  8. coolant.hal            Microject MQL coolant over Modbus
  POSTGUI_HALFILE
-  7. probe_basic/probe_basic_postgui.hal   UI widgets (spindle RPM/load, tool change dialog, cycle timer)
+  9. probe_basic/probe_basic_postgui.hal   UI widgets (spindle RPM/load, tool change dialog, cycle timer)
 ```
 
 `TWOPASS` lets several files `loadrt` the same component. It reads every file
@@ -44,6 +45,7 @@ is a separate file marked `#NOTWOPASS` and listed first.
 | `coolant.hal` | Hz / duty % → Microject pulse and period, M7/M8 → injector on | Different coolant hardware |
 | `xhc-whb04b-6.hal` | Pendant wiring (stock LinuxCNC example, lightly changed) | Different pendant |
 | `probe_beep.hal` | Plays `beep.mp3` when the probe input, the laser or a home switch (X, Y, Z) trips | Never, or comment it out |
+| `stall_guard.hal` | Warns when a cutter is loading up, and can stop the feed (`scripts/stall_guard.py` shows the message and logs it). Limits are at the top, the warn/stop switch at the bottom. See [SPINDLE.md](SPINDLE.md#stall-guard) | To tune the limits, or comment it out |
 | `drive_faults.hal` | Loads `scripts/drive_fault_log.py`: every drive fault goes to `logs/drive_faults.csv`, and resetting the E-stop clears the faults that are logged | Never, or comment it out |
 | `h100.mb2hal`, `microject.mb2hal` | Modbus register maps for the two serial devices | Different VFD / coolant, different adapter |
 | `probe_basic/subroutines/` | All G-code macros: M600 tool change, probing, laser, coolant | Changing tool-change behaviour |
