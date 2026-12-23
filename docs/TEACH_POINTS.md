@@ -45,15 +45,20 @@ VISE ZERO wizard probed (`#4901` = −96.532), so it's the top of the part or
 block that was clamped then, not the jaw. Re-probe Z for each part. If G54
 ever gets overwritten, make G54 active, tap H67 LEFT, **SET G5x**.
 
-**G55 is the work offset for the Inception vise** (set 2026-12-17), saved in
-fixture **INCEPTION** (`#5596 #5597 #5598`): X 260.7079, Y 195.6527,
-Z −108.3047 (Z re-set 2026-12-23: T3's tip, length 23.7223, touched on the top of
-the Inception vise's jaw; was −108.3711). **The part sits 3.4 mm below that:** the
-jaw top is 3.4 mm above the surface the part's bottom rests on, so the part bottom is
-at G55 Z−3.4 (G53 Z −111.7047). In CAM: stock bottom at Z−3.4 in this WCS. X0 Y0 is the **back right corner of the fixed jaw**, which lines
-up with the back right corner of the part's machined face. Z0 is probed on
-**top of the fixed jaw**. To restore it, make G55 active, tap INCEPTION,
-**SET G5x**.
+**G55 is the work offset for the Inception vise** (set 2026-12-17, re-set
+2026-12-23), saved in fixture **INCEPTION** (`#5596 #5597 #5598`):
+X 222.9720, Y 162.9762, Z −108.3047 (G53 mm).
+
+- **X0 Y0 is the centre of the part** (2026-12-23, jogged by Jon with T3). Until
+  then it was the back right corner of the fixed jaw, X 260.7079 Y 195.6527, which
+  is 37.74 mm in +X and 32.68 mm in +Y from the new centre.
+- **Z0 is the top of the Inception vise's jaw** (T3's tip, length 23.7223,
+  touched on it; was −108.3711). **The part bottom sits 3.4 mm below the jaw top**,
+  at G55 Z−3.4 (G53 Z −111.7047). In CAM: stock bottom at Z−3.4 in this WCS.
+- **Plan for this part:** the CAM is split into two setups. Setup 1 mills the hat
+  down using this G55. Setup 2 probes the centre of the bore and runs the rest of
+  the ops from that probed centre.
+- To restore G55: make G55 active, tap INCEPTION, **SET G5x**.
 
 - **Teach it:** probe the vise zero into a work offset as usual, make that
   offset active, tap the fixture row, **SAVE FROM G5x**. It asks first, then
@@ -128,14 +133,14 @@ a macro. Values are the ones committed in the repo, in machine (G53) mm.
 | Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
 | Left 52Mm Plate, H67 Jaws Along Y | `#5590 #5591 #5592` | Probe its zero into a work offset, make that offset active, then SAVE | SET copies it into the active work offset | XY Z | X 97.430  Y 142.159  Z -74.129 |
-| Inception Vise, Fixed Jaw Back Right | `#5596 #5597 #5598` | Probe its zero into a work offset, make that offset active, then SAVE | SET copies it into the active work offset | XY Z | X 260.708  Y 195.653  Z -108.305 |
+| Inception Vise, Part Centre, Z Jaw Top | `#5596 #5597 #5598` | Probe its zero into a work offset, make that offset active, then SAVE | SET copies it into the active work offset | XY Z | X 222.972  Y 162.976  Z -108.305 |
 
 ## Work Offsets (G53 mm)
 
 | Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
 | G54 | `#5221-#5223  (R #5230)` | Probe screen routines, SET Z, or G10 L2 P1 | Programs running in G54; vise stop if selected | XY Z | X 97.430  Y 142.159  Z -96.559 |
-| G55 | `#5241-#5243  (R #5250)` | Probe screen routines, SET Z, or G10 L2 P2 | Programs running in G55; vise stop if selected | XY Z | X 260.708  Y 195.653  Z -108.305 |
+| G55 | `#5241-#5243  (R #5250)` | Probe screen routines, SET Z, or G10 L2 P2 | Programs running in G55; vise stop if selected | XY Z | X 222.972  Y 162.976  Z -108.305 |
 | G56 | `#5261-#5263  (R #5270)` | Probe screen routines, SET Z, or G10 L2 P3 | Programs running in G56; vise stop if selected | XY Z | X 223.253  Y 175.778  Z -94.940 |
 | G57 | `#5281-#5283  (R #5290)` | Probe screen routines, SET Z, or G10 L2 P4 | Programs running in G57; vise stop if selected | XY Z | not set |
 | G58 | `#5301-#5303  (R #5310)` | Probe screen routines, SET Z, or G10 L2 P5 | Programs running in G58; vise stop if selected | XY Z | not set |
