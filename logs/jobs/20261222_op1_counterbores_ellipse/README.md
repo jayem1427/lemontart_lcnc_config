@@ -38,7 +38,8 @@ which is about 1/80 of the error measured on the part.
 
 The axes put the tool centre where it was told. A 10 × 8.4 hole means the
 cutting edge was up to about 0.8 mm away from where the path put it, in a
-direction that isn't X or Y. Possible causes, not yet checked:
+direction that isn't X or Y. **Ruled out: backlash** (measured by Jon on the machine, 2026-12-22;
+the motor encoders can't see it, so it had to be measured). Possible causes, not yet checked:
 
 - **The part flexing locally during the cut (leading idea).** Each hole was cut
   once, so a part that had shifted *before* would only move the hole, not
