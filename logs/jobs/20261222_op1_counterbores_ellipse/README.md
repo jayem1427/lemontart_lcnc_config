@@ -43,10 +43,11 @@ direction that isn't X or Y. Possible causes, not yet checked:
 - **The part flexing locally during the cut (leading idea).** Each hole was cut
   once, so a part that had shifted *before* would only move the hole, not
   make it oval. The shape has to come from something moving *during* the helix.
-  The holes are at the corners: hole wall at ±28.57, outside face at about ±33.4,
-  so only about 4.8 mm of material is left toward each corner, and the vise grips the
-  X faces, not the corners. That thin corner springs away from the cutter, so
-  the hole comes out short **toward the corner**, which is a diagonal. That
+  The holes are at the corners: hole wall at ±28.57, part face at ±30.0 (outside
+  finish path ±33.175 minus the 3.175 tool radius), so **only about 1.4 mm of wall**
+  is left between each hole and the outside, on both the X and the Y side, and the
+  vise grips the X faces, not the corners. That thin corner springs away from
+  the cutter, so the hole comes out short toward the corner (a diagonal). That
   matches an ellipse not lined up with X/Y. Check: on all four holes, does the
   short (8.4) axis point toward the nearest part corner? Fix: a light spring
   pass at full depth after the helix, plus a lower feed and pitch.
