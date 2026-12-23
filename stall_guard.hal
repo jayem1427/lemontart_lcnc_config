@@ -1,0 +1,126 @@
+# =========================================================
+# Stall guard: warn, or stop the feed, when a cutter is loading up (2026-12-21)
+# =========================================================
+# Two checks, only while a program is cutting (G1/G2/G3, spindle on, moving):
+#   1. Z PUSH  Z servo pushing down harder than 30 % for 50 ms
+#   2. LOAD    spindle over 4.2 A for 0.3 s while Z is feeding down (ramp/plunge)
+# There is no rpm check: the VFD reports the frequency it outputs, not the speed
+# the spindle turns at, so it reads 6 rpm under the command whatever the load.
+#
+# SHIPS IN WARN ONLY: a trip shows a message and logs a row, the feed carries on.
+# To make it stop the feed, set stall-hold.in-3 to 1 at the bottom of this file.
+# In STOP mode a trip latches motion.feed-inhibit: the axes stop, the spindle
+# keeps turning, nothing retracts by itself. The latch clears when the program
+# is stopped or paused, so: STOP, then jog Z up. Or FEED HOLD, then CYCLE START
+# to carry on. Not a safety device: it does not replace the E-stop or the drive
+# torque limits.
+#
+# Limits come from the 12-17 and 12-21 chip-weld logs. Test a change first:
+#   python3 scripts/stall_guard.py --replay logs/signals/<run>.csv.gz
+# Trips are logged to logs/stall_guard.csv. Docs: docs/SPINDLE.md "Stall guard".
+#
+# Switch while LinuxCNC runs (until the next start):
+#   halcmd setp stall-hold.in-3 1   (STOP)      halcmd setp stall-hold.in-3 0   (WARN ONLY)
+# Check before a launch, with LinuxCNC closed:  scripts/hal_dryrun.sh
+#   (the only test that the pins exist in the installed build). On any PC, for the
+#   wiring between HAL files:  python3 scripts/stall_guard.py --check
+# REVERT (whole feature): comment out HALFILE = stall_guard.hal in ethercat_mill.ini.
+# Must load AFTER xhc-whb04b-6.hal and custom.hal (it reads their signals).
+
+loadrt conv_sint_real count=1
+loadrt wcomp names=stall-is-feed,stall-is-moving,stall-is-down,stall-z-cmp,stall-amps-cmp
+loadrt lut5 names=stall-cutting,stall-ramp,stall-load,stall-z,stall-latch-z,stall-latch-load,stall-hold
+loadrt timedelay names=stall-ramp-delay,stall-z-delay,stall-load-delay
+
+addf conv-sint-real.16 servo-thread
+addf stall-is-feed servo-thread
+addf stall-is-moving servo-thread
+addf stall-is-down servo-thread
+addf stall-z-cmp servo-thread
+addf stall-amps-cmp servo-thread
+addf stall-cutting servo-thread
+addf stall-ramp servo-thread
+addf stall-ramp-delay servo-thread
+addf stall-z servo-thread
+addf stall-load servo-thread
+addf stall-z-delay servo-thread
+addf stall-load-delay servo-thread
+addf stall-latch-z servo-thread
+addf stall-latch-load servo-thread
+addf stall-hold servo-thread
+
+# ---- LIMITS (the numbers to tune) ----
+# Z torque is negative when Z pushes down. Normal ramps sit near -15 %.
+setp stall-z-cmp.min -30.0
+setp stall-z-delay.on-delay 0.05
+# Idle is 1.77 A. Healthy ramps so far peaked at 3.43 A; the bad one went to 5.3 A.
+# The VFD sends a new current reading about every 0.3 s, so 0.3 s is one or two readings.
+setp stall-amps-cmp.max 4.2
+setp stall-load-delay.on-delay 0.3
+
+# ---- Is it cutting? motion-type 2 = G1, 3 = G2/G3 (1 = rapid, 5 = probing) ----
+setp stall-is-feed.min 1.5
+setp stall-is-feed.max 3.5
+net stall-motion-type motion.motion-type => conv-sint-real.16.in
+net stall-motion-type-f conv-sint-real.16.out => stall-is-feed.in
+# Moving at all (not waiting for at-speed, not already held), mm/s
+setp stall-is-moving.min 0.05
+setp stall-is-moving.max 1000000
+net stall-current-vel motion.current-vel => stall-is-moving.in
+# lut5 0x8000 = in-0 AND in-1 AND in-2 AND in-3
+setp stall-cutting.function 0x8000
+net stall-feed-move stall-is-feed.out => stall-cutting.in-0
+net stall-moving stall-is-moving.out => stall-cutting.in-1
+net pdnt.program-is-running => stall-cutting.in-2
+net pdnt.spindle.is-on => stall-cutting.in-3
+net stall-cutting-now stall-cutting.out => stall-ramp.in-0 stall-z.in-0
+
+# ---- 1. Z push ----
+setp stall-z-cmp.max 1000000
+net z-torque-pct => stall-z-cmp.in
+# lut5 0x8 = in-0 AND in-1
+setp stall-z.function 0x8
+net stall-z-high stall-z-cmp.under => stall-z.in-1
+net stall-z-raw stall-z.out => stall-z-delay.in
+setp stall-z-delay.off-delay 0
+net stall-z-trip stall-z-delay.out => stall-latch-z.in-0
+
+# ---- 2. Spindle load while Z feeds down (0.1 mm/s or faster, for 0.5 s) ----
+setp stall-is-down.min -0.1
+setp stall-is-down.max 1000000
+net z-vel-cmd => stall-is-down.in
+setp stall-ramp.function 0x8
+net stall-z-down stall-is-down.under => stall-ramp.in-1
+net stall-ramp-raw stall-ramp.out => stall-ramp-delay.in
+setp stall-ramp-delay.on-delay 0.5
+setp stall-ramp-delay.off-delay 0
+setp stall-amps-cmp.min -1000000
+net spindle-current => stall-amps-cmp.in
+setp stall-load.function 0x8
+net stall-ramping stall-ramp-delay.out => stall-load.in-0
+net stall-amps-high stall-amps-cmp.over => stall-load.in-1
+net stall-load-raw stall-load.out => stall-load-delay.in
+setp stall-load-delay.off-delay 0
+net stall-load-trip stall-load-delay.out => stall-latch-load.in-0
+
+# ---- Latches: set by the trip, held while the program is running (0xE0) ----
+setp stall-latch-z.function 0xE0
+setp stall-latch-load.function 0xE0
+net pdnt.program-is-running => stall-latch-z.in-2 stall-latch-load.in-2
+net stall-tripped-z stall-latch-z.out => stall-latch-z.in-1 stall-hold.in-0
+net stall-tripped-load stall-latch-load.out => stall-latch-load.in-1 stall-hold.in-1
+
+# ---- Stop the feed. in-3 is the STOP / WARN ONLY switch (1 = stop, 0 = warn only) ----
+# lut5 0xFE00 = in-3 AND (in-0 OR in-1 OR in-2). Only writer of motion.feed-inhibit.
+# (motion.feed-hold is not used: it only acts while M53 P1 is active.)
+setp stall-hold.function 0xFE00
+setp stall-hold.in-3 0
+net stall-feed-hold stall-hold.out => motion.feed-inhibit
+
+# ---- Message + CSV row. The stop above does not depend on this ----
+loadusr -Wn stall-guard python3 scripts/stall_guard.py
+net stall-tripped-z => stall-guard.trip-z
+net stall-tripped-load => stall-guard.trip-load
+net stall-feed-hold => stall-guard.holding
+net z-torque-pct => stall-guard.z-torque
+net spindle-current => stall-guard.amps
