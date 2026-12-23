@@ -40,8 +40,16 @@ The axes put the tool centre where it was told. A 10 × 8.4 hole means the
 cutting edge was up to about 0.8 mm away from where the path put it, in a
 direction that isn't X or Y. Possible causes, not yet checked:
 
-- **The part moving in the vise** during the helix. That would give a tilted
-  ellipse. Check whether the part shifted (re-probe a known edge).
+- **The part flexing locally during the cut (leading idea).** Each hole was cut
+  once, so a part that had shifted *before* would only move the hole, not
+  make it oval. The shape has to come from something moving *during* the helix.
+  The holes are at the corners: hole wall at ±28.57, outside face at about ±33.4,
+  so only about 4.8 mm of material is left toward each corner, and the vise grips the
+  X faces, not the corners. That thin corner springs away from the cutter, so
+  the hole comes out short **toward the corner**, which is a diagonal. That
+  matches an ellipse not lined up with X/Y. Check: on all four holes, does the
+  short (8.4) axis point toward the nearest part corner? Fix: a light spring
+  pass at full depth after the helix, plus a lower feed and pitch.
 - **Cutter deflection.** The load is aggressive (chip load ×2.74 at the wall,
   nearly a full slot, 1 mm/turn), but spindle current only reached 3.3–3.9 A,
   about 2 A over idle. It's hard to see that bending a 1/4" endmill 0.8 mm
