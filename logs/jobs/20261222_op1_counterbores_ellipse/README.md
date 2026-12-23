@@ -70,6 +70,16 @@ the motor encoders can't see it, so it had to be measured). Possible causes, not
 Next time: lower the feed for small inside circles (Fusion: feed reduction on
 arcs, or program at the wall), and use a smaller helix pitch.
 
+## Field notes (Jon, 2026-12-23), for the next version of this part
+
+- **T2, the 3.1 mm "chinesium" drill, only has 15 mm sticking out below the
+  holder.** OP1-10 drills to Z−0.731, starting from the counterbore floors at
+  Z8.7, so the holder ends up close to the part. Check the holder clearance in
+  Fusion, or set a longer stickout before re-measuring T2.
+- **The motor seat needs to be 1 mm wider**: 0.5 mm off each wall.
+- **Drill a starting hole in each of the four counterbores** before the helix,
+  so the endmill doesn't have to ramp into solid material.
+
 ## Files
 
 - G-code: `OP1 pocket side helix model.ngc` (full post) and the two restart
