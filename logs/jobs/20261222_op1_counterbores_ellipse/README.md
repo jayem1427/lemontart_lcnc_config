@@ -9,8 +9,9 @@
 > indicator about 0.002"). The motor encoders can't see play after the motor, so
 > the logs below show perfect motion. Earlier "backlash ruled out" (12-22) was a
 > check that didn't catch this. The part-flex idea below is now second at best.
-> Source of the play (coupling, ballscrew nut mount, thrust bearing/end float)
-> not found yet. Y also needed much more torque than X all along (it hits the 80 %
+> **Cause found and fixed 2026-12-23: the bolts holding the Y axis to the ball-nut
+> housing were loose.** Jon tightened them. After that, zero, 30 mm back, 30 mm
+> forward returned to 0.00 on the indicator. Y also needed much more torque than X all along (it hits the 80 %
 > limit on rapids, X about 55 %), which points to binding as well as play.
 
 **Measured on the part: about 10 × 8.4 mm**, an ellipse whose axes don't line
