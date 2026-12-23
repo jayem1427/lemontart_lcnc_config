@@ -1,0 +1,62 @@
+# OP1-9 D10 counterbores come out elliptical, 2026-12-22
+
+**Measured on the part: about 10 × 8.4 mm**, an ellipse whose axes don't line
+up with X and Y. They should be round, Ø10. Same part as
+[../20261221_op1_pocket_side_chip_weld](../20261221_op1_pocket_side_chip_weld/README.md),
+still in the H67 vise (G54, Z0 = jaw top).
+
+## The cut (from `OP1 pocket side helix model.ngc`, OP1-9)
+
+- T3: 1/4" (6.35 mm) 3-flute flat endmill, measured length 23.726.
+- **S12231**, **F1864** (programmed at the tool centre), MQL at 1.1 Hz / 10.2 %.
+- Helix of tool-centre radius 1.825 mm (hole Ø10) from Z15.7 down to Z8.7,
+  0.5 mm per half turn, so **1.0 mm per turn**. Then clean-up circles at Z8.7.
+- The cutter is 63 % of the hole diameter, so it's nearly a full slot.
+- **Chip load: 0.051 mm/tooth at the tool centre, but 0.139 mm/tooth at the
+  wall** (×2.74: on a small inside circle the cutting edge travels 5/1.825
+  times further than the centre point the feed is programmed for).
+
+Holes: 1 = X+23.57 Y−23.57, 2 = X−23.57 Y−23.57, 3 = X−23.57 Y+23.57, 4 = X+23.57 Y+23.57.
+
+## What the machine actually did (motor encoders, 100 Hz logs)
+
+The tool-centre path is round to within 0.02 mm on every hole. The commanded
+span is 3.650 in both axes.
+
+| Hole | Run (log) | Path span X / Y (mm) | Spindle A max (idle 1.7) | Torque max X / Y / Z % | Drive ferr max X / Y (mm) |
+|---|---|---|---|---|---|
+| 1 | 202125 | 3.651 / 3.670 | 3.60 | 20 / 31 / 49 | 0.004 / 0.033 |
+| 2 | 202125 | 3.652 / 3.672 | 3.62 | 24 / 29 / 32 | 0.004 / 0.035 |
+| 3 | 202125 (stopped at the bottom) | 3.653 / 3.671 | 3.90 | 22 / 31 / 15 | 0.003 / 0.036 |
+| 3 again | 203252 (restart from hole 3) | 3.652 / 3.668 | 1.73 (air, already cut) | 18 / 31 / 44 | 0.003 / 0.045 |
+| 4 | 203252 | 3.653 / 3.669 | 3.29 | 19 / 33 / 34 | 0.004 / 0.033 |
+
+No stall-guard trips. Y runs about 0.02 mm long (Y is tuned softer than X),
+which is about 1/80 of the error measured on the part.
+
+## So where do 1.6 mm come from?
+
+The axes put the tool centre where it was told. A 10 × 8.4 hole means the
+cutting edge was up to about 0.8 mm away from where the path put it, in a
+direction that isn't X or Y. Possible causes, not yet checked:
+
+- **The part moving in the vise** during the helix. That would give a tilted
+  ellipse. Check whether the part shifted (re-probe a known edge).
+- **Cutter deflection.** The load is aggressive (chip load ×2.74 at the wall,
+  nearly a full slot, 1 mm/turn), but spindle current only reached 3.3–3.9 A,
+  about 2 A over idle. It's hard to see that bending a 1/4" endmill 0.8 mm
+  unless the stickout is long.
+- **The cutter itself**: chipped or worn after the chip welds, runout, or
+  pulling out of the holder.
+- **How the hole was measured**: unfinished walls or burrs at the top, or the
+  helix entry mark.
+
+Next time: lower the feed for small inside circles (Fusion: feed reduction on
+arcs, or program at the wall), and use a smaller helix pitch.
+
+## Files
+
+- G-code: `OP1 pocket side helix model.ngc` (full post) and the two restart
+  files that ran, `- OP1-4 from helix 2.ngc` and `- OP1-9 from hole 3.ngc`.
+- Logs in `logs/signals/`: `20261222_201655`, `_201750`, `_202125` (helix 2 to
+  hole 3) and `_203252` (hole 3 to the end), `.csv.gz` + `.summary.txt`.
