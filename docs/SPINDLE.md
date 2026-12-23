@@ -57,11 +57,71 @@ any fault code ≠ 0 → halui.estop.activate
   kept feeding (issue #67). The E-stop fires on the change to a fault, so a
   code the VFD keeps reporting E-stops once: reset it at the VFD.
 - **Not covered yet:** a Modbus link loss (adapter unplugged) freezes the last
-  readings, so it neither trips the fault nor drops at-speed, and a spindle
-  that sags mid-cut doesn't pause the program. Both are still open in issue #67.
+  readings, so it neither trips the fault nor drops at-speed (issue #67).
+  A spindle that sags mid-cut still doesn't pause the program: the VFD has no
+  real speed reading. The [stall guard](#stall-guard) watches load instead.
 - **Probe Basic's RPM and load gauges** read `spindle-speed-in` and
   `spindle-current` (`probe_basic_postgui.hal`). Load % assumes about 4.2 A at
   full load (`mult2.7.in1 = 23.81`).
+
+## Stall guard
+
+`stall_guard.hal` watches for a cutter that is loading up. Added after the
+12-21 chip weld, when T3 snapped in a ramp with every drive under its 80 %
+torque limit. **It ships in warn only and has never been loaded on the
+machine**: the first-run steps are in [ROADMAP.md](ROADMAP.md).
+
+| Check | Trips when | Must last |
+|-------|-----------|-----------|
+| Z push | Z servo pushes down harder than 30 % | 50 ms |
+| Load | Spindle over 4.2 A while Z has been feeding down for 0.5 s | 0.3 s |
+
+It only looks during G1/G2/G3 in a running program with the spindle on and the
+axes moving. Rapids, probing, jogging and waiting for at-speed are ignored. The
+load check is for ramps and plunges only: flat cutting passes have run at 4.5 A.
+A G1 typed in MDI with the spindle on is watched too.
+
+There is no rpm check. The VFD reports the frequency it is sending, not the
+speed of the spindle, so the "feedback" sits 6 rpm under the command whatever
+the load (it did so through the whole 12-21 failure).
+
+**Warn only (the default).** A trip shows a red message and adds a row to
+`logs/stall_guard.csv`. The program carries on. Each check warns once per run.
+
+**Stop mode.** Set `stall-hold.in-3` to 1 at the bottom of `stall_guard.hal`
+(or `halcmd setp stall-hold.in-3 1` until the next restart; do it with no
+program running, or a warning already given in that run stops the feed at once). A trip then holds
+`motion.feed-inhibit`: the axes stop, the spindle keeps turning, nothing
+retracts by itself. Press **STOP** (this also stops the spindle), jog Z up and
+look at the cutter. To carry on instead: **FEED HOLD**, then **CYCLE START**.
+LinuxCNC ignores feed-inhibit while feed override is switched off (M50 P0) and
+in spindle-synchronised moves.
+
+- Trips so far: `python3 scripts/stall_guard.py --show`
+- Try a limit on old logs first:
+  `python3 scripts/stall_guard.py --replay logs/signals/<run>.csv.gz --set stall-z-cmp.min=-35`
+- After editing any HAL file: `python3 scripts/stall_guard.py --check` and `--selftest`,
+  then `scripts/hal_dryrun.sh` on the mill (only that proves the pins exist in the build it runs)
+- Off: comment out `HALFILE = stall_guard.hal` in `ethercat_mill.ini`
+
+**What the logs say** (7 logs with feed data, 11-25 to 12-21):
+
+| | Worst Z push for 50 ms | Worst ramp current for 0.3 s |
+|---|---|---|
+| Six runs where nothing broke | -16 % | 3.3 A |
+| Limit | -30 % | 4.2 A |
+| 12-21 run that snapped T3 | -46 % | 5.3 A |
+
+On the 12-21 run the load check trips at 121.62 s (the first bad ramp, 38 s
+before the break) and the Z push check at 159.42 s. The cutter snapped at
+159.72 s. No other log trips. A Z limit of -20 % still gives no false trip; -15 %
+does. A current limit of 3.5 A gives none; 3.0 A does.
+
+**What it cannot do.** It would not have caught the 12-17 weld, where ramp load
+only crept from 2.9 to 3.4 A. The VFD current updates about every 0.3 s, so only
+the Z push check is fast, and 0.3 s of warning may not save a cutter. The limits
+come from few cuts, all with a 1/4 in cutter: a big drill or cutter may push
+past 30 % legitimately.
 
 ## Checking it
 
