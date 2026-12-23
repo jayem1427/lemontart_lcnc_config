@@ -88,7 +88,7 @@ with `launch-tpnext.sh`. Its INI has keys that stock 2.9 doesn't understand:
 ```ini
 [TRAJ]
 TPMOD = tpnextmod
-PLANNER_TYPE = 1
+PLANNER_TYPE = 0      # 0 = trapezoidal (default since 2026-12-22), 1 = jerk-limited
 MAX_LINEAR_JERK = 30000.0
 DEFAULT_LINEAR_JERK = 30000.0
 # ...and MAX_JERK in each [AXIS_*] / [JOINT_*]
