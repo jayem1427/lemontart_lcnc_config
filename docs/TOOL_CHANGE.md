@@ -71,7 +71,7 @@ halfway through a change.
 4. **Tool-load spot.** Check that G53 X270 Y100 is a good place to change
    tools on your machine. To move it, edit `#<tool_load_x_coords>` /
    `#<tool_load_y_coords>` in `tool_touch_off.ngc`, and the same numbers in
-   `go_to_g30.ngc` and `abort_tool_change.ngc`.
+   `abort_tool_change.ngc` (`go_to_g30.ngc` no longer goes there: it parks).
 
 Then air-test with the spindle off: `T3 M600`, jog away, `T9 M600`, `T10 M600`.
 Each one should stop at the load spot, show the dialog, then probe.
@@ -180,7 +180,7 @@ routine it:
 |------|------|
 | `m600.ngc` | The `M600` remap. Records the requested tool and calls `tool_touch_off` |
 | `tool_touch_off.ngc` | The whole sequence: park, dialog, probe, write length |
-| `go_to_g30.ngc` | Z-first move to the tool-load spot |
+| `go_to_g30.ngc` | Probe Basic's **GO TO G30** button. Since 2026-12-23 it **parks** (issue #80): spindle and coolant off, Z to G53 Z0, then X Y to the taught JOB PARK (`#5593 #5594`, or the INI park if not taught). Old tool-load move kept in its `REVERT:` block |
 | `abort_tool_change.ngc` | Dialog ABORT: `G49`, retract, park |
 | `on_abort.ngc` | Main Stop/abort: spindle and coolant off, laser mux off, restore `G43`. **No motion**: the machine may already be disabled |
 | `restore_tool_length.ngc` | `G43 H#5400` when a measured tool is loaded |

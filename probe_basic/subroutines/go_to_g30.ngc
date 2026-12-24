@@ -1,13 +1,42 @@
 o<go_to_g30> sub
-;Version date: 2026-07-09
-; Tool-load / collet-change position (G53). Setter stays on #5181-#5183.
-; Z clears first, then XY, then Z to load height.
+; Probe Basic's GO TO G30 button. Since 2026-12-23 it PARKS (Jon): Z to the top
+; (G53 Z0), then X Y to the taught JOB PARK #5593 #5594, the same spot the end
+; of a job parks at (park_after_job.ngc). Not taught (both 0): the INI park,
+; [JOINT_0]HOME / [JOINT_1]HOME. Spindle and coolant off first (M5 M9). Unlike
+; the end-of-job park it ignores #5595 (that switch is for jobs). GitHub issue #80.
+; Refuses Y below 5 (Y home switch holds the shared Y/Z home bus closed) and
+; anything outside the soft limits: then it only lifts Z and says why.
 
 M73 (save caller state in current call context, restore on return or endsub)
 G90
+
+; ---- START REVERT: GO TO G30 = PARK (2026-12-23) ----
+; To go back to the tool-load spot, delete this block and un-comment the three
+; lines under OLD below.
+M5
+M9
 G53 G0 Z0
-G53 G0 X270 Y100
-G53 G0 Z0
+#<x> = #5593
+#<y> = #5594
+o100 if [[#<x> EQ 0] AND [#<y> EQ 0]]
+  #<x> = #<_ini[joint_0]home>
+  #<y> = #<_ini[joint_1]home>
+o100 endif
+o110 if [#<y> LT 5]
+  (MSG, Park: Y park below 5 would hold the home bus closed - XY move skipped)
+  o<go_to_g30> return
+o110 endif
+o120 if [[#<x> LT #<_ini[axis_x]min_limit>] OR [#<x> GT #<_ini[axis_x]max_limit>] OR [#<y> LT #<_ini[axis_y]min_limit>] OR [#<y> GT #<_ini[axis_y]max_limit>]]
+  (MSG, Park: park XY is outside the soft limits - XY move skipped)
+  o<go_to_g30> return
+o120 endif
+G53 G0 X#<x> Y#<y>
+; ---- END REVERT: GO TO G30 = PARK ----
+
+; OLD (until 2026-12-23): tool-load / collet-change position, same as M600's park.
+; G53 G0 Z0
+; G53 G0 X270 Y100
+; G53 G0 Z0
 
 o<go_to_g30> endsub
 
