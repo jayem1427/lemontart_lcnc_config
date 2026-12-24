@@ -2,7 +2,7 @@
 (version: 0.2)
 (date: 2026-08-12)
 (Unload spindle: park at tool-load XY, then clear tool in software.)
-(Park matches go_to_g30 / abort_tool_change / tool_touch_off — G53 X270 Y100.)
+(Park matches abort_tool_change / tool_touch_off — G53 X289.5 Y29.1388, moved 2026-12-23.)
 ; Called from the ATC and tool pages
 
 o<unload_spindle> sub
@@ -16,7 +16,7 @@ o<unload_spindle> sub
 
     (Z clear first so XY traverse is safe, then park XY)
     G53 G0 Z0
-    G53 G0 X270 Y100
+    G53 G0 X289.5 Y29.1388
 
     (clear loaded tool in software)
     M61 Q0
