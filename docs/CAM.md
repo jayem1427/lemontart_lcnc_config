@@ -43,7 +43,7 @@ then rapids X and Y to the **job park** position so the part is easy to reach:
   X 0 Y 10).
 - `#5595 = 0` turns the XY move off (Z up only) without re-posting.
 
-Probe Basic's **GO TO G30** button goes to the same park position any time (spindle and coolant off, Z up first; issue #80).
+Probe Basic's **PARK** button (Probe Basic's GO TO G30, relabelled) goes to the same park position any time (spindle and coolant off, Z up first; issue #80).
 It refuses to park Y below 5 (the Y home switch would hold the shared Y/Z home
 bus closed and break the next Z home) or outside the soft limits; it then only
 raises Z and says why. Stop / abort never parks: `on_abort.ngc` must not move

@@ -84,6 +84,9 @@ class UserTab(QWidget):
         # START REVERT: HIDE_TABS - runs once the event loop starts, after every tab is added
         QTimer.singleShot(0, self._hide_tabs)
         # END REVERT: HIDE_TABS
+        # START REVERT: PARK BUTTON LABEL (2026-12-23, issue #80)
+        QTimer.singleShot(0, self._rename_park_button)
+        # END REVERT: PARK BUTTON LABEL
 
     # START REVERT: HIDE_TABS
     def _hide_tabs(self):
@@ -116,6 +119,27 @@ class UserTab(QWidget):
         if wanted - hidden:
             LOG.warning("HIDE_TABS: no tab named %s", ", ".join(sorted(wanted - hidden)))
     # END REVERT: HIDE_TABS
+
+    # START REVERT: PARK BUTTON LABEL (2026-12-23, issue #80)
+    def _rename_park_button(self):
+        """Probe Basic's GO TO G30 button runs go_to_g30.ngc, which now parks.
+
+        The label lives in Probe Basic's own probe_basic.ui (system package), so
+        it is changed here at startup instead of editing that file.
+        """
+        try:
+            from qtpy.QtWidgets import QApplication, QAbstractButton
+            found = 0
+            for top in QApplication.topLevelWidgets():
+                for btn in top.findChildren(QAbstractButton, "go_to_g30_button"):
+                    btn.setText("PARK")
+                    btn.setToolTip("Spindle and coolant off, Z to the top, then X Y to JOB PARK")
+                    found += 1
+            if not found:
+                LOG.warning("PARK label: go_to_g30_button not found")
+        except Exception as exc:
+            LOG.warning("PARK label: %s", exc)
+    # END REVERT: PARK BUTTON LABEL
 
     def showEvent(self, event):
         """Build the remembered page the first time MORE itself is opened, not at startup."""
