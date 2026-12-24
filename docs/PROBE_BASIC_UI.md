@@ -3,7 +3,7 @@
 [Probe Basic](https://github.com/kcjengr/probe_basic) 0.6.6 is the UI. This
 page covers what's different from a stock install: INI display settings, a
 custom DRO with a **SET Z** shortcut, a tool-change dialog with an **ABORT**
-button, five custom tabs, and a few fixes to Probe Basic's own macros.
+button, five custom tabs, a work offset warning, and a few fixes to Probe Basic's own macros.
 
 ---
 
@@ -18,6 +18,7 @@ button, five custom tabs, and a few fixes to Probe Basic's own macros.
 | `MAX_FEED_OVERRIDE` | `2.5` | 250 % instead of 200 % |
 | `USER_TABS_PATH` | `probe_basic/user_tabs/` | Custom tabs |
 | `HIDE_TABS` | `SETTINGS, STATUS, LASER SETTER, USER` | Not a Probe Basic setting: the TEACH POINTS tab (`user_tabs/shop_hub/`) reads it and hides those main tabs to make room on the tab bar. Hidden, not deleted (the tab is still built). Use the tab's text as shown; delete a name and restart to get it back |
+| `WCS_GUARD` | `1` | Not a Probe Basic setting: turns the [WCS guard](#wcs-guard) banner on (`1`) or off (`0`). Restart Probe Basic after changing it |
 | `CONFIG_FILE` | `probe_basic/custom_config.yml` | Swaps in the custom tool-change dialog |
 
 `[TRAJ] AXES = 4` is required too. Probe Basic's go-to-zero / go-to-home
@@ -175,6 +176,41 @@ as "Bebas Kai", so the script maps the QSS's `BebasKai` to it). On the FFT
 shot the script puts the header chip and resonance text back to their
 pre-ANALYZE state after ANALYZE, so the verdict isn't shown. Re-run after
 changing a tab; never edit the PNGs by hand.
+
+---
+
+## WCS guard
+
+A big banner over the main screen when the loaded program's work offset
+(G54-G59.3) isn't the one active on the machine (issue #81). Op 1 and op 2
+share one work zero on the H67 jaws, so running a G54 program while the
+machine sits in G55 (after probing, or an older job) would cut in the wrong
+place.
+
+| Banner | When |
+|--------|------|
+| **Red, flashing**: WORK OFFSET MISMATCH, "Program G54 - machine G55" | The program's first work offset isn't the active one |
+| Amber: PROGRAM USES 2 WORK OFFSETS | Several offsets in the file and the first one is active |
+| Amber: NO WORK OFFSET IN PROGRAM | No G54-G59 in the file: it runs in whatever is active |
+
+- **When it checks:** when a file is loaded or reloaded (a re-posted file is
+  picked up by its new timestamp), and four times a second against the active
+  offset, so MDI `G55`, probing or Teach Points SET clear or raise it at once.
+- **Hidden while a program or MDI runs.** The program selects its own offsets
+  as it goes.
+- **Tap the banner to hide it.** It comes back on the next load or offset change.
+- **What counts:** G54-G59, G59.1, G59.2, G59.3 words. Comments `( )` and `;`,
+  `o<name>` / `#<name>` names, G54.1 and values like `X54` don't. Offsets set
+  inside a called subroutine file aren't seen.
+- **Code:** `probe_basic/wcs_guard/` (`wcs_scan.py` does the scan and the
+  verdict, `wcs_guard.py` the banner). The TEACH POINTS tab
+  (`user_tabs/shop_hub/shop_hub.py`, `REVERT: WCS GUARD`) starts it, because
+  every folder in `user_tabs/` becomes a tab. It reads `linuxcnc.stat`
+  (`file`, `g5x_index`, `interp_state`); the scan runs on a worker thread.
+- **Off:** `[DISPLAY] WCS_GUARD = 0`, or delete the `REVERT: WCS GUARD`
+  blocks in `shop_hub.py`.
+- **Tests:** `python3 probe_basic/wcs_guard/test_wcs_scan.py` (no LinuxCNC or
+  Qt needed).
 
 ---
 
