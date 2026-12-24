@@ -7,7 +7,8 @@ o<go_to_g30> sub
 ; Refuses Y below 5 (Y home switch holds the shared Y/Z home bus closed) and
 ; anything outside the soft limits: then it only lifts Z and says why.
 
-M73 (save caller state in current call context, restore on return or endsub)
+; No M73 here: it would restore the spindle and coolant state at endsub and
+; undo the M5 M9 below. G90 stays set afterwards (G53 moves need it anyway).
 G90
 
 ; ---- START REVERT: GO TO G30 = PARK (2026-12-23) ----
