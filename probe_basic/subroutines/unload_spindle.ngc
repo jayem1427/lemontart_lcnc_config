@@ -8,7 +8,8 @@
 o<unload_spindle> sub
     o<400> if [#<_task> EQ 1]
 
-    M73
+    ; No M73: its auto-restore at endsub would turn the spindle/coolant back on
+    ; after the M5 M9 below (removed 2026-12-23). G90/G40 stay set afterwards.
     M5
     M9
     G90
