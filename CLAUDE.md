@@ -145,7 +145,7 @@ their own machine: plain language, short sections, real values from the config.
   Any other tool → toolsetter only. `M62 P0` switches `motion.probe-input` over to the laser
   for G38, and `M63 P0` restores it. Wrap **only** the G38 moves in M62.
 - **Tool change:** `REMAP=M600` runs `tool_touch_off.ngc` (TooTall18T-derived). It parks at
-  **G53 X270 Y100 Z0**, shows a custom OK dialog (green Resume / red ABORT),
+  **G53 X289.5 Y29.1388 Z0** (moved 2026-12-23, was X270 Y100; also in `abort_tool_change.ngc` and `unload_spindle.ngc`), shows a custom OK dialog (green Resume / red ABORT),
   then probes on the setter at `#5181–5183`. If the same tool is already in the
   spindle it just applies `G43` and returns. Built-in M6 motion is off. Tool-length Z must come out positive.
 - **Spindle:** M3/M4 are swapped in `custom.hal` (VFD wiring). On this machine

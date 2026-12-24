@@ -12,7 +12,7 @@ and carries on. It's based on
 ## What happens on `T3 M600`
 
 ```
-retract Z to G53 Z0  →  stop spindle  →  move to tool-load spot (G53 X270 Y100)
+retract Z to G53 Z0  →  stop spindle  →  move to tool-load spot (G53 X289.5 Y29.1388)
   →  "change tool" dialog  →  you swap the cutter and press RESUME
   →  move over the setter  →  probe down (G38)  →  write length to tool table
   →  G43 H3  →  retract  →  program continues
@@ -68,7 +68,7 @@ halfway through a change.
    (issue #66).
 3. **Probe feeds and clearances.** Set them on the Tool Setter screen and press
    **UPDATE**.
-4. **Tool-load spot.** Check that G53 X270 Y100 is a good place to change
+4. **Tool-load spot.** Check that G53 X289.5 Y29.1388 (this mill since 2026-12-23; was X270 Y100) is a good place to change
    tools on your machine. To move it, edit `#<tool_load_x_coords>` /
    `#<tool_load_y_coords>` in `tool_touch_off.ngc`, and the same numbers in
    `abort_tool_change.ngc` (`go_to_g30.ngc` no longer goes there: it parks).

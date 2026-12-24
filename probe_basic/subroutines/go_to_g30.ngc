@@ -34,9 +34,10 @@ o120 endif
 G53 G0 X#<x> Y#<y>
 ; ---- END REVERT: GO TO G30 = PARK ----
 
-; OLD (until 2026-12-23): tool-load / collet-change position, same as M600's park.
+; OLD (until 2026-12-23): tool-load / collet-change position, same as M600's park
+; (moved to X289.5 Y29.1388 on 2026-12-23).
 ; G53 G0 Z0
-; G53 G0 X270 Y100
+; G53 G0 X289.5 Y29.1388
 ; G53 G0 Z0
 
 o<go_to_g30> endsub

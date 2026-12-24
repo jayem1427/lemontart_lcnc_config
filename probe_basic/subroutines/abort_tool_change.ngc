@@ -16,7 +16,7 @@ G40
 G49
 
 G53 G0 Z0
-G53 G0 X270 Y100
+G53 G0 X289.5 Y29.1388
 G53 G0 Z0
 
 o<abort_tool_change> endsub

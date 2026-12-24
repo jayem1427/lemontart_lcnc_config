@@ -104,8 +104,9 @@ o<setter_z_home> endif
 ; SETTER-Z-AT-HOME END
 
 ; Manual collet / tool-load position (G53) — separate from setter so M600 pauses here, then moves to setter to probe
-#<tool_load_x_coords> = 270.0
-#<tool_load_y_coords> = 100.0
+; Moved 2026-12-23 (was X270 Y100). Same numbers in abort_tool_change.ngc and unload_spindle.ngc.
+#<tool_load_x_coords> = 289.5
+#<tool_load_y_coords> = 29.1388
 #<tool_load_z_coords> = 0.0
 
 ; Harden: refuse unset setter coords (either axis near zero means not taught)
