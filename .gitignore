@@ -75,13 +75,10 @@ logs/laser_hits/**/*.csv
 !logs/metrology/**/
 !logs/metrology/**/*.csv
 
-# Signal logs picked for offline analysis are committed compressed.
-# REVERT: paused 2026-12-23 (Jon: stop committing logs for now). New logs stay local;
-# logs already in git stay tracked. To resume, uncomment the two lines below.
-# !logs/signals/*.csv.gz
-# !logs/signals/*.summary.txt
-logs/signals/*.csv.gz
-logs/signals/*.summary.txt
+# Signal logs picked for offline analysis are committed compressed
+# (paused 2026-12-23, resumed 2026-12-24 at Jon's request)
+!logs/signals/*.csv.gz
+!logs/signals/*.summary.txt
 
 # Clunk / EtherCAT timing captures: committed compressed (plots, reports kept as-is)
 !logs/clunk/*.csv.gz
