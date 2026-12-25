@@ -219,6 +219,26 @@ banner therefore always lists the offsets the program uses with their X Y Z.
 - **Tests:** `python3 probe_basic/wcs_guard/test_wcs_scan.py` (no LinuxCNC or
   Qt needed).
 
+
+## Remote load
+
+`scripts/pb_load.py "<file>.ngc"` loads a G-code file into the running Probe
+Basic **the same way its file browser does** (qtpyvcp `program_actions.load`),
+so the program name, text and backplot on screen show what will run. Added
+2026-12-24 after a file opened from a script with `linuxcnc.command().program_open()`
+was loaded in the task while the screen still showed the old program.
+
+- **How:** the script writes `probe_basic/remote_load/.load_request.json`; the
+  watcher inside Probe Basic (`probe_basic/remote_load/remote_load.py`, started by
+  the TEACH POINTS tab, `REVERT: REMOTE LOAD` in `user_tabs/shop_hub/shop_hub.py`)
+  checks it twice a second, loads the file and writes `.load_result.json`. The
+  script prints `LOADED:` / `REFUSED: <why>` / `NO ANSWER`.
+- **Refuses** while a program runs, is paused or MDI is busy; files that don't
+  exist, aren't `.ngc`/`.nc`/`.tap`, or are outside `[DISPLAY]PROGRAM_PREFIX`
+  (`nc_files/`). It never starts a program: Cycle Start stays manual.
+- **Off:** `[DISPLAY] REMOTE_LOAD = 0` (restart Probe Basic), or delete the
+  `REVERT: REMOTE LOAD` blocks. Needs a Probe Basic restart after it's added.
+
 ---
 
 ## Local fixes to Probe Basic macros
