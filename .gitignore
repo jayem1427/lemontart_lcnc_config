@@ -92,3 +92,5 @@ logs/laser_hits/**/*.csv
 /ethercat_mill_stock.hal
 # Remote load request/answer files (probe_basic/remote_load/)
 probe_basic/remote_load/.load_*
+# Analysis tables in job folders are kept
+!logs/jobs/**/*.csv
