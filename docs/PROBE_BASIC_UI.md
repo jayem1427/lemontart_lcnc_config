@@ -182,31 +182,38 @@ changing a tab; never edit the PNGs by hand.
 ## WCS guard
 
 A big banner over the main screen when the loaded program's work offset
-(G54-G59.3) isn't the one active on the machine (issue #81). Op 1 and op 2
-share one work zero on the H67 jaws, so running a G54 program while the
-machine sits in G55 (after probing, or an older job) would cut in the wrong
-place.
+(G54-G59.3) needs a second look (issue #81). A program that contains `G54`
+switches the machine to G54 by itself, so what actually cuts in the wrong place
+is an offset with the wrong **values**, or a program with no offset at all. The
+banner therefore always lists the offsets the program uses with their X Y Z.
 
 | Banner | When |
 |--------|------|
-| **Red, flashing**: WORK OFFSET MISMATCH, "Program G54 - machine G55" | The program's first work offset isn't the active one |
+| **Red, flashing**: NO WORK OFFSET IN PROGRAM | No G54-G59 in the file: it runs in whatever is active (shown with its values) |
+| **Red, flashing**: G56 NOT SET | An offset the program uses is all zeros |
+| **Red, steady**: PROGRAM SWITCHES TO G54, "You are in G55. Did you probe / set the right one?" | The program starts in another offset than the active one |
 | Amber: PROGRAM USES 2 WORK OFFSETS | Several offsets in the file and the first one is active |
-| Amber: NO WORK OFFSET IN PROGRAM | No G54-G59 in the file: it runs in whatever is active |
 
+- **Values:** the active offset is read live from `linuxcnc.stat`; the others
+  from `linuxcnc.var` every 2 s. LinuxCNC only writes that file on an interpreter
+  sync (mode change, abort, exit), so a value set a moment ago can lag until then.
+  An offset missing from the file shows "values unknown" and is not treated as unset.
 - **When it checks:** when a file is loaded or reloaded (a re-posted file is
   picked up by its new timestamp), and four times a second against the active
   offset, so MDI `G55`, probing or Teach Points SET clear or raise it at once.
-- **Hidden while a program or MDI runs.** The program selects its own offsets
-  as it goes.
-- **Tap the banner to hide it.** It comes back on the next load or offset change.
+- **Hidden while a program or MDI runs** (or is paused).
+- **Tap the banner to hide it.** It comes back when the file, the active offset
+  or the warning itself changes (e.g. an offset re-probed).
 - **What counts:** G54-G59, G59.1, G59.2, G59.3 words. Comments `( )` and `;`,
   `o<name>` / `#<name>` names, G54.1 and values like `X54` don't. Offsets set
   inside a called subroutine file aren't seen.
-- **Code:** `probe_basic/wcs_guard/` (`wcs_scan.py` does the scan and the
-  verdict, `wcs_guard.py` the banner). The TEACH POINTS tab
-  (`user_tabs/shop_hub/shop_hub.py`, `REVERT: WCS GUARD`) starts it, because
-  every folder in `user_tabs/` becomes a tab. It reads `linuxcnc.stat`
-  (`file`, `g5x_index`, `interp_state`); the scan runs on a worker thread.
+- **Not done:** no Cycle Start confirmation; it only warns. If the file
+  changes on disk (Syncthing) without a reload, the banner describes the new
+  file while LinuxCNC still has the old one.
+- **Code:** `probe_basic/wcs_guard/` (`wcs_scan.py` does the scan, the
+  `linuxcnc.var` read and the verdict; `wcs_guard.py` the banner). The TEACH
+  POINTS tab (`user_tabs/shop_hub/shop_hub.py`, `REVERT: WCS GUARD`) starts it,
+  because every folder in `user_tabs/` becomes a tab.
 - **Off:** `[DISPLAY] WCS_GUARD = 0`, or delete the `REVERT: WCS GUARD`
   blocks in `shop_hub.py`.
 - **Tests:** `python3 probe_basic/wcs_guard/test_wcs_scan.py` (no LinuxCNC or

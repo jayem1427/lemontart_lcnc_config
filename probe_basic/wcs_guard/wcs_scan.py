@@ -22,8 +22,9 @@ _PAREN = re.compile(r"\([^)]*\)?")      # LinuxCNC comments do not nest; an uncl
 _NAMED = re.compile(r"<[^>]*>")          # o<go_g54> call, #<_g54>: names, not G words
 _SPACE = re.compile(r"\s+")
 
-MISMATCH = "mismatch"
-NOTICE = "notice"
+DANGER = "danger"        # can cut in the wrong place: no offset in the program, or it is unset
+MISMATCH = "mismatch"    # the program switches to another offset than the active one
+NOTICE = "notice"        # several offsets, first one active
 
 
 def index_for(number):
@@ -74,25 +75,79 @@ def scan_file(path):
         return scan_lines(fh)
 
 
-def verdict(used, active):
+def offsets_from_var(path):
+    """{index: (x, y, z)} for G54-G59.3 from linuxcnc.var; {} if unreadable.
+
+    LinuxCNC only writes the file on an interpreter sync, so values can be a
+    little stale; the active offset is taken live from linuxcnc.stat instead.
+    """
+    vals = {}
+    try:
+        with open(path, "r", encoding="ascii", errors="replace") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) >= 2:
+                    try:
+                        vals[int(parts[0])] = float(parts[1])
+                    except ValueError:
+                        pass
+    except OSError:
+        return {}
+    out = {}
+    for idx in NAMES:
+        base = 5201 + 20 * idx          # G54 = 5221..5223, G55 = 5241.., G59.3 = 5381..
+        if base in vals:
+            out[idx] = (vals.get(base, 0.0), vals.get(base + 1, 0.0), vals.get(base + 2, 0.0))
+    return out
+
+
+def is_unset(xyz):
+    return xyz is not None and all(abs(v) < 1e-6 for v in xyz)
+
+
+def describe(idx, offsets, active):
+    """'G54  X 222.048  Y 165.166  Z -96.686' (+ 'NOT SET' / '(active)')."""
+    xyz = (offsets or {}).get(idx)
+    text = NAMES.get(idx, "G5x #%s" % idx)
+    if xyz is None:
+        text += "  (values unknown)"
+    elif is_unset(xyz):
+        text += "  NOT SET (0, 0, 0)"
+    else:
+        text += "  X %.3f  Y %.3f  Z %.3f" % xyz
+    if idx == active:
+        text += "  (active)"
+    return text
+
+
+def verdict(used, active, offsets=None):
     """What to show for a program using `used` (list of indexes) with `active` selected.
 
-    None when they agree; otherwise (level, title, detail) with level MISMATCH
-    (program starts in another offset) or NOTICE (no offset in the program, or
-    several offsets of which the first is the active one).
+    offsets: {index: (x, y, z)} (G53 mm) for the offsets that are known; the
+    active one should be live from linuxcnc.stat. Returns None when all is
+    well, else (level, title, detail):
+      DANGER   no G5x word in the program (it runs in whatever is active), or an
+               offset it uses is unset (all zero)
+      MISMATCH the program starts in another offset than the active one. The
+               program switches by itself, so this asks whether the right one
+               was probed or set
+      NOTICE   several offsets, the first is the active one
+    The detail lists every offset involved with its values, one per line.
     """
+    offsets = offsets or {}
     act = NAMES.get(active, "G5x #%s" % active)
     if not used:
-        return (NOTICE, "NO WORK OFFSET IN PROGRAM",
-                "No G54-G59 in the file: it runs in %s, the active one" % act)
-    names = ", ".join(NAMES[i] for i in used)
+        return (DANGER, "NO WORK OFFSET IN PROGRAM",
+                "It runs in whatever is active:\n" + describe(active, offsets, active))
+    unset = [i for i in used if is_unset(offsets.get(i))]
+    lines = "\n".join(describe(i, offsets, active) for i in used)
+    if unset:
+        names = ", ".join(NAMES[i] for i in unset)
+        return (DANGER, "%s NOT SET" % names,
+                "The program uses an offset that is all zeros:\n" + lines)
     if used[0] != active:
-        if len(used) == 1:
-            return (MISMATCH, "WORK OFFSET MISMATCH",
-                    "Program %s  -  machine %s" % (names, act))
-        return (MISMATCH, "WORK OFFSET MISMATCH",
-                "Program starts in %s (uses %s)  -  machine %s" % (NAMES[used[0]], names, act))
+        return (MISMATCH, "PROGRAM SWITCHES TO %s" % NAMES[used[0]],
+                "You are in %s. Did you probe / set the right one?\n%s" % (act, lines))
     if len(used) > 1:
-        return (NOTICE, "PROGRAM USES %d WORK OFFSETS" % len(used),
-                "%s  -  machine %s" % (names, act))
+        return (NOTICE, "PROGRAM USES %d WORK OFFSETS" % len(used), lines)
     return None
