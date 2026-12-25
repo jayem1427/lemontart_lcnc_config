@@ -93,6 +93,21 @@ arcs, or program at the wall), and use a smaller helix pitch.
 - **Drill a starting hole in each of the four counterbores** before the helix,
   so the endmill doesn't have to ramp into solid material.
 
+## Field notes (Jon, 2026-12-24): OP2 threads
+
+- **OP2-7 M4x0.7 thread (T17, 3 mm single-tooth thread mill) came out just a
+  smidge too tight.** The bolt goes through after cleaning the thread and
+  running a test bolt through it. Program: `jam to the rescue.ngc`, restarted
+  from T17 (`jam to the rescue - from T17 thread mill.ngc`).
+- The log shows it isn't the machine: the drives tracked all three thread
+  helixes within about 0.02 mm, and the path ran about 0.01 mm *big*, which
+  would loosen the thread, not tighten it. Suspect the cutter's real size (T17's
+  2.4 mm diameter is the catalogue value, not measured), thread-mill deflection,
+  or the pitch-diameter setting. Next time: +0.02–0.05 mm on the thread
+  diameter offset in Fusion, or a spring pass.
+- Y torque peaked at 48 % this run (80 % before the ball-nut bolts were
+  tightened), but acceleration was also cut to 0.15 g in between.
+
 ## Files
 
 - G-code: `OP1 pocket side helix model.ngc` (full post) and the two restart
