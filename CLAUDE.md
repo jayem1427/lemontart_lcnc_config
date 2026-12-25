@@ -308,6 +308,17 @@ their own machine: plain language, short sections, real values from the config.
   and the uneven chamfer. The encoder logs looked perfect because the play is after the motor.
   Y also ran much higher torque than X before the fix; compare after.
   Notes: `logs/jobs/20261222_op1_counterbores_ellipse/README.md`.
+- **Added 2026-12-23/24 (all on `dev-main`):**
+  - **PARK button** (Probe Basic's GO TO G30, relabelled at startup by `shop_hub.py`): M5 M9, `G53 Z0`,
+    then JOB PARK `#5593/#5594` (`go_to_g30.ngc`, issue #80). Not yet pressed on the machine.
+  - **WCS guard** (`probe_basic/wcs_guard/`, issue #81): banner listing the program's offsets with X Y Z;
+    flashing red for no G5x / unset offset, steady red for a mismatch. Mismatch banner passed on the machine 12-24.
+  - **Remote load:** `python3 scripts/pb_load.py "<file>"` loads a program into Probe Basic like its file
+    browser. Use it instead of `linuxcnc.command().program_open()`, whose screen doesn't follow. Never start programs.
+  - **Stall guard** stops the feed, aborts and lifts Z to `G53 Z0` on a trip (`stall_guard.hal`, `scripts/stall_guard.py`,
+    `REVERT: STALL RETRACT`). Never seen trip on the machine yet.
+  - Probe screen search feed `#3016` = 800 mm/min (slow measuring touch `#3015` = 50). MQL all-tools recipe
+    `iwp023 mql` = 1.1 Hz / 10.2 %.
 - **Session 2026-12-17 (state left on the machine):**
   - **A part is still clamped in the H67 vise.** `OP1 pocket side.ngc` was stopped at line 6187
     (OP1-2 Outside rough, T3, tip at G54 Z0.5) after chip welding: not enough MQL at

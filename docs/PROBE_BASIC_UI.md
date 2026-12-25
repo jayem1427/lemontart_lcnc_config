@@ -181,6 +181,9 @@ changing a tab; never edit the PNGs by hand.
 
 ## WCS guard
 
+**Checked on the machine 2026-12-24:** loading a program with the wrong work
+offset active raised the banner as intended.
+
 A big banner over the main screen when the loaded program's work offset
 (G54-G59.3) needs a second look (issue #81). A program that contains `G54`
 switches the machine to G54 by itself, so what actually cuts in the wrong place
