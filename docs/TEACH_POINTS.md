@@ -47,14 +47,17 @@ ever gets overwritten, make G54 active, tap H67 LEFT, **SET G5x**.
 
 **G55 is the work offset for the Inception vise** (set 2026-12-17, re-set
 2026-12-23), saved in fixture **INCEPTION** (`#5596 #5597 #5598`):
-X 222.9720, Y 162.9762, Z −108.3047 (G53 mm).
+X 223.4315, Y 165.4948, Z −108.2843 (G53 mm; re-probed 2026-12-24 after the Y ball-nut
+bolts were tightened: bore centre with the touch probe, Z with T99 on the jaw top, 0.020 mm
+above the T3 touch-off of 12-23).
 
-- **X0 Y0 is the centre of the part** (2026-12-23, jogged by Jon with T3). Until
+- **X0 Y0 is the centre of the part / bore** (first jogged by Jon with T3 on 2026-12-23 at
+  X 222.9720 Y 162.9762; re-probed 2026-12-24). Until
   then it was the back right corner of the fixed jaw, X 260.7079 Y 195.6527, which
   is 37.74 mm in +X and 32.68 mm in +Y from the new centre.
 - **Z0 is the top of the Inception vise's jaw** (T3's tip, length 23.7223,
   touched on it; was −108.3711). **The part bottom sits 3.4 mm below the jaw top**,
-  at G55 Z−3.4 (G53 Z −111.7047). In CAM: stock bottom at Z−3.4 in this WCS.
+  at G55 Z−3.4 (G53 Z −111.6843). In CAM: stock bottom at Z−3.4 in this WCS.
 - **Plan for this part:** the CAM is split into two setups. Setup 1 mills the hat
   down using this G55. Setup 2 probes the centre of the bore and runs the rest of
   the ops from that probed centre.
@@ -102,7 +105,7 @@ a macro. Values are the ones committed in the repo, in machine (G53) mm.
 | Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
 | Tool Load | `tool_touch_off.ngc  #<tool_load_x/y/z_coords>` | Edit the three numbers in the macro | M600: where the spindle waits for you to swap the tool | XY Z | X 289.500  Y 29.139  Z 0.000 |
-| Setter | `#5181 #5182 #5183  (G30)` | Jog over the setter, Tool page: SET TOOL TOUCH OFF POS (G30.1) | M600 length probe (X Y only, probes down from G53 Z0) | XY Z | X 275.231  Y 240.451  Z 0.000 |
+| Setter | `#5181 #5182 #5183  (G30)` | Jog over the setter, Tool page: SET TOOL TOUCH OFF POS (G30.1) | M600 length probe (X Y only, probes down from G53 Z0), GO TO G30 | XY Z | X 275.231  Y 240.451  Z 0.000 |
 | Nose Zero | `#3010` | Cutter over the setter, Tool page: PROBE SPINDLE NOSE ZERO (measures from G53 Z0); then re-measure every tool | M600: tool length = trip height - this |  | Z 102.2019 |
 | G28 | `#5161 #5162 #5163  (G28)` | MDI G28.1 at the spot (unused here: GO TO HOME goes to the park position) | G28 in a program | XY Z | not set |
 
@@ -133,17 +136,17 @@ a macro. Values are the ones committed in the repo, in machine (G53) mm.
 | Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
 | Left 52Mm Plate, H67 Jaws Along Y | `#5590 #5591 #5592` | Probe its zero into a work offset, make that offset active, then SAVE | SET copies it into the active work offset | XY Z | X 97.430  Y 142.159  Z -74.129 |
-| Inception Vise, Part Centre, Z Jaw Top | `#5596 #5597 #5598` | Probe its zero into a work offset, make that offset active, then SAVE | SET copies it into the active work offset | XY Z | X 222.972  Y 162.976  Z -108.305 |
+| Inception Vise, Part Centre, Z Jaw Top | `#5596 #5597 #5598` | Probe its zero into a work offset, make that offset active, then SAVE | SET copies it into the active work offset | XY Z | X 223.432  Y 165.495  Z -108.284 |
 
 ## Work Offsets (G53 mm)
 
 | Point | Code | How to teach it | Used by | Go to | Value in the repo |
 |---|---|---|---|---|---|
-| G54 | `#5221-#5223  (R #5230)` | Probe screen routines, SET Z, or G10 L2 P1 | Programs running in G54; vise stop if selected | XY Z | X 97.430  Y 142.159  Z -96.559 |
-| G55 | `#5241-#5243  (R #5250)` | Probe screen routines, SET Z, or G10 L2 P2 | Programs running in G55; vise stop if selected | XY Z | X 222.972  Y 162.976  Z -108.305 |
+| G54 | `#5221-#5223  (R #5230)` | Probe screen routines, SET Z, or G10 L2 P1 | Programs running in G54; vise stop if selected | XY Z | X 222.048  Y 165.166  Z -96.686 |
+| G55 | `#5241-#5243  (R #5250)` | Probe screen routines, SET Z, or G10 L2 P2 | Programs running in G55; vise stop if selected | XY Z | X 223.432  Y 165.495  Z -108.284 |
 | G56 | `#5261-#5263  (R #5270)` | Probe screen routines, SET Z, or G10 L2 P3 | Programs running in G56; vise stop if selected | XY Z | X 223.253  Y 175.778  Z -94.940 |
 | G57 | `#5281-#5283  (R #5290)` | Probe screen routines, SET Z, or G10 L2 P4 | Programs running in G57; vise stop if selected | XY Z | not set |
-| G58 | `#5301-#5303  (R #5310)` | Probe screen routines, SET Z, or G10 L2 P5 | Programs running in G58; vise stop if selected | XY Z | not set |
+| G58 | `#5301-#5303  (R #5310)` | Probe screen routines, SET Z, or G10 L2 P5 | Programs running in G58; vise stop if selected | XY Z | X 0.000  Y 224.003  Z 0.000 |
 | G59 | `#5321-#5323  (R #5330)` | Probe screen routines, SET Z, or G10 L2 P6 | Programs running in G59; vise stop if selected | XY Z | not set |
 | G59.1 | `#5341-#5343  (R #5350)` | Probe screen routines, SET Z, or G10 L2 P7 | Programs running in G59.1 | XY Z | not set |
 | G59.2 | `#5361-#5363  (R #5370)` | Probe screen routines, SET Z, or G10 L2 P8 | Programs running in G59.2 | XY Z | not set |
