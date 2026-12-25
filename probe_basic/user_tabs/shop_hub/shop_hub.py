@@ -87,6 +87,22 @@ class UserTab(QWidget):
         # START REVERT: PARK BUTTON LABEL (2026-12-23, issue #80)
         QTimer.singleShot(0, self._rename_park_button)
         # END REVERT: PARK BUTTON LABEL
+        # START REVERT: WCS GUARD (issue #81) - work offset mismatch banner, probe_basic/wcs_guard/
+        QTimer.singleShot(0, self._start_wcs_guard)
+        # END REVERT: WCS GUARD
+
+    # START REVERT: WCS GUARD (issue #81)
+    def _start_wcs_guard(self):
+        """Load probe_basic/wcs_guard/wcs_guard.py and start it on the main window."""
+        try:
+            path = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir, "wcs_guard", "wcs_guard.py"))
+            spec = importlib.util.spec_from_file_location("wcs_guard", path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            self._wcs_guard = mod.install(self)
+        except Exception as exc:
+            LOG.warning("WCS GUARD: not started: %s", exc)
+    # END REVERT: WCS GUARD
 
     # START REVERT: HIDE_TABS
     def _hide_tabs(self):

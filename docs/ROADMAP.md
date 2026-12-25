@@ -23,6 +23,7 @@ UNSTICK; merge `dev-main` into it before testing).
 | 4 | Park after job (issue #76): post setting + `park_after_job.ngc`, JOB PARK teach point ([CAM.md](CAM.md)) | `dev-main` | Yes: XY rapid at the end of a job | Reload the post in Fusion |
 | 5 | Teach Points GO TO XY / GO TO Z and the H67 LEFT fixture; VISE ZERO wizard ([VISE_ZERO.md](VISE_ZERO.md)) | `dev-main` | Yes: rapids to taught spots, Z feeds, probing | T99, a 1-2-3 block; try GO TO buttons in the air first |
 | 6 | Camera probe tab (overhead camera, fiducials, SIMULATE mode) + two guarded probe macros | `dev-camera-probing` | Yes, probe moves. SIMULATE moves nothing | Nothing for SIMULATE; T99 for the macro tests; the webcam on the enclosure, 9 marks and `python3-opencv` for the rest |
+| 7 | WCS guard (issue #81): red banner when the loaded program's work offset isn't the active one ([PROBE_BASIC_UI.md](PROBE_BASIC_UI.md#wcs-guard)) | `wcs-mismatch-warning` | No | Load a G54 program with G55 active, then MDI `G54` |
 
 ### How to try one, and how to back out
 
