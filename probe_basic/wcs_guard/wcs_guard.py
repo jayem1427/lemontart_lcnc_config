@@ -6,8 +6,13 @@ offset (G54-G59.3) is not the one active on the machine (issue #81).
   on a worker thread (wcs_scan.py), so a big file never stalls the screen.
 - Re-checked four times a second against linuxcnc.stat: g5x_index (active
   offset), file (loaded program) and interp_state.
-- Red banner: the program starts in another offset than the active one.
-  Amber banner: no offset in the program, or several (first one is active).
+- Flashing red (DANGER): no G54-G59 in the program (it runs in whatever is
+  active), or an offset it uses is all zeros.
+  Steady red (MISMATCH): the program switches to another offset than the
+  active one; it asks whether the right one was probed / set.
+  Amber (NOTICE): several offsets, the first one is active.
+  Every banner lists the offsets with their X Y Z (active one live from
+  linuxcnc.stat, the others from linuxcnc.var, re-read every 2 s).
 - Hidden while a program or MDI runs. Tap the banner to hide it; it comes back
   on the next file load or offset change.
 
@@ -35,11 +40,13 @@ wcs_scan = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(wcs_scan)
 
 POLL_MS = 250
+VAR_EVERY = 8                                       # re-read linuxcnc.var every 8 polls (2 s)
 FLASH_MS = 600
 INTERP_IDLE = 1                                     # linuxcnc.INTERP_IDLE
 
 STYLE = {
-    wcs_scan.MISMATCH: dict(bg=("#c00000", "#ff1f1f"), fg="#ffffff", title=58, detail=32, h=0.30),
+    wcs_scan.DANGER: dict(bg=("#c00000", "#ff1f1f"), fg="#ffffff", title=58, detail=28, h=0.30),
+    wcs_scan.MISMATCH: dict(bg=("#c00000", "#c00000"), fg="#ffffff", title=48, detail=26, h=0.26),
     wcs_scan.NOTICE: dict(bg=("#e0a000", "#e0a000"), fg="#000000", title=34, detail=22, h=0.17),
 }
 
@@ -59,7 +66,7 @@ class Banner(QFrame):
         lay.setSpacing(2)
         self.title = QLabel()
         self.detail = QLabel()
-        self.hint = QLabel("TAP TO HIDE UNTIL THE NEXT LOAD OR OFFSET CHANGE")
+        self.hint = QLabel("TAP TO HIDE UNTIL THE FILE, THE OFFSET OR THIS WARNING CHANGES")
         for lbl in (self.title, self.detail, self.hint):
             lbl.setAlignment(Qt.AlignCenter)
             lbl.setWordWrap(True)
@@ -99,10 +106,13 @@ class Banner(QFrame):
 class WcsGuard(QObject):
     """Watches linuxcnc.stat and keeps the banner in step with it."""
 
-    def __init__(self, window, stat, scan=None, poll_ms=POLL_MS):
+    def __init__(self, window, stat, scan=None, poll_ms=POLL_MS, var_path=None):
         super(WcsGuard, self).__init__(window)
         self.window = window
         self.stat = stat
+        self.var_path = var_path
+        self._var = {}
+        self._var_count = 0
         self.scan = scan or wcs_scan.scan_file
         self.banner = Banner(window)
         self.banner.clicked.connect(self._dismiss)
@@ -128,6 +138,7 @@ class WcsGuard(QObject):
             self.stat.poll()
             path = self.stat.file or ""
             active = int(self.stat.g5x_index)
+            live = tuple(float(v) for v in self.stat.g5x_offset[:3])
             busy = int(self.stat.interp_state) != INTERP_IDLE
         except Exception as exc:
             LOG.debug("wcs_guard: stat poll failed: %s", exc)
@@ -144,15 +155,23 @@ class WcsGuard(QObject):
                 self._used = self._result[1]
                 self._result = None
 
-        state = (self._file_key, active)
+        if self.var_path and self._var_count % VAR_EVERY == 0:
+            self._var = wcs_scan.offsets_from_var(self.var_path)
+        self._var_count += 1
+        offsets = dict(self._var)
+        offsets[active] = live
+
+        v = None
+        if self._file_key is not None and self._used is not None:
+            v = wcs_scan.verdict(self._used, active, offsets)
+
+        # A tap hides the banner until anything in it changes: the file, the
+        # active offset, or the warning itself (e.g. an offset re-probed).
+        state = (self._file_key, active, v)
         if state != self._state:
             self._state = state
             if self._dismissed != state:
                 self._dismissed = None
-
-        v = None
-        if self._file_key is not None and self._used is not None:
-            v = wcs_scan.verdict(self._used, active)
         if v is None or busy or self._dismissed == state:
             self.banner.hide()
             return
@@ -187,7 +206,7 @@ class WcsGuard(QObject):
         self.banner.hide()
 
     def _flash(self):
-        if self.banner.isVisible() and self.banner.level == wcs_scan.MISMATCH:
+        if self.banner.isVisible() and self.banner.level == wcs_scan.DANGER:
             self.banner.flash()
 
     def _place(self):
@@ -224,7 +243,9 @@ def install(widget):
         if win is None:
             LOG.warning("wcs_guard: main window not found")
             return None
-        return WcsGuard(win, linuxcnc.stat())
+        ini_dir = os.path.dirname(os.environ["INI_FILE_NAME"])
+        var = ini.find("RS274NGC", "PARAMETER_FILE") or "linuxcnc.var"
+        return WcsGuard(win, linuxcnc.stat(), var_path=os.path.join(ini_dir, var))
     except Exception as exc:
         LOG.warning("wcs_guard: not started: %s", exc)
         return None
