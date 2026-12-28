@@ -126,3 +126,40 @@ Delete the `"group": "spindle"` channels. A missing pin just logs as empty.
 | `config/logging/signals.json` | Channel list and default rate |
 | `scripts/run_signal_logger.py`, `scripts/plot_signal_log.py` | Command-line logger and plotter |
 | `config/logging/example_session.csv` | Sample capture to try the plotter on |
+
+## Probe log
+
+Probe Basic writes probing results straight into the work offset and keeps no
+history, so you can't compare repeated runs afterwards. `scripts/probe_log.py`
+fixes that. `custom.hal` starts it with LinuxCNC (`REVERT: PROBE LOG` block) and
+it stops when LinuxCNC does. It only reads `linuxcnc.stat`: no HAL pins, no
+commands.
+
+It appends to `logs/probe/<date>_probe.csv`, one file per day:
+
+| Column | Meaning |
+|---|---|
+| `t` | Wall-clock time |
+| `kind` | `touch`: a G38 move finished. `offset`: the active G5x offset changed (a probing result) |
+| `macro` | Last Probe Basic probe macro started, e.g. `probe_rect_boss` |
+| `slow`, `fast`, `traverse` | Probe screen feeds in force (`#3015`, `#3016`, `#3017`), mm/min |
+| `tripped` | Touch rows: 1 = contact, 0 = miss |
+| `x`, `y`, `z` | Touch: machine position where the probe tripped. Offset: the new G5x offset |
+| `wcs` | 1 = G54 … 6 = G59 |
+
+The feeds and macro name come from the `touch_probe_param_update` and
+`o<probe_…> call` lines that Probe Basic writes to LinuxCNC's debug log
+(`/tmp/linuxcnc.debug.*`), so they show what the screen sent, not what the
+interpreter holds.
+
+To compare runs, probe the same feature several times (change the feeds between
+runs if you like), then:
+
+```bash
+source ~/src/linuxcnc-tpnext/scripts/rip-environment   # only needed for the live logger
+python3 scripts/probe_log.py --show                     # newest log
+python3 scripts/probe_log.py --show logs/probe/2026-12-27_probe.csv
+```
+
+It groups the offset results by macro and feeds and prints the range and
+standard deviation of X, Y and Z in µm.

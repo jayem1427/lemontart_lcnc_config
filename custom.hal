@@ -283,3 +283,10 @@ net pdnt.mode.is-manual                          => jog-unstick-logic.in-1
 net jog-stuck-raw       jog-unstick-logic.out    => jog-unstick-delay.in
 net jog-unstick         jog-unstick-delay.out    => motion.jog-stop
 # ---- END REVERT: JOG UNSTICK ----
+
+# ---- START REVERT: PROBE LOG (2026-12-27) ----
+# Logs every probe touch and every work-offset change to logs/probe/<date>_probe.csv
+# (scripts/probe_log.py, docs/SIGNAL_LOGGING.md (Probe log)). Read-only, no HAL pins; exits with LinuxCNC.
+# To remove: delete this block.
+loadusr python3 scripts/probe_log.py
+# ---- END REVERT: PROBE LOG ----
