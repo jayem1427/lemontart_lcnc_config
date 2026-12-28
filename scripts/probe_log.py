@@ -34,7 +34,7 @@ import linuxcnc
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(REPO, "logs", "probe")
-FIELDS = ["t", "kind", "macro", "slow", "fast", "traverse", "tripped", "x", "y", "z", "wcs"]
+FIELDS = ["t", "kind", "tool", "source", "macro", "slow", "fast", "traverse", "tripped", "x", "y", "z", "wcs"]
 
 
 class DebugTail:
@@ -99,7 +99,10 @@ def run():
                     break          # LinuxCNC has shut down
                 tail.poll()
                 base = [datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-4]]
-                tags = [tail.macro, tail.slow, tail.fast, tail.traverse]
+                tool = int(s.tool_in_spindle)
+                # T99 touches come from the probe screen; any other tool is M600 on the setter
+                source = "probe" if tool == 99 else "setter"
+                tags = [tool, source, tail.macro if source == "probe" else "", tail.slow, tail.fast, tail.traverse]
                 if was_probing and not s.probing:
                     p = s.probed_position
                     w.writerow(base + ["touch"] + tags + [int(bool(s.probe_tripped))]

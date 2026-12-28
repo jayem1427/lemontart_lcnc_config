@@ -141,7 +141,8 @@ It appends to `logs/probe/<date>_probe.csv`, one file per day:
 |---|---|
 | `t` | Wall-clock time |
 | `kind` | `touch`: a G38 move finished. `offset`: the active G5x offset changed (a probing result) |
-| `macro` | Last Probe Basic probe macro started, e.g. `probe_rect_boss` |
+| `tool`, `source` | Tool in the spindle. `probe` = T99 (probe screen), `setter` = any other tool (M600 measuring on the toolsetter) |
+| `macro` | Probe rows only: last Probe Basic probe macro started, e.g. `probe_rect_boss` |
 | `slow`, `fast`, `traverse` | Probe screen feeds in force (`#3015`, `#3016`, `#3017`), mm/min |
 | `tripped` | Touch rows: 1 = contact, 0 = miss |
 | `x`, `y`, `z` | Touch: machine position where the probe tripped. Offset: the new G5x offset |
