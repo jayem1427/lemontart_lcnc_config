@@ -153,7 +153,7 @@ def _wcs_point(i):
 # (short name for the row, full description, first of three #params: X Y Z in G53)
 # Machine specific. To add another, pick three free numbers below 5600 and add
 # them to linuxcnc.var (sorted) so LinuxCNC keeps them. 5593-5595 are the job
-# park (JOB PARK above); 5596-5598 are INCEPTION; 5599 is free.
+# park (JOB PARK above); 5596-5598 are INCEPTION; 5599 is MQL off in tool change (m600.ngc).
 FIXTURES = [
     ("H67 LEFT", "LEFT 52MM PLATE, H67 JAWS ALONG Y", 5590),
     ("INCEPTION", "INCEPTION VISE, PART CENTRE, Z JAW TOP", 5596),

@@ -205,6 +205,11 @@ banner therefore always lists the offsets the program uses with their X Y Z.
   picked up by its new timestamp), and four times a second against the active
   offset, so MDI `G55`, probing or Teach Points SET clear or raise it at once.
 - **Hidden while a program or MDI runs** (or is paused).
+- **Quiet after the program ends.** M2/M30 always put LinuxCNC back in G54
+  (standard LinuxCNC), which used to raise "PROGRAM SWITCHES TO G55" after every
+  G55 job. Once the loaded program has run in Auto, that G54 no longer counts as
+  a mismatch; loading another file or a re-post re-arms it, and so does any
+  other offset (`REVERT: IGNORE M30 G54` in `wcs_guard.py`, 2026-12-27).
 - **Tap the banner to hide it.** It comes back when the file, the active offset
   or the warning itself changes (e.g. an offset re-probed).
 - **What counts:** G54-G59, G59.1, G59.2, G59.3 words. Comments `( )` and `;`,

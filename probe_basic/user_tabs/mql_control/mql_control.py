@@ -51,6 +51,19 @@ from qtpyvcp.utilities import logger
 
 LOG = logger.getLogger(__name__)
 
+
+def _read_var(num):
+    """Value of #num in linuxcnc.var (what LinuxCNC saved at its last exit), or None."""
+    try:
+        with open(VAR_FILE, "r", encoding="utf-8") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) >= 2 and parts[0] == str(num):
+                    return int(round(float(parts[1])))
+    except (OSError, ValueError):
+        pass
+    return None
+
 PB_FONT = "BebasKai"
 PB_FONT_PATH = "/usr/share/fonts/truetype/BebasKai.ttf"
 
@@ -58,6 +71,9 @@ CONFIG_DIR = os.path.abspath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, os.pardir)
 )
 PYTHON_DIR = os.path.join(CONFIG_DIR, "probe_basic", "python")
+# REVERT: MQL OFF IN TOOL CHANGE - #5599 = 1: m600.ngc turns MQL off while it measures
+TC_OFF_PARAM = 5599
+VAR_FILE = os.path.join(CONFIG_DIR, "linuxcnc.var")
 if PYTHON_DIR not in sys.path:
     sys.path.insert(0, PYTHON_DIR)
 
@@ -621,8 +637,19 @@ class UserTab(QWidget):
         self.btn_revert.setToolTip("Reload the values the machine is using now")
         self.btn_apply = QPushButton("APPLY")
         self.btn_apply.setObjectName("btnApply")
+        # START REVERT: MQL OFF IN TOOL CHANGE
+        self.btn_tc_off = QPushButton("STOP IN TOOL CHANGE")
+        self.btn_tc_off.setObjectName("btnLive")      # same checked look as LIVE
+        self.btn_tc_off.setCheckable(True)
+        self.btn_tc_off.setChecked(_read_var(TC_OFF_PARAM) == 1)
+        self.btn_tc_off.setToolTip(
+            "On: M600 turns MQL off while it parks and measures (#5599 = 1).\n"
+            "Off: MQL keeps spraying through the tool change, so you can check the nozzle.\n"
+            "The program's own M8 after the change turns it back on either way.")
+        # END REVERT: MQL OFF IN TOOL CHANGE
         actions.addWidget(self.btn_spray_on)
         actions.addWidget(self.btn_spray_off)
+        actions.addWidget(self.btn_tc_off)
         actions.addStretch(1)
         actions.addWidget(self.lbl_gcode)
         actions.addStretch(1)
@@ -712,6 +739,7 @@ class UserTab(QWidget):
         self.btn_apply.clicked.connect(self._apply)
         self.btn_revert.clicked.connect(self._load_active_into_controls)
         self.btn_live.toggled.connect(self._on_live_toggled)
+        self.btn_tc_off.clicked.connect(self._on_tc_off_clicked)   # REVERT: MQL OFF IN TOOL CHANGE
         self.btn_spray_on.clicked.connect(self._spray_on)
         self.btn_spray_off.clicked.connect(self._spray_off)
         self.btn_save.clicked.connect(self._save_preset)
@@ -888,6 +916,15 @@ class UserTab(QWidget):
         if self._send_mdi(cmd, "M8"):
             self._message("SPRAY ON: {} + M8".format(cmd), "ok")
             self._poll()
+
+    # START REVERT: MQL OFF IN TOOL CHANGE
+    def _on_tc_off_clicked(self, checked):
+        if self._send_mdi("#{}={}".format(TC_OFF_PARAM, 1 if checked else 0)):
+            self._message("TOOL CHANGE: MQL {}".format(
+                "TURNS OFF WHILE MEASURING" if checked else "KEEPS SPRAYING"), "ok")
+        else:
+            self.btn_tc_off.setChecked(not checked)
+    # END REVERT: MQL OFF IN TOOL CHANGE
 
     def _spray_off(self):
         if self._send_mdi("M9"):

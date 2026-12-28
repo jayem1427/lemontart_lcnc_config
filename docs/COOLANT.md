@@ -72,6 +72,12 @@ runs M202) gives every cutting tool 1.1 Hz / 10.2 % (a 93 ms pulse every 909 ms)
 numbers, 10 Hz / 1 %, are only the fallback if that preset is deleted.
 Programs from the Fusion post have `M8` but no `M202`: they rely on M600.
 
+**During the tool change** MQL keeps spraying by default, so you can check the
+nozzle still points at the new tool. `#5599 = 1` (MQL tab: **STOP IN TOOL
+CHANGE**) makes `m600.ngc` send M9 before it parks and measures, and M8 again
+afterwards if it was on (`REVERT: MQL OFF IN TOOL CHANGE`). The program's own M8
+after each M600 turns it on anyway. LinuxCNC saves `#5599` in `linuxcnc.var`.
+
 **2 Hz / 3 % was not enough on 2026-12-17.** `OP1 pocket side.ngc`, OP1-2
 Outside rough, T3 (1/4" 3-flute flat), S24000: the chips welded to the
 endmill. Jon is coming back with better coolant and better endmills; raise the
@@ -90,6 +96,7 @@ Probe Basic's **MQL** tab is a front end for the same commands:
 | LIVE | Sends M201 automatically about 0.3 s after you let go of a slider |
 | REVERT | Reloads what the machine is using now |
 | M8 SPRAY ON / M9 OFF | Sends the on-screen M201 and then M8, or M9 |
+| STOP IN TOOL CHANGE | Lit = M600 turns MQL off while it measures (`#5599 = 1`). Dark = keeps spraying. Only changes while no program runs |
 | PRESETS list | Every `[PRESET …]` in `coolant_tools.ini`. No tool numbers: a preset is good for any tool. The one M202 uses is marked `STANDARD (M202)`. **SAVE** writes the sliders under the typed name (same name = update), **LOAD** puts a preset on the sliders, **DELETE** removes it (asks first if M202 is using it) |
 | FLOW OVERRIDE | **−** / **+** change it in 10 % steps (hold to repeat), 0–300 %; **100 %** resets. Works **while a program runs** |
 | STANDARD RECIPE · EVERY TOOL (M202) | Shows what M202 gives every tool, e.g. `HEAVY (10 HZ · 2 %)`, and any exceptions in the file (`EXCEPT T99 DRY`). **USE SELECTED PRESET** makes the preset selected in the list the standard recipe, **LOAD** puts the standard recipe on the sliders |

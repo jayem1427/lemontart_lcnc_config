@@ -15,6 +15,9 @@ offset (G54-G59.3) is not the one active on the machine (issue #81).
   linuxcnc.stat, the others from linuxcnc.var, re-read every 2 s).
 - Hidden while a program or MDI runs. Tap the banner to hide it; it comes back
   on the next file load or offset change.
+- M2/M30 always reset LinuxCNC to G54. After the loaded program has run, that
+  G54 does not raise MISMATCH (the program sets its own offset again on the
+  next run). A new file or a re-post re-arms it. (REVERT: IGNORE M30 G54)
 
 Started by user_tabs/shop_hub (REVERT: WCS GUARD). Off: [DISPLAY]WCS_GUARD = 0.
 Docs: docs/PROBE_BASIC_UI.md#wcs-guard
@@ -43,6 +46,7 @@ POLL_MS = 250
 VAR_EVERY = 8                                       # re-read linuxcnc.var every 8 polls (2 s)
 FLASH_MS = 600
 INTERP_IDLE = 1                                     # linuxcnc.INTERP_IDLE
+MODE_AUTO = 2                                       # linuxcnc.MODE_AUTO
 
 STYLE = {
     wcs_scan.DANGER: dict(bg=("#c00000", "#ff1f1f"), fg="#ffffff", title=58, detail=28, h=0.30),
@@ -124,6 +128,7 @@ class WcsGuard(QObject):
         self._lock = threading.Lock()
         self._state = None          # (file_key, active) the banner was last judged for
         self._dismissed = None
+        self._ran_key = None        # file_key of the program that last ran in Auto (REVERT: IGNORE M30 G54)
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
@@ -140,6 +145,7 @@ class WcsGuard(QObject):
             active = int(self.stat.g5x_index)
             live = tuple(float(v) for v in self.stat.g5x_offset[:3])
             busy = int(self.stat.interp_state) != INTERP_IDLE
+            auto = int(self.stat.task_mode) == MODE_AUTO
         except Exception as exc:
             LOG.debug("wcs_guard: stat poll failed: %s", exc)
             return
@@ -164,6 +170,13 @@ class WcsGuard(QObject):
         v = None
         if self._file_key is not None and self._used is not None:
             v = wcs_scan.verdict(self._used, active, offsets)
+        # START REVERT: IGNORE M30 G54 - the program ran, and M2/M30 put LinuxCNC in G54
+        if busy and auto and self._file_key is not None:
+            self._ran_key = self._file_key
+        if (v is not None and v[0] == wcs_scan.MISMATCH and active == 1
+                and self._ran_key is not None and self._ran_key == self._file_key):
+            v = None
+        # END REVERT: IGNORE M30 G54
 
         # A tap hides the banner until anything in it changes: the file, the
         # active offset, or the warning itself (e.g. an offset re-probed).

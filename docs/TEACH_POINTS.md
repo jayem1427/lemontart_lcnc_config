@@ -70,7 +70,7 @@ above the T3 touch-off of 12-23).
   asks, then writes the fixture's X Y Z into the active offset
   (`o<teach_fixture_apply>`, `G10 L2 P0`).
 - **Add another:** add a line to `FIXTURES` in `points.py` with three free
-  parameter numbers (5599 is the last free one) and add those numbers to
+  parameter numbers (5599 is taken too: MQL off in tool change) and add those numbers to
   `linuxcnc.var`, keeping it sorted, so LinuxCNC keeps them.
 
 The values come from `linuxcnc.var`, which LinuxCNC only saves on a mode

@@ -5,9 +5,20 @@ o<m600> sub
 
 ; Capture T-word tool number before tool_touch_off clears #2000 (avoids stale _selected_tool)
 #2002 = #<_selected_tool>
+; START REVERT: MQL OFF IN TOOL CHANGE. #5599 = 1 (MQL tab: STOP IN TOOL CHANGE): MQL off
+; while parking and measuring, back on afterwards if it was on. #5599 = 0: keeps spraying.
+#<mql_was_on> = [#<_flood> OR #<_mist>]
+o10 if [[#5599 EQ 1] AND [#<mql_was_on> EQ 1]]
+  M9
+o10 endif
+; END REVERT: MQL OFF IN TOOL CHANGE
 #2000 = 1
 o<tool_touch_off> call
 #2002 = 0
+; REVERT: MQL OFF IN TOOL CHANGE
+o20 if [[#5599 EQ 1] AND [#<mql_was_on> EQ 1]]
+  M8
+o20 endif
 M202 (apply PWM coolant recipe for the tool now in the spindle)
 
 
