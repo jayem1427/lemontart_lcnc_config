@@ -80,3 +80,9 @@ feeds (fast 200 / traverse 800: 2 of 4 attempts missed; fast 400 / traverse
 **The individual results weren't recorded** (Probe Basic keeps no history),
 which is why the probe logger was written. The Z touch-off read G55 Z −108.3007
 against −108.2843 on 12-24: 16.5 µm lower, cause not checked.
+
+## For OP2 (CAM)
+
+Measured by Jon after OP1: **the top of the hat is 15.2 mm above the top of
+the Inception vise jaw**, i.e. G55 Z+15.2 with Z0 on the jaw top as in OP1.
+Set the OP2 stock top / model top from this.
