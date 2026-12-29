@@ -1,0 +1,8 @@
+[Unit]
+Description=Upload the mill's job logs to GitHub (scripts/sync_logs.sh)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/home/jon/linuxcnc/configs/ethercat_mill/scripts/sync_logs.sh
+Nice=19
