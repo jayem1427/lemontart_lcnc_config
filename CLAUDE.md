@@ -36,7 +36,9 @@ their own machine: plain language, short sections, real values from the config.
 - **Keep the UI quiet.** No chatty `(DEBUG, …)` popups during normal runs. Keep
   only the failure messages.
 - **Git:** commit messages describe what changed. Don't open PRs ("just commit
-  to the branch"). Push only when he asks, which he does often. Document changes
+  to the branch"). Push only when he asks, which he does often. **Push with
+  `scripts/push.sh`**: it commits the new job logs first (and deletes profane-named
+  ones), then pushes. Document changes
   in `README.md` / `docs/` as part of the same change ("document it well").
 - He'll name the model or agent he's talking to (opus, grok, fable, composer,
   codex). That's just how he talks and doesn't mean anything for the work.

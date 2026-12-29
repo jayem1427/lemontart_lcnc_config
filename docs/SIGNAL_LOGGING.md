@@ -126,42 +126,26 @@ Delete the `"group": "spindle"` channels. A missing pin just logs as empty.
 | `config/logging/signals.json` | Channel list and default rate |
 | `scripts/run_signal_logger.py`, `scripts/plot_signal_log.py` | Command-line logger and plotter |
 | `config/logging/example_session.csv` | Sample capture to try the plotter on |
-| `scripts/sync_logs.sh`, `scripts/log_sync/` | Automatic upload to GitHub (below) |
+| `scripts/push.sh`, `scripts/sync_logs.sh` | Push with the logs (below) |
 
 ## Uploading the logs
 
-The logs go to GitHub on their own. A systemd **user** timer,
-`lemontart-log-sync.timer`, runs `scripts/sync_logs.sh` 10 min after boot and
-then every 30 min:
+The logs go to GitHub with every push. Push with **`scripts/push.sh`**
+instead of a bare `git push` (extra arguments go to `git push`). It runs
+`scripts/sync_logs.sh`, then pushes the current branch. `sync_logs.sh`:
 
 1. **Deletes any log whose file name has a profane word in it.** Signal logs
    are named after the G-code file, so a joke program name would end up on
-   GitHub. Whole words only (`pass` and `assembly` are fine).
+   GitHub. Whole words only (`pass` and `assembly` are fine). The word list is
+   base64 in the script, so it isn't readable on GitHub either.
 2. gzips each finished signal CSV (it has a `.summary.txt`) from 2026-12-27
    on. The raw CSV stays on the mill, gitignored. Older runs were left out on
    purpose: `gzip -k` one by hand to add it.
 3. Commits only `logs/signals/*.summary.txt`, `logs/signals/*.csv.gz` and
-   `logs/probe/*.csv` ("Logs: automatic upload …"), nothing else in the working
-   tree, and pushes `dev-main`. It **doesn't push** if any unpushed commit
-   touches something outside `logs/`: that waits for a normal push. On another
-   branch it does nothing.
+   `logs/probe/*.csv` ("Logs: upload …"), nothing else in the working tree.
 
-```bash
-scripts/sync_logs.sh --dry-run                       # what it would do
-systemctl --user list-timers lemontart-log-sync.timer
-journalctl --user -u lemontart-log-sync -n 20        # what it did
-```
-
-Unit files: `scripts/log_sync/`, linked into `~/.config/systemd/user/`. To
-set it up on another machine:
-
-```bash
-ln -sf "$PWD"/scripts/log_sync/lemontart-log-sync.{service,timer} ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now lemontart-log-sync.timer
-```
-
-Off (REVERT: LOG SYNC): `systemctl --user disable --now lemontart-log-sync.timer`.
+`scripts/sync_logs.sh --dry-run` shows what it would do. Nothing runs on a
+timer. Off (REVERT: LOG SYNC): push with plain `git push`.
 
 ## Probe log
 
