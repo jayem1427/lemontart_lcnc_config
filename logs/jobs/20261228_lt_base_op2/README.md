@@ -70,6 +70,9 @@ About 9 of the 37 minutes are tool changes.
   All on adaptive moves at only 1.1–3.7 m/min with the spindle at 24 000, so
   it's cutting load, not acceleration. No drive fault, and the drive's following
   error stayed under 77 µm. If B2-2 is sped up, this is where it runs out first.
+  *Later check (2026-12-31): these are single 10 ms samples that come with a jump in
+  following error along the direction of travel, so more likely a late servo cycle
+  than cutting load. See docs/JERK_LIMITING.md, "Command jumps on the old build".*
 - **Z's 80.8 % was not cutting:** line 96333 at the start of B2-9, Z rapiding
   down at 9.5 m/min right after the T4 change (spindle still spinning up, 1140
   rpm). That's the acceleration peak of a rapid.

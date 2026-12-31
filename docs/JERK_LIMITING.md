@@ -53,7 +53,7 @@ Hand on the E-stop. Stop at the first line that does not match, and go back to
 | 6 | MDI in the air: `G91 G1 X50 F3000`, `X-50`, then `F10000`. Same on Y, 20 mm on Z. End with `G90` | Smooth, returns to the same position |
 | 7 | T99 trip by hand during a slow probe move in the air, then one toolsetter measurement of a known tool | Stops on the trip. Length within 0.02 mm of the table |
 | 8 | A roughing program in the air. Press pause, resume and stop on the way | Stops and carries on along the path |
-| 9 | Look at `halcmd getp motion-command-handler.tmax` after it | Well under 1 000 000 ns |
+| 9 | Look at `halcmd getp motion-command-handler.tmax` after it. Do the same once on the old build | Well under 1 000 000 ns. The old build may be over it, see [Command jumps](#command-jumps-on-the-old-build) |
 | 10 | Then a cut in scrap | |
 
 ## What to expect
@@ -95,7 +95,7 @@ jerk limiting on and `P0.001`, roughing takes about twice as long.
 start. Edit the original, never the copy. For one start with other values:
 
 ```bash
-JERK=60000 TOL=0.005 ./launch-jerk.sh
+JERK=60000 TOL=0.005 ./launch-jerk.sh     # ACC_XY=2450 sets X/Y acceleration
 ```
 
 Lower jerk is softer and slower. Changing it live, with LinuxCNC idle:
@@ -107,6 +107,67 @@ Lower jerk is softer and slower. Changing it live, with LinuxCNC idle:
   `ini.traj_max_jerk` changed nothing in the tests. Never set
   `ini.traj_max_jerk` to 0: that turns jerk limiting off, and putting the value
   back does not turn it on again.
+
+## Choosing acceleration and jerk
+
+| | X and Y | Z |
+|---|---|---|
+| First start | 1471 mm/s² (0.15 g), 100 000 mm/s³ | same |
+| Then, if that runs clean | **2450 mm/s² (0.25 g)**, 100 000 mm/s³ | stays at 1471, 100 000 |
+| If it knocks or leaves ripples | same acceleration, 60 000 mm/s³ | 60 000 |
+
+```bash
+ACC_XY=2450 ./launch-jerk.sh            # the second row
+ACC_XY=2450 JERK=60000 ./launch-jerk.sh # the third row
+```
+
+Keep the same values on X and Y so arcs feed evenly.
+
+**What the logs say about torque** (Dec 27 and 28 jobs, 80 % drive limit; a fit of
+torque against speed and acceleration during fast moves):
+
+| | X | Y | Z |
+|---|---|---|---|
+| Per 0.1 g | about 4 % | about 7 % | 2 to 4 %, poor fit |
+| Friction at full rapid | 20 to 25 % | about 35 % | 42 % going up, 18 % going down |
+| Full rapid at 0.25 g | about 35 % | about 50 % | not planned |
+| Highest seen at 0.15 g | 81 % (see [command jumps](#command-jumps-on-the-old-build)) | 67 % (same) | 64 and 81 %, in rapids |
+
+Z already touches its limit in rapids, so it has no room for more.
+X and Y do.
+
+**What it does to cutting time** (simulated: parts of the top adaptive, face finish,
+recess and counterbores, together; jerk limiting off takes 95 s):
+
+| Acceleration / jerk | Time |
+|---|---|
+| 0.15 g / 70 000 | 100 s |
+| 0.15 g / 100 000 | 97 s |
+| 0.20 g / 100 000 | 96 s |
+| 0.25 g / 150 000 | 92 s |
+| 0.30 g / 150 000 | 92 s |
+| 0.30 g / 200 000 | 90 s |
+
+Acceleration hardly changes cutting time, because the short moves never reach
+it. It does shorten rapids (200 mm: 0.63 s instead of 0.76) and the stop from
+F10170 (about 8 mm instead of 11). Going from 100 000 to 200 000 jerk saves
+about 7 %, so there is little reason to run harsher than the frame likes.
+
+**What the frame likes is not known yet.** The encoders sit on the motors and do
+not show the frame shaking. To find out, cut the walls of a square in scrap with
+a light finish pass at F3000 and look just after the corners for evenly spaced
+ripples. Frequency = feed in mm/s ÷ ripple spacing in mm: at F3000, ripples
+1 mm apart are 50 Hz. Then as a rule of thumb (from the notes of the tp3
+planner, for about 10 µm of shake):
+
+| Ripple frequency | Jerk |
+|---|---|
+| 40 Hz | 25 000 |
+| 50 Hz | 50 000 |
+| 63 Hz | 100 000 |
+| 80 Hz | 200 000 |
+
+No visible ripples at 100 000: leave it there.
 
 ## Line smoothing: built in, left off
 
@@ -120,3 +181,16 @@ it saved little and cost more:
   the line next to it;
 - a feed hold in a fast curve took 14 to 16 mm to stop instead of 2 to 4;
 - the path could be 0.016 mm off with `P0.01`.
+
+## Command jumps on the old build
+
+The Dec 28 log (OP2) has 67 moments where the drives' following error jumps 14 to
+55 µm for one or two samples, X and Y together, along the direction of travel in
+almost every case. X torque hits 60 to 81 % there and is back to normal 10 ms later.
+55 of them fall in six minutes of dense adaptive roughing at F5068, none in rapids.
+
+That is what one late servo cycle looks like, and the old planner is known to
+overrun its cycle on dense adaptive code (fixed upstream 2026-12-09, included in
+the new build). It fits, but it is not proven: a `motion-command-handler.tmax`
+near or over 1 000 000 ns on the old build after such a job would show it. The
+same job on the new build should then have no jumps.

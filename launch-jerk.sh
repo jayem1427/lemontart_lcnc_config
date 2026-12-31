@@ -9,17 +9,21 @@
 # lines changed. Edit the original, never the copy (gitignored).
 #   [TRAJ]PLANNER_TYPE        = 1        jerk-limited
 #   every MAX_*JERK / DEFAULT_*JERK = $JERK   mm/s^3
+#   X and Y MAX_ACCELERATION  = $ACC_XY  mm/s^2, only when ACC_XY is given (Z and A keep theirs)
 #   RS274NGC_STARTUP_CODE     G64 P$TOL  corner tolerance in mm for programs without a G64
-# Try other values without editing anything:  JERK=60000 TOL=0.005 ./launch-jerk.sh
+# Try other values without editing anything:  JERK=60000 ACC_XY=2450 TOL=0.005 ./launch-jerk.sh
 # How it was tested and what to check on the machine: docs/JERK_LIMITING.md
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 JERK="${JERK:-100000}"
 TOL="${TOL:-0.01}"
+ACC_XY="${ACC_XY:-}"
 export LINUXCNC_TPNEXT_RIP="${LINUXCNC_JERK_RIP:-$HOME/src/linuxcnc-tpnext-jerk}"
 die() { echo "launch-jerk.sh: $*" >&2; exit 1; }
 
 [[ "$JERK" =~ ^[0-9]+$ ]] && (( 10#$JERK >= 10000 && 10#$JERK <= 200000 )) || die "JERK=$JERK: use a whole number from 10000 to 200000"
+[[ -z "$ACC_XY" ]] || { [[ "$ACC_XY" =~ ^[0-9]+$ ]] && (( 10#$ACC_XY >= 500 && 10#$ACC_XY <= 4000 )); } \
+  || die "ACC_XY=$ACC_XY: use a whole number from 500 to 4000 (1471 = 0.15 g, 2450 = 0.25 g)"
 [[ "$TOL" =~ ^0?\.[0-9]+$ ]] && awk "BEGIN{exit !($TOL >= 0.001 && $TOL <= 0.05)}" || die "TOL=$TOL: use 0.001 to 0.05"
 [[ -f "$LINUXCNC_TPNEXT_RIP/MILL_READY" ]] \
   || die "$LINUXCNC_TPNEXT_RIP is missing or did not pass its tests. Run scripts/install-tpnext-jerk.sh first."
@@ -34,5 +38,15 @@ grep -qE '^PLANNER_TYPE = 1$' "$INI" \
   && [[ "$(grep -cE "JERK[[:space:]]*=[[:space:]]*$JERK\.0$" "$INI")" == "$(grep -cE '^[^#]*JERK[[:space:]]*=' "$HERE/ethercat_mill.ini")" ]] \
   && grep -qE "^RS274NGC_STARTUP_CODE.*G64 P$TOL " "$INI" \
   || die "could not make $INI from ethercat_mill.ini (was a planner line renamed?)"
+if [[ -n "$ACC_XY" ]]; then
+  # X/Y axis and joint, and the [TRAJ] limits that would otherwise cap them. Z keeps its own.
+  awk -v a="$ACC_XY.0" '
+    /^\[/ { sec=$1 }
+    (sec=="[AXIS_X]"||sec=="[AXIS_Y]"||sec=="[JOINT_0]"||sec=="[JOINT_1]") && /^MAX_ACCELERATION[ \t]*=/ { $0="MAX_ACCELERATION = " a; n++ }
+    sec=="[TRAJ]" && /^(MAX|DEFAULT)_LINEAR_ACCELERATION[ \t]*=/ { sub(/=.*/, "= " a); n++ }
+    { print }
+    END { exit n==6 ? 0 : 1 }' "$INI" > "$INI.tmp" || die "could not set ACC_XY in $INI"
+  mv "$INI.tmp" "$INI"
+fi
 export MILL_INI="$INI"
 exec "$HERE/launch-tpnext.sh"
