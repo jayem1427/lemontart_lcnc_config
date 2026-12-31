@@ -32,9 +32,6 @@ o<probe_corner_x_minus_edge_angle> sub
   (Cancel Feedrate Override)
   M50 P0
   
-  (set rotation offset to zero for new probe cycle)
-  G10 L2 P[#5220] R0
-
   #<workspace_x> = #[5201 + [20 * #5220]]
   #<workspace_y> = #[5202 + [20 * #5220]]
 
@@ -42,6 +39,26 @@ o<probe_corner_x_minus_edge_angle> sub
   o100 if [#5400 NE #<probe_tool_number>]
       (abort, Specified probe tool %d#<probe_tool_number> not in spindle, aborting)
   o100 endif
+
+  (FIX 2026-12-31: distances and feeds are mm; refuse under G20)
+  o101 if [#<_metric> EQ 0]
+      (abort, Probe macros need G21, machine is in G20)
+  o101 endif
+
+  (FIX 2026-12-31: width 0 turns probe noise into a 90 deg angle)
+  o102 if [#<edge_width> LE 0]
+      (abort, Edge width must be greater than 0)
+  o102 endif
+
+  (FIX 2026-12-31: a leftover G93 would make the F words below mean something else)
+  G94
+
+  (FIX 2026-12-31: clear the rotation only after the checks, and never in measure mode.)
+  (In measure mode the rotation stays, so the angle shown is relative to it.)
+  o105 if [#<probe_mode> EQ 0]
+      (set rotation offset to zero for new probe cycle)
+      G10 L2 P[#5220] R0
+  o105 endif
 
   (Probe Diameter)
   #<probe_diameter> = #5410

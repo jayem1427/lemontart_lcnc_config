@@ -32,15 +32,33 @@ o<probe_top_right_edge_angle> sub
   (Cancel Feedrate Override)
   M50 P0
 
-  (set rotation offset to zero for new probe cycle)
-  G10 L2 P[#5220] R0
-
   #<workspace_x> = #[5201 + [20 * #5220]]
+  #<workspace_y> = #[5202 + [20 * #5220]]
 
   (Probe Tool Safety Check)
   o100 if [#5400 NE #<probe_tool_number>]
       (abort, Specified probe tool %d#<probe_tool_number> not in spindle, aborting)
   o100 endif
+
+  (FIX 2026-12-31: distances and feeds are mm; refuse under G20)
+  o101 if [#<_metric> EQ 0]
+      (abort, Probe macros need G21, machine is in G20)
+  o101 endif
+
+  (FIX 2026-12-31: width 0 turns probe noise into a 90 deg angle)
+  o102 if [#<edge_width> LE 0]
+      (abort, Edge width must be greater than 0)
+  o102 endif
+
+  (FIX 2026-12-31: a leftover G93 would make the F words below mean something else)
+  G94
+
+  (FIX 2026-12-31: clear the rotation only after the checks, and never in measure mode.)
+  (In measure mode the rotation stays, so the angle shown is relative to it.)
+  o105 if [#<probe_mode> EQ 0]
+      (set rotation offset to zero for new probe cycle)
+      G10 L2 P[#5220] R0
+  o105 endif
 
   (Probe Diameter)
   #<probe_diameter> = #5410
@@ -105,16 +123,17 @@ o<probe_top_right_edge_angle> sub
   F[#<probe_traverse_fr>]
   G38.3 X[#<x_minus_zero_edge_start>] Y[#<y_start_position>]
 
+  (FIX 2026-12-31: add the current offset to the start position, it is a work coordinate)
   (probe mode rules for WCO, Rotation and probe position measuring only)
   o130 if [#<probe_mode> EQ 0 AND #<wco_rotation> EQ 0]
       (Record Zero in selected axes and WCO)
-      G10 L2 P#5220 X[#<x_minus_zero_edge_start> + #<workspace_x>] Y[#<y_start_position>]
+      G10 L2 P#5220 X[#<x_minus_zero_edge_start> + #<workspace_x>] Y[#<y_start_position> + #<workspace_y>]
   o130 endif
 
   (probe mode rules for WCO, Rotation and probe position measuring only)
   o140 if [#<probe_mode> EQ 0 AND #<wco_rotation> EQ 1]
       (Record Zero in selected axes and WCO)
-      G10 L2 P#5220 X[#<x_minus_zero_edge_start> + #<workspace_x>] Y[#<y_start_position>] R[#<edge_angle>]
+      G10 L2 P#5220 X[#<x_minus_zero_edge_start> + #<workspace_x>] Y[#<y_start_position> + #<workspace_y>] R[#<edge_angle>]
   o140 endif
 
   (Reinstate Feedrate Override)

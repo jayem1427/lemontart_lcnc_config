@@ -11,10 +11,12 @@ o<probe_spindle_nose> sub
   (uses NGCGUI style arg spec)
   (number after "=" in comment is default value)
 
-  #<probe_tool_number> = #3014
-  o<probe_guard> if [#<_current_tool> GT 0 AND [#<_current_tool> EQ #<probe_tool_number>]]
-    (ABORT, Touch probe cannot be measured on the contact toolsetter. Unload T#<probe_tool_number> first.)
-  o<probe_guard> endif
+  (FIX 2026-12-31: spindle zero is the BARE nose. With any tool loaded every later)
+  (length comes out short by that tool stickout. Unload to T0 first.)
+  o<tool_guard> if [#5400 GT 0 OR #<_current_tool> GT 0]
+    (ABORT, Spindle nose zero needs an empty collet - unload to T0 first with T0 M6 or UNLOAD)
+  o<tool_guard> endif
+  o<require_homed_mm> call
 
   #<probe_fast_fr> = #3004        (=10.0)
   #<probe_slow_fr> = #3005        (=0)
@@ -24,6 +26,8 @@ o<probe_spindle_nose> sub
 
   (Cancel G92 offsets)
   G92.1
+  (FIX 2026-12-31: a leftover G93 would ignore the probe feeds)
+  G94
   (Cancel Feedrate Override)
   M50 P0
 

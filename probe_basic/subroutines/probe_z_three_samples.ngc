@@ -23,6 +23,9 @@
 
 o<probe_z_three_samples> sub
 
+  (FIX 2026-12-31: probing moves need homed axes and G21)
+  o<require_homed_mm> call
+
   (Measure-only: mode 1 goes to probe_z_minus_sub as its 7th argument.)
   (#3030 is not touched, so an aborted probe cannot leave it at 1. Issue 74)
 

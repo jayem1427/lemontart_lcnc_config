@@ -24,6 +24,11 @@ data_plugins:
 
 settings:
 
+  # FIX 2026-12-31: Probe Basic clamps the probe calibration offset to 0 and up, but a probe
+  # that triggers late needs a negative one. Without this the screen would turn it into 0.
+  probe-parameters.calibration-offset:
+    min_value: -1000
+
   # VTK backplot view settings
 
   backplot.show-grid:

@@ -39,6 +39,19 @@ o<probe_round_pocket_center_start> sub
       (abort, Specified probe tool %d#<probe_tool_number> not in spindle, aborting)
   o100 endif
 
+  (FIX 2026-12-31: distances and feeds are mm; refuse under G20)
+  o101 if [#<_metric> EQ 0]
+      (abort, Probe macros need G21, machine is in G20)
+  o101 endif
+
+  (FIX 2026-12-31: probed positions are in the rotated frame, G10 L2 X Y are not)
+  o103 if [#[5210 + [20 * #5220]] NE 0 AND #<probe_mode> EQ 0]
+      (abort, WCS is rotated, clear the rotation first)
+  o103 endif
+
+  (FIX 2026-12-31: a leftover G93 would make the F words below mean something else)
+  G94
+
   (Probe Diameter)
   #<probe_diameter> = #5410
 
