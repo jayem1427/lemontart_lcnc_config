@@ -34,14 +34,14 @@ FIELDS = ["time", "check", "action", "z_torque_pct", "amps", "program", "line", 
 REASONS = {
     "z": "Z is pushing too hard",
     "load": "spindle load too high in a ramp",
-    "spindle": "spindle is not turning at the commanded speed, or the VFD link is lost",
+    "spindle": "spindle is not at the commanded speed",
     "x": "X servo torque is high",
     "y": "Y servo torque is high",
 }
 WARN_ONLY = ("x", "y")   # issue #79: message and log row only, once per program run
 LIFT_CHECKS = ("z", "load")   # a spindle trip holds only: never drag a cutter that may not be turning
-LINK_LOST_TEXT = ("THE SPINDLE MAY STILL BE RUNNING: the PC cannot reach the VFD. "
-                  "Use the E-stop button that cuts power, or the VFD's own stop. ")
+LINK_LOST_TEXT = ("VFD LINK LOST. THE SPINDLE MAY STILL BE RUNNING. "
+                  "Use the E-stop that cuts power, or the VFD's own stop. ")
 ARRIVED = 0.05   # mm: a lift move counts as done only this close to its target
 # Pins of the component, by type
 BIT_PINS = ("trip-z", "trip-load", "trip-spindle", "trip-x", "trip-y", "link-lost", "holding", "retract-enable")
@@ -52,6 +52,9 @@ FLOAT_PINS = ("z-torque", "amps", "rpm-fb", "rpm-cmd", "x-torque", "y-torque")
 def message(check, holding, z, amps, retract=False, rpm=(0.0, 0.0), link_lost=False, torque=0.0):
     if check in WARN_ONLY:
         return "STALL GUARD: %s (%.0f %%). Warn only: feed NOT stopped." % (REASONS[check], torque)
+    if check == "spindle" and link_lost:   # LinuxCNC cuts messages at about 250 characters
+        return ("STALL GUARD: " + LINK_LOST_TEXT + ("Feed stopped. Press STOP." if holding else
+                                                    "Warn only: feed NOT stopped."))
     if check == "spindle":
         head = "STALL GUARD: %s (%.0f of %.0f rpm, %.1f A). " % (REASONS[check], rpm[0], rpm[1], amps)
     else:
@@ -668,6 +671,10 @@ def selftest():
             got = list(csv.DictReader(fh))
         check("old CSV header is widened, rows stay aligned",
               (got[0]["z"], got[1]["time"], got[1]["link_lost"], None in got[1]), ("j", "t2", "1", False))
+
+    longest = max(len(message(k, h, -100, 10.0, r, (24000, 24000), l, -100.0))
+                  for k in REASONS for h in (0, 1) for r in (0, 1) for l in (0, 1))
+    check("no message is long enough to be cut (%d)" % longest, longest <= 250, True)
 
     # ---- the added checks, when stall_guard.hal wires them ----
     if load().flag("stall-guard.trip-spindle") is None:

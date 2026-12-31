@@ -42,7 +42,8 @@ net spindle-speed-in => near.0.in2
 # Extra settle delay after speed-compare is true; laser-flute-hold kept for
 # Laser Setter SCOPE "FILT" only (G38 diameter uses RAW beam).
 loadrt timedelay names=spindle-at-speed-delay,laser-flute-hold
-addf spindle-at-speed-delay servo-thread
+# (spindle-at-speed-delay is addf'd below, after vfd-speed-valid. Before it, the delay reads last
+# cycle's TRUE and an M3 followed directly by a G1 feeds before the spindle is up to speed.)
 # REVERT (SPINDLE SETTLE, issue #84, 2026-12-30): put back  on-delay 5.0
 # Was 5.0. In the 12-27 and 12-28 logs rpm and current are steady within 0.3 s of near.0.
 setp spindle-at-speed-delay.on-delay 0.5
@@ -52,6 +53,7 @@ setp spindle-at-speed-delay.off-delay 0.0
 # reads in a row and goes back to 0 on the first good one. 3 or more = link lost: at-speed goes
 # FALSE (a program waits instead of cutting) and stall_guard.hal stops the feed if it is cutting.
 # REVERT: delete this block and put back
+#   addf spindle-at-speed-delay servo-thread
 #   net spindle-at-speed-raw near.0.out => spindle-at-speed-delay.in
 loadrt conv_uint_real count=1
 loadrt wcomp names=vfd-link-cmp
@@ -59,6 +61,7 @@ loadrt lut5 names=vfd-speed-valid
 addf conv-uint-real.1 servo-thread
 addf vfd-link-cmp servo-thread
 addf vfd-speed-valid servo-thread
+addf spindle-at-speed-delay servo-thread
 setp vfd-link-cmp.min -1
 setp vfd-link-cmp.max 3
 net vfd-read-errors mb2hal.freq_fb.num_errors => conv-uint-real.1.in
@@ -313,3 +316,6 @@ net jog-unstick         jog-unstick-delay.out    => motion.jog-stop
 # To remove: delete this block.
 loadusr -Wn probe-log python3 scripts/probe_log.py
 # ---- END REVERT: PROBE LOG ----
+
+# REVERT: Z TOP LIMIT ONCE HOMED (issue #69). Used in probe_basic/probe_basic_postgui.hal.
+loadrt mux2 names=z-top-limit

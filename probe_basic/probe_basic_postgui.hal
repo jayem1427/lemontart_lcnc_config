@@ -37,8 +37,9 @@ net spindle-load-percent mult2.7.out => qtpyvcp.spindle-load-indicator.in-f
 # homed that let a program send Z 400 mm above the top. This swaps in 1 mm above machine
 # zero while Z is homed and 400 again when it is not. The ini.* pins only exist after the
 # LinuxCNC task has started, so it lives here and not in ethercat_mill.hal.
-# To remove: delete this block. (The INI limits then apply as before.)
-loadrt mux2 names=z-top-limit
+# To remove: delete this block and the loadrt in custom.hal. (The INI limits then apply as before.)
+# (z-top-limit is loaded in custom.hal: a component type can't be loaded again from this file)
+loadusr -w scripts/wait_hal_pin.sh ini.z.max_limit
 addf z-top-limit servo-thread
 setp z-top-limit.in0 [JOINT_2]MAX_LIMIT
 setp z-top-limit.in1 1.0

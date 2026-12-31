@@ -4,7 +4,7 @@
 # Four checks, only while a program is cutting (G1/G2/G3, spindle on, moving):
 #   1. Z PUSH   Z servo pushing down harder than 30 % for 50 ms
 #   2. LOAD     spindle over 4.2 A for 0.3 s while Z is feeding down (ramp/plunge)
-#   3. SPINDLE  VFD output under 70 % of the commanded rpm for 1.5 s, or the PC cannot
+#   3. SPINDLE  VFD output under 70 % of the commanded rpm for 4 s, or the PC cannot
 #               reach the VFD (issue #67). Holds the feed, never lifts Z.
 #   4. X / Y    X or Y servo torque over 33 % for 50 ms (issue #79). WARN ONLY, always.
 # Check 3 sees a VFD that stopped or slowed down. It cannot see a stalled cutter: the VFD
@@ -77,7 +77,9 @@ setp stall-load-delay.on-delay 0.3
 
 # Spindle: percent of the commanded rpm, as a negative fraction
 setp stall-slip.gain1 -0.7
-setp stall-slow-delay.on-delay 1.5
+# Longer than the VFD takes to ramp up (0 to 24000 rpm in 3.9 s, logs/signals), or raising the
+# spindle override in a cut would trip it. A VFD that reports a fault E-stops at once anyway.
+setp stall-slow-delay.on-delay 4.0
 # X and Y: healthy jobs peaked at 26 %, the 12-21 run that snapped T3 at 41 %
 setp stall-x-cmp.min -33.0
 setp stall-x-cmp.max 33.0
@@ -133,9 +135,9 @@ net stall-load-trip stall-load-delay.out => stall-latch-load.in-0
 
 # ---- START REVERT: SPINDLE CHECK (issue #67, 2026-12-31) ----
 # Off: delete this block and its names above, and the stall-latch-spin / trip-spindle lines below.
-# stall-slip = rpm out of the VFD minus 70 % of the command: 0 or less = too slow
+# stall-slip = rpm out of the VFD minus 70 % of the command: below 0 = too slow (-0.5 so that S0 is not)
 setp stall-slip.gain0 1.0
-setp stall-slip-cmp.min 0
+setp stall-slip-cmp.min -0.5
 setp stall-slip-cmp.max 1000000
 net spindle-speed-in => stall-slip.in0
 net pdnt.spindle-speed-abs => stall-slip.in1
