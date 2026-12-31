@@ -546,10 +546,16 @@ class UserTab(QWidget):
         status = self.logger.status
         armed = self.logger.is_armed()
         # Avoid 100 Hz unpolish/polish — only update widgets when state changes.
-        state_key = (status, armed, self.logger.is_live_session)
+        failed = self.logger.start_failed
+        state_key = (status, armed, self.logger.is_live_session, failed)
         if state_key == self._last_status:
             return
+        was_failed = bool(self._last_status and self._last_status[3])
         self._last_status = state_key
+        if failed:
+            self.message_label.setText("Log did not start, retrying: %s" % failed)
+        elif was_failed:
+            self.message_label.setText("")
 
         self._updating_controls = True
         self.arm_checkbox.setChecked(armed)
@@ -558,7 +564,7 @@ class UserTab(QWidget):
         self.live_stop_button.setEnabled(self.logger.is_live_session)
 
         if armed:
-            self.status_label.setText("ARMED")
+            self.status_label.setText("START FAILED" if failed else "ARMED")
             self.status_label.setProperty("state", "armed")
         elif status == "logging":
             self.status_label.setText("LOGGING")
@@ -588,7 +594,7 @@ class UserTab(QWidget):
     def _start_live(self) -> None:
         try:
             self.logger.start_live()
-        except RuntimeError as exc:
+        except (RuntimeError, OSError) as exc:
             QMessageBox.warning(self, "Signal logging", str(exc))
             self.message_label.setText(str(exc))
             self._last_status = None

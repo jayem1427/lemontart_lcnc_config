@@ -2,11 +2,13 @@
 # Add the job logs to git before a push, so they go up with it.
 #
 # scripts/push.sh runs this, then pushes. It:
-#   1. Deletes any log whose name has a profane word in it (names come from
-#      the G-code file name). Those never reach git.
+#   1. Moves any log whose name has a profane word in it (names come from the
+#      G-code file name) to logs/.held_back/, which stays out of git. Nothing is
+#      deleted: rename one and move it back to upload it.
 #   2. gzips each finished signal CSV (one with a .summary.txt) from SINCE on
 #      that has no .csv.gz yet. The raw CSV stays here, gitignored. Older runs
-#      were left out on purpose; gzip one by hand to add it.
+#      were left out on purpose; gzip one by hand to add it. Files over 90 MB
+#      are listed and left out (GitHub refuses files over 100 MB).
 #   3. Commits only those log files (summaries, .csv.gz, logs/probe/*.csv),
 #      nothing else in the working tree. It does not push.
 # By hand: scripts/sync_logs.sh [--dry-run]. Docs: docs/SIGNAL_LOGGING.md
@@ -21,19 +23,26 @@ SINCE=20261227          # first run date (file name prefix) that gets gzipped
 # Whole-word regex of the words, base64 so the list itself isn't readable on
 # GitHub. See it: base64 -d <<< "$PROFANE_B64". Edit: decode, change, re-encode
 # with base64 -w0.
-PROFANE_B64='KF58W15hLXpdKShmdWNrW2Etel0qfHNoaXRbYS16XSp8Y3VtfGNvY2tzP3xkaWNrcz98Y3VudFthLXpdKnxiaXRjaFthLXpdKnxhc3N8YXNzZXN8YXNzaG9sZVthLXpdKnxiYWxsc3xzdWNrW2Etel0qfG5pZ2dbYS16XSp8cGlzc1thLXpdKnxwb3JuW2Etel0qfHRpdHM/fHdhbmtbYS16XSp8dHdhdFthLXpdKnxiYXN0YXJkW2Etel0qKShbXmEtel18JCk='
+PROFANE_B64='KF58W15hLXpdKShmdWNrW2Etel0qfHNoaXRbYS16XSp8Y29ja3M/fGRpY2tzP3xjdW50W2Etel0qfGJpdGNoW2Etel0qfGFzc2hvbGVbYS16XSp8bmlnZ1thLXpdKnxwaXNzW2Etel0qfHBvcm5bYS16XSp8d2Fua1thLXpdKnx0d2F0W2Etel0qfGJhc3RhcmRbYS16XSopKFteYS16XXwkKQ=='
 PROFANE="$(base64 -d <<< "$PROFANE_B64")"
 
-# 1. profane names: delete (and untrack if they ever got in)
-find logs -type f | while read -r f; do
+# 1. profane names: hold back (and untrack if they ever got in)
+# FIX 2026-12-31: move, not rm: a false match used to destroy the only raw CSV.
+HELD=logs/.held_back
+GONE=()                 # tracked files moved away: their removal goes in the commit
+while read -r f; do
     if basename "$f" | tr 'A-Z' 'a-z' | grep -Eq "$PROFANE"; then
-        echo "sync_logs: deleting $f"
+        echo "sync_logs: holding back $f (moved to $HELD/)"
         if [ $DRY = 0 ]; then
-            git rm -q --cached --ignore-unmatch -- "$f"
-            rm -f -- "$f"
+            if git ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
+                git rm -q --cached -- "$f"
+                case "$f" in logs/signals/*|logs/probe/*) GONE+=("$f") ;; esac
+            fi
+            mkdir -p "$HELD/$(dirname "${f#logs/}")"
+            mv --backup=numbered -- "$f" "$HELD/${f#logs/}"
         fi
     fi
-done
+done < <(find logs -path logs/.held_back -prune -o -type f -print)
 
 # 2. gzip finished signal CSVs (low priority: the mill may be cutting)
 for s in logs/signals/*.summary.txt; do
@@ -47,14 +56,26 @@ for s in logs/signals/*.summary.txt; do
 done
 
 # 3. commit just the log files
-mapfile -t FILES < <(ls logs/signals/*.summary.txt logs/signals/*.csv.gz logs/probe/*.csv 2>/dev/null)
-[ ${#FILES[@]} -gt 0 ] || exit 0
+FILES=()
+for f in logs/signals/*.summary.txt logs/signals/*.csv.gz logs/probe/*.csv; do
+    [ -f "$f" ] || continue
+    if [ "$(stat -c %s -- "$f")" -gt $((90 * 1024 * 1024)) ]; then
+        echo "sync_logs: NOT uploaded, over 90 MB: $f"
+        continue
+    fi
+    FILES+=("$f")
+done
 if [ $DRY = 1 ]; then
-    git add -f -n -- "${FILES[@]}"
+    [ ${#FILES[@]} -eq 0 ] || git add -f -n -- "${FILES[@]}"
     exit 0
 fi
-git add -f -- "${FILES[@]}"
-if ! git diff --cached --quiet -- logs; then
-    git commit -q -m "Logs: upload $(date '+%Y-%m-%d %H:%M')" -- logs/signals logs/probe || exit 1
+[ ${#FILES[@]} -eq 0 ] || git add -f -- "${FILES[@]}"
+# FIX 2026-12-31: look at (and commit) only these files: something else staged under
+# logs/ used to make the commit fail, and push.sh with it.
+ALL=("${FILES[@]}" "${GONE[@]}")
+[ ${#ALL[@]} -gt 0 ] || exit 0
+mapfile -t CHANGED < <(git diff --cached --name-only --no-renames -- "${ALL[@]}")
+if [ ${#CHANGED[@]} -gt 0 ]; then
+    git commit -q -m "Logs: upload $(date '+%Y-%m-%d %H:%M')" -- "${CHANGED[@]}" || exit 1
     echo "sync_logs: committed"
 fi

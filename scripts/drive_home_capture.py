@@ -18,13 +18,16 @@ Watchdogs (both -> machine OFF, joint left unhomed):
      --wrong-way mm before the switch has been seen (a search in the wrong
      direction would otherwise run until the 60-90 s timeouts)
 They react in tens of ms. They are not a safety function: hand on the E-stop.
+A timeout, Ctrl+C, an error or no samples also turn the machine OFF.
 
 Stop the Servo Tuning plot first (one reader on sampler.0).
 Saves logs/drive_homing/<time>_drivehome_<AXIS>.csv and .txt.
 """
 import argparse
+import atexit
 import datetime
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -126,6 +129,12 @@ def main():
     stop = threading.Event()
     cap = rt_capture.RtCapture(ax)
     cap.start()
+    # FIX 2026-12-31: no samples = blind ferr watchdog: don't home.
+    time.sleep(0.3)
+    if not cap._rows:
+        cap.abort()
+        print("NOT RUNNING:\n  no samples from sampler.0, the watchdog would be blind")
+        return 2
     t0 = time.monotonic()
 
     def log(msg):
@@ -139,12 +148,27 @@ def main():
             log("WATCHDOG -> MACHINE OFF: " + reason)
 
     def fast_watch():      # every ~5 ms, from the realtime stream
+        count, seen_at = 0, time.monotonic()
         while not stop.is_set():
+            if len(cap._rows) != count:
+                count, seen_at = len(cap._rows), time.monotonic()
+            elif time.monotonic() - seen_at > 0.2:
+                off("no samples from sampler.0 for 0.2 s")
             f = cap.latest_ferr_counts
             if f is not None and abs(f) > ferr_limit:
                 off("drive following error %.0f counts (%.3f %s) > %.0f" % (f, f / scale, UNIT[ax], ferr_limit))
             time.sleep(0.005)
 
+    # FIX 2026-12-31: Ctrl+C, a closed terminal or an error must not leave it homing unwatched.
+    # done/trip are set below; the normal end is os._exit, which skips this.
+    def off_on_exit():
+        if not done:
+            off("script stopped before homing finished")
+
+    done = False
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.default_int_handler)
+    atexit.register(off_on_exit)
     threading.Thread(target=fast_watch, daemon=True).start()
     time.sleep(0.3)
     c.mode(linuxcnc.MODE_MANUAL)
@@ -156,7 +180,6 @@ def main():
 
     last = (None, None)
     seen_switch = bool(on_switch)
-    done = False
     while time.monotonic() - t0 < a.timeout:
         s.poll()
         state = int(num("joint.%d.cia-state" % n))
