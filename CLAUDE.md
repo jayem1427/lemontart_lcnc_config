@@ -165,7 +165,7 @@ their own machine: plain language, short sections, real values from the config.
   `coolant_profiles.py` / `coolant_remap.py` need a LinuxCNC restart. Edits to the ini don't.
 - **Key params:** `#3004–3039` are probe/toolsetter settings (`#3014=99` is the probe tool),
   `#5181–5183` is the setter position, `#5501/5502` beam XY, `#5503` probe RPM, `#5516` beam
-  width cal, `#5517` master pin, `#5518` reverse-spindle flag, `#5580–5587` vise stop (docs/VISE_STOP.md), `#5590–5592` fixture H67 LEFT (docs/TEACH_POINTS.md), `#5593–5595` job park (docs/CAM.md), `#5596–5598` fixture INCEPTION, `#4907` MQL off during M600 (1 = off; MQL tab STOP IN TOOL CHANGE), `#4906` = 1 while a tool length measurement is unfinished. Don't use `#5599`: it is LinuxCNC's own DEBUG on/off flag and is reset to 1 at every start. No free 5xxx user params left, `#4901–4905` VISE ZERO wizard results (docs/VISE_ZERO.md). Max user param is **5599**.
+  width cal, `#5517` master pin, `#5518` reverse-spindle flag, `#5580–5587` vise stop (docs/VISE_STOP.md), `#5590–5592` fixture H67 LEFT (docs/TEACH_POINTS.md), `#5593–5595` job park (docs/CAM.md), `#5596–5598` fixture INCEPTION, `#4907` MQL off during M600 (1 = off; MQL tab STOP IN TOOL CHANGE), `#4906` = the tool number while its length measurement is unfinished (0 = none). Don't use `#5599`: it is LinuxCNC's own DEBUG on/off flag and is reset to 1 at every start. No free 5xxx user params left, `#4901–4905` VISE ZERO wizard results (docs/VISE_ZERO.md). Max user param is **5599**.
   `linuxcnc.var` is **tracked in git** and must stay sorted ascending.
 
 ## LinuxCNC rules that bit us (details in the skills)

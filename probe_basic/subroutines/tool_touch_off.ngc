@@ -16,9 +16,6 @@ o<tool_touch_off> sub
 ;Ensures that the routine is not run when checking the CNC program. 
 ;This can sometimes lead to unjustified errors.
 o<400> if [#<_task> EQ 1]
-; FIX 2026-12-31: every path below makes G53 moves, so homed and G21 first.
-o<require_homed_mm> call
-
 ;-1- Fixed parameters
 ;-MAIN-
 #<debug_mode> = 0		                ;The debug mode for troubleshooting is set here. 0=OFF, 1=log file . File in the machine's config folder.
@@ -55,6 +52,9 @@ o<require_homed_mm> call
 #2002 = 0
 #<panel_call> = #2001                     (1=Probe Basic TOOL CHANGE PANEL — skip post-probe M00/M01)
 #2001 = 0
+; FIX 2026-12-31: every path below makes G53 moves, so homed and G21 first. It must stay after the
+; #2000-#2002 resets: a refused M600 T5 would otherwise make the next manual touch-off run as M600 T5.
+o<require_homed_mm> call
 #<fast_probe_fr> = #3004                 (set from probe screen fast probe feed rate)
 #<slow_probe_fr> = #3005                 (set from probe screen slow probe feedrate)
 #<traverse_fr> = #3006                   (set from probe screen traverse probe feedrate)

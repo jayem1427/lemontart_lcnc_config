@@ -1295,7 +1295,7 @@ function onCyclePoint(x, y, z) {
 				gFeedModeModal.format(94), 
         gRetractModal.format(98), gAbsIncModal.format(90), gCycleModal.format(86),
         getCommonCycle(x, y, z, cycle.retract),
-        conditional(P > 0, "P" + secFormat.format(P)),
+        "P" + secFormat.format(P), // not optional: G86 without P stops the program at the hole
         feedOutput.format(F)
       );
       break;
