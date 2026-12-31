@@ -282,10 +282,14 @@ All checks happen before anything moves.
 | EDGE WIDTH 0 or less | The edge-angle macros | Set EDGE WIDTH |
 | Calibration diameter or width 0 or less | The calibration macros | Set it |
 
-- **Calibrate the probe again.** The calibration offset (`#3032`) is now signed
-  and can be negative. The value stored before 2026-12-31 (0.0343) was taken
-  without its sign. `custom_config.yml` sets `min_value: -1000` for that field,
-  or Probe Basic would turn a negative value into 0.
+- **The stored calibration (`#3032` = 0.0343) stays valid for a normal probe**,
+  one that triggers slightly late: the old and new formulas give the same number.
+  The old one only dropped a minus sign, which matters if the tip acts larger
+  than its diameter in the tool table. To check, probe a part you have miked with
+  PROBE POSITION ONLY on: with the wrong sign a boss reads about 0.14 mm too big
+  and a bore 0.14 mm too small. Centers, Z and the tool setter are not affected.
+- `#3032` can now be negative. `custom_config.yml` sets `min_value: -1000` for
+  that field, or Probe Basic would turn a negative value into 0.
 - `#3032` is written only when a calibration finishes. A failed or aborted run
   keeps the old value.
 - Edge angle: the zero on the axis along the edge now lands on the start point

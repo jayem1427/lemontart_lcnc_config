@@ -194,7 +194,8 @@ their own machine: plain language, short sections, real values from the config.
 
 - **2026-12-31 review:** many fixes on this config have not run on the machine.
   Run the table in `docs/ROADMAP.md` ("Machine tests for the 2026-12-31 review"),
-  safest first. Probe calibration must be redone.
+  safest first. The stored probe calibration (`#3032` = 0.0343) stays in use: Jon does
+  not want to redo it for now, and it does not have to be (`docs/PROBE_BASIC_UI.md`).
 - **One feature branch is left to test:** `dev-camera-probing` (`docs/CAMERA_PROBING.md`,
   on that branch). The jog fix is in: `motion.jog-is-active AND NOT manual` for 1 s
   pulses `motion.jog-stop` (`custom.hal`, `REVERT: JOG UNSTICK`); how the flag gets

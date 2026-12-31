@@ -42,7 +42,7 @@ air means the tool is well above the table and part.
 | Measured tool loaded, Z jogged down, MDI `T<n> M600` with the same tool | Z goes to the top only, no probe | |
 | M600 for another tool, press Stop during the seek, run it again, then once more | The second run measures again, the third skips | |
 | Measure a known tool | Length within 0.05 mm of the old table value | |
-| **Redo the probe calibration** on a ring or boss of known size, then re-probe it | It reads nominal. The calibration field may show a negative value | |
+| PROBE POSITION ONLY on, probe a boss, block or bore you have miked. No recalibration needed | Width within a few hundredths. About 0.14 mm too big (boss) or too small (bore) means `#3032` = 0.0343 has the wrong sign | #88 |
 | Set `PARK_AFTER_HOME = 1` with room to move, restart, REF ALL. Set it back to 0 if unwanted | Z up, then XY to the job park, once | #83 |
 | MDI `o<unload_spindle> call`, then run a short program | The signal log is named after the program | #85 |
 | Air program with the spindle on, `halcmd setp stall-x-cmp.max 1` while X moves. Set `33` back | One X torque warning, the feed carries on | #79 |
