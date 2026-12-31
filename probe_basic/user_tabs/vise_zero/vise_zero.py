@@ -403,6 +403,9 @@ class UserTab(QWidget):
             if (self._stat.estop or not self._stat.enabled
                     or self._stat.interp_state != linuxcnc.INTERP_IDLE):
                 return
+            # FIX 2026-12-31: a timer never takes the machine out of Auto; wait
+            if self._stat.task_mode == linuxcnc.MODE_AUTO:
+                return
             if not self._sync():
                 return              # a stale file could read 0 and lose the restore
             # not 1 any more: the macro never set it, or the operator has since
@@ -438,10 +441,7 @@ class UserTab(QWidget):
         try:
             if self._cmd is None:
                 self._cmd = linuxcnc.command()
-            self._stat.poll()
-            if self._stat.interp_state == linuxcnc.INTERP_IDLE and not self._stat.estop:
-                self._cmd.task_plan_synch()
-                written = self._cmd.wait_complete(1.0) == linuxcnc.RCS_DONE
+            written = mdi_mode.sync_params(self._stat, self._cmd)   # FIX 2026-12-31: leaves Auto first
         except Exception as exc:
             LOG.warning("vise_zero: sync failed: %s", exc)
         self._vars = read_var()

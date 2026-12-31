@@ -51,6 +51,7 @@ PYTHON_DIR = os.path.join(
 if PYTHON_DIR not in sys.path:
     sys.path.insert(0, PYTHON_DIR)
 
+import mdi_mode  # noqa: E402
 from a6_servo_tune import (  # noqa: E402
     AXES,
     AXIS_ORDER,
@@ -2667,6 +2668,24 @@ class UserTab(QWidget):
     # One-click auto-tune (a6_auto_tune.OneClickTuner in a worker thread)
     # ------------------------------------------------------------------
 
+    # FIX 2026-12-31: back to Manual after a tuner run, or on-screen jog stays dead (#78).
+    # Entered and left on the GUI thread; no restore happens while it is held.
+    def _hold_mode(self) -> None:
+        try:
+            import linuxcnc
+
+            stat, cmd = linuxcnc.stat(), linuxcnc.command()
+            mdi_mode.sync_params(stat, cmd)     # leaves Auto, so Manual is what comes back
+            self._mode_hold = mdi_mode.restoring(stat, cmd)
+            self._mode_hold.__enter__()
+        except Exception as exc:
+            LOG.warning("servo_tuner: cannot restore the mode afterwards: %s", exc)
+
+    def _release_mode(self) -> None:
+        hold, self._mode_hold = getattr(self, "_mode_hold", None), None
+        if hold is not None:
+            hold.__exit__(None, None, None)
+
     def _start_one_click(self) -> None:
         if self._oc_tuner is not None or self._gi_tuner is not None:
             return
@@ -2758,6 +2777,7 @@ class UserTab(QWidget):
         self._sync_log_button()
 
         self._notify(f"One-click tune started on {axis} ({profile}).")
+        self._hold_mode()
         worker = threading.Thread(
             target=self._one_click_worker, args=(tuner,), daemon=True
         )
@@ -2791,6 +2811,7 @@ class UserTab(QWidget):
 
     def _on_one_click_finished(self, result) -> None:
         self._oc_tuner = None
+        self._release_mode()
         self._set_one_click_running(False)
         self._sync_ferr_timer()  # restart the realtime ANALYZE stream if plotting
 
@@ -2955,6 +2976,7 @@ class UserTab(QWidget):
         self._sync_log_button()
         self._notify(f"Inertia plot armed @ BEGIN — tune started on {axis}.")
 
+        self._hold_mode()
         worker = threading.Thread(
             target=self._gi_worker, args=(tuner,), daemon=True
         )
@@ -2988,6 +3010,7 @@ class UserTab(QWidget):
 
     def _on_gi_finished(self, result) -> None:
         self._gi_tuner = None
+        self._release_mode()
         self._set_gi_running(False)
         # Freeze the campaign trace — stop polling, keep buffer visible.
         self._logging_active = False

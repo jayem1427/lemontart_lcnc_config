@@ -484,12 +484,16 @@ class UserTab(QWidget):
             self._set_msg("TEACH HERE: " + why)
             return
         # one block: G-code sets all parameters on a line together
-        self._issue("#{}={:.4f} #{}={:.4f} #{}=1".format(px, x, py, y, pen), "teach", p, None,
-                    "TEACHING ...")
+        self._issue("#{}={:.4f} #{}={:.4f} #{}=1".format(px, x, py, y, pen), "teach", p,
+                    [(px, round(x, 4)), (py, round(y, 4)), (pen, 1.0)], "TEACHING ...")
+
+    def _inch(self):
+        """FIX 2026-12-31: the fixture macros refuse G20 (the params hold mm)."""
+        return "NEEDS G21 MM - NOTHING CHANGED" if 200 in self._stat.gcodes else ""
 
     def _on_save(self):
         p = self._sel.point
-        why = self._ready()
+        why = self._ready() or self._inch()
         if why:
             self._set_msg("SAVE: " + why)
             return
@@ -504,7 +508,7 @@ class UserTab(QWidget):
                          "This replaces the saved point.".format(wcs, vals[0], vals[1], vals[2], p["label"])):
             return
         # FIX 2026-12-31: re-check after the dialog
-        why = self._ready()
+        why = self._ready() or self._inch()
         if not why:
             why, wcs2, vals2 = self._active_offset()
             if not why and (wcs2, vals2) != (wcs, vals):
@@ -512,12 +516,12 @@ class UserTab(QWidget):
         if why:
             self._set_msg("SAVE: " + why)
             return
-        self._issue("o<teach_fixture_save> call [{}]".format(p["fixture"]), "save", p, None,
-                    "SAVING ...")
+        self._issue("o<teach_fixture_save> call [{}]".format(p["fixture"]), "save", p,
+                    [(p["fixture"] + i, v) for i, v in enumerate(vals)], "SAVING ...")
 
     def _on_set(self):
         p = self._sel.point
-        why = self._ready()
+        why = self._ready() or self._inch()
         if why:
             self._set_msg("SET: " + why)
             return
@@ -530,7 +534,7 @@ class UserTab(QWidget):
                 wcs, p["label"], value, wcs)):
             return
         # FIX 2026-12-31: re-check after the dialog
-        why = self._ready()
+        why = self._ready() or self._inch()
         if not why:
             why, wcs2, _vals = self._active_offset()
             if not why and (wcs2 != wcs or p["value"](self._ctx) != value):
@@ -538,7 +542,8 @@ class UserTab(QWidget):
         if why:
             self._set_msg("SET: " + why)
             return
-        self._issue("o<teach_fixture_apply> call [{}]".format(p["fixture"]), "set", p, None,
+        want = [self._ctx.v(p["fixture"] + i) for i in range(3)]
+        self._issue("o<teach_fixture_apply> call [{}]".format(p["fixture"]), "set", p, want,
                     "SETTING {} ...".format(wcs))
 
     def _active_offset(self):
@@ -560,6 +565,8 @@ class UserTab(QWidget):
             return
         if self._stat.interp_state != linuxcnc.INTERP_IDLE:
             return
+        if self._pending[0] not in ("xy", "z") and not mdi_mode.idle(self._stat):
+            return
         self._watch_timer.stop()
         kind, p, target = self._pending
         self._pending = None
@@ -571,9 +578,16 @@ class UserTab(QWidget):
         elif kind == "z":
             self._set_msg("AT G53 Z {:.3f}".format(target) if abs(pos[2] - target) < 0.01 else short)
         else:
-            self._sync()
+            # FIX 2026-12-31: report success only when the result is there
+            synced = self._sync()
             self._refresh(force=True)
-            self._set_msg({"save": "SAVED", "teach": "TAUGHT"}.get(kind, "WORK OFFSET SET"))
+            if kind == "set":
+                ok = all(abs(a - b) < 0.001 for a, b in zip(self._stat.g5x_offset, target))
+            else:
+                ok = synced and all(abs(self._ctx.v(n) - v) < 0.001 for n, v in target)
+            done, failed = {"save": ("SAVED", "NOT SAVED"), "teach": ("TAUGHT", "NOT TAUGHT"),
+                            "set": ("WORK OFFSET SET", "WORK OFFSET NOT SET")}[kind]
+            self._set_msg(done if ok else failed + " - SEE THE LINUXCNC MESSAGE")
 
     def _sync(self):
         """Have LinuxCNC write linuxcnc.var now. Only while idle, so it can
@@ -581,15 +595,12 @@ class UserTab(QWidget):
         if self._stat is None:
             return False
         try:
-            self._stat.poll()
-            if self._stat.interp_state == linuxcnc.INTERP_IDLE and not self._stat.estop:
-                if self._cmd is None:
-                    self._cmd = linuxcnc.command()
-                self._cmd.task_plan_synch()
-                return self._cmd.wait_complete(1.0) == linuxcnc.RCS_DONE
+            if self._cmd is None:
+                self._cmd = linuxcnc.command()
         except Exception as exc:
             LOG.warning("teach_points: sync failed: %s", exc)
-        return False
+            return False
+        return mdi_mode.sync_params(self._stat, self._cmd)     # FIX 2026-12-31: leaves Auto first
 
     def _on_refresh(self):
         self._select(None)

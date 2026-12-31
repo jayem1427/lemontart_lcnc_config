@@ -494,12 +494,7 @@ class UserTab(QWidget):
 
     def _nose_target(self, tlen):
         """Machine Z where o<vise_stop_go> ends, from a freshly written var file, or None."""
-        try:
-            self._cmd.task_plan_synch()
-            if self._cmd.wait_complete(1.0) != linuxcnc.RCS_DONE:
-                return None
-        except Exception as exc:
-            LOG.warning("vise_stop: sync failed: %s", exc)
+        if not mdi_mode.sync_params(self._stat, self._cmd):    # FIX 2026-12-31: leaves Auto first
             return None
         var = self._read_var()
         wcs_z = var.get(5203 + 20 * int(self._vals[P_WCS]))
@@ -535,7 +530,7 @@ class UserTab(QWidget):
             return
         self._refresh_readout()
 
-        if self._pending and self._stat.interp_state == linuxcnc.INTERP_IDLE:
+        if self._pending and mdi_mode.idle(self._stat):
             tag, self._pending = self._pending, None
             z_mach = float(self._stat.actual_position[2])
             if tag == "go":
@@ -545,6 +540,8 @@ class UserTab(QWidget):
                 else:
                     self._set_status(
                         "AT STOP - SLIDE THE PART AGAINST THE PIN, CLAMP, THEN RETRACT")
+            elif z_mach < -0.02:        # FIX 2026-12-31: refused or aborted, pin still down
+                self._set_status("NOT RETRACTED - SEE THE ERROR MESSAGE")
             else:
                 self._set_status("RETRACTED - LOAD YOUR TOOL AND RUN")
 

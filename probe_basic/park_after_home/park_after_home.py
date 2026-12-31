@@ -86,8 +86,7 @@ class ParkAfterHome(QObject):
             if not on:              # E-stop or machine off cancels it
                 self.watch.reset()
                 return
-            ready = (s.interp_state == linuxcnc.INTERP_IDLE and bool(s.inpos)
-                     and s.task_mode == linuxcnc.MODE_MANUAL)
+            ready = mdi_mode.idle(s) and s.task_mode == linuxcnc.MODE_MANUAL
             go = self.watch.step(POLL_MS / 1000.0, homing, s.homed, ready)
         except Exception as exc:
             LOG.debug("park_after_home: poll failed: %s", exc)

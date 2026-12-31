@@ -44,8 +44,8 @@ ON_SYNC = []        # callables run by task_plan_synch
 
 def reset(**kw):
     M.clear()
-    M.update(task_mode=linuxcnc.MODE_MANUAL, interp_state=linuxcnc.INTERP_IDLE, inpos=True,
-             queue=0, queued_mdi_commands=0, state=linuxcnc.RCS_DONE, estop=0, enabled=True,
+    M.update(gcodes=(0,) * 17, task_mode=linuxcnc.MODE_MANUAL, interp_state=linuxcnc.INTERP_IDLE, inpos=True,
+             queue=0, current_vel=0.0, queued_mdi_commands=0, state=linuxcnc.RCS_DONE, estop=0, enabled=True,
              homed=(1,) * 9, tool_in_spindle=3, g5x_index=1,
              actual_position=(10.0, 20.0, 0.0) + (0.0,) * 6,
              g5x_offset=(10.0, 20.0, -100.0) + (0.0,) * 6)
@@ -168,6 +168,58 @@ class ModeRestore(unittest.TestCase):
         self.assertEqual(M["task_mode"], linuxcnc.MODE_MANUAL)
 
 
+class SyncParams(unittest.TestCase):
+    def setUp(self):
+        reset()
+        import mdi_mode
+        self.m = mdi_mode
+        self.stat, self.cmd = linuxcnc.stat(), Command()
+        self.synced = []
+        ON_SYNC.append(lambda: self.synced.append(M["task_mode"]))
+
+    def sync(self):
+        return self.m.sync_params(self.stat, self.cmd)
+
+    def test_leaves_auto_first(self):
+        M["task_mode"] = linuxcnc.MODE_AUTO
+        self.assertTrue(self.sync())
+        self.assertEqual(self.synced, [linuxcnc.MODE_MANUAL])
+
+    def test_keeps_manual_and_mdi(self):
+        for mode in (linuxcnc.MODE_MANUAL, linuxcnc.MODE_MDI):
+            M["task_mode"] = mode
+            self.assertTrue(self.sync())
+        self.assertEqual(SENT, [])
+
+    def test_nothing_while_busy_moving_or_paused(self):
+        M["task_mode"] = linuxcnc.MODE_AUTO
+        for busy in (dict(interp_state=linuxcnc.INTERP_PAUSED), dict(inpos=False),
+                     dict(queue=1), dict(current_vel=20.0), dict(state=linuxcnc.RCS_EXEC),
+                     dict(estop=1)):
+            saved = dict((k, M[k]) for k in busy)
+            M.update(busy)
+            self.assertFalse(self.sync(), busy)
+            M.update(saved)
+        self.assertEqual((SENT, self.synced), ([], []))
+
+    def test_refused_mode_switch_does_not_sync(self):
+        M["task_mode"] = linuxcnc.MODE_AUTO
+        self.cmd.mode = lambda m: None
+        self.assertFalse(self.sync())
+        self.assertEqual(self.synced, [])
+
+    def test_vise_zero_timer_waits_in_auto(self):
+        M.update(task_mode=linuxcnc.MODE_AUTO)
+        vz = load("user_tabs/vise_zero/vise_zero.py", "vz_auto")
+        vz.RESTORE_FILE = os.path.join(TMP, "restore_auto.json")
+        tab = vz.UserTab()
+        tab._restore = {3030: 0.0}
+        tab._restore_tick()
+        tab._restore_tick()
+        self.assertEqual((SENT, self.synced), ([], []))
+        self.assertEqual(tab._restore, {3030: 0.0})
+
+
 class TeachPoints(unittest.TestCase):
     """G54 was just re-probed: LinuxCNC has Z -100, the var file still says -150."""
 
@@ -216,7 +268,28 @@ class TeachPoints(unittest.TestCase):
         self.assertEqual(mdis(), [])
 
 
+    def test_set_refused_in_inches(self):
+        self.synced()
+        M["gcodes"] = (0, 800, 200)
+        self.tab._on_set()
+        self.assertEqual(mdis(), [])
+
+    def test_save_that_did_nothing_is_not_reported_saved(self):
+        self.synced()
+        self.tab._pending = ("save", self.tab._sel.point, [(5590, 10.0)])
+        self.tab._watch()
+        self.assertIn("NOT SAVED", self.tab.lblStatus.text())
+
+
 class OtherTabs(unittest.TestCase):
+    def test_vise_stop_retract_that_did_not_move(self):
+        reset()
+        tab = load("user_tabs/vise_stop/vise_stop.py", "vs_under_test4").UserTab()
+        tab._pending = "retract"
+        M["actual_position"] = (0.0, 0.0, -60.0) + (0.0,) * 6
+        tab._poll()
+        self.assertIn("NOT RETRACTED", tab.lblStatus.text())
+
     def test_tab_returns_to_manual(self):
         reset()
         import mdi_mode

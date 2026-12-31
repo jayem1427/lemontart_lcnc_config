@@ -848,10 +848,18 @@ class UserTab(QWidget):
         if blocked:
             self._message("BLOCKED: " + blocked, "error")
             return False
+        # FIX 2026-12-31: while jogging LinuxCNC drops the switch to MDI and the command
+        if abs(getattr(self._stat, "current_vel", 0.0)) > 1e-3:
+            self._message("BLOCKED: MACHINE MOVING (JOG?) - PRESS IT AGAIN", "error")
+            return False
         try:
             with mdi_mode.restoring(self._stat, self._cmd):
                 self._cmd.mode(linuxcnc.MODE_MDI)
                 self._cmd.wait_complete(MDI_WAIT_S)
+                self._stat.poll()
+                if self._stat.task_mode != linuxcnc.MODE_MDI:
+                    self._message("BLOCKED: LINUXCNC DID NOT SWITCH TO MDI - PRESS IT AGAIN", "error")
+                    return False
                 for line in lines:
                     self._cmd.mdi(line)
                     self._cmd.wait_complete(MDI_WAIT_S)
