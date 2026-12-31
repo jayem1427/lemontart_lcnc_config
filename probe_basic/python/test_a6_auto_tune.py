@@ -439,6 +439,211 @@ def test_ferr_window_via_io(tmp: str) -> None:
     print("  6065 window: relaxed and restored through the IO layer")
 
 
+# -- FIX 2026-12-31: motion / drive-write guards ------------------------------
+
+
+class _At(SimTuneIO):
+    """Sim axis parked at ``pos`` with the real Z soft limits."""
+
+    def __init__(self, pos=0.0, homed=True, **kw):
+        super().__init__(**kw)
+        self.position, self.homed = pos, homed
+
+    def axis_state(self, axis):
+        return {"homed": self.homed, "position": self.position,
+                "min_limit": -203.2, "max_limit": 400.0,
+                "feed_override": 1.0, "opmode": 8}
+
+
+def test_z_never_above_home(tmp: str) -> None:
+    def preflight(**kw):
+        tuner = OneClickTuner(OneClickConfig.for_axis("Z"), io=_At(**kw),
+                              journal_root=tmp)
+        tuner._preflight()
+        return tuner._signed_stroke
+
+    assert preflight(pos=0.0) < 0, "Z at home must stroke DOWN"
+    for kw in (dict(homed=False), dict(pos=5.0), dict(pos=-200.0)):
+        try:
+            got = preflight(**kw)
+        except RuntimeError:
+            continue
+        if kw.get("pos") == -200.0 and got > 0:
+            continue  # room above but still below G53 Z0
+        raise AssertionError(f"Z {kw} not refused (stroke {got})")
+    print("  Z: strokes down from home; unhomed / above home refused")
+
+
+class _FakeLC:
+    STATE_ON, RCS_ERROR, MODE_MDI, MODE_MANUAL, INTERP_IDLE = 4, 3, 3, 1, 1
+
+
+class _FakeMachine:
+    """cmd + stat: each G91 move advances per wait_complete call."""
+
+    def __init__(self, override=1.0, stop_after=None):
+        self.override, self.stop_after = override, stop_after
+        self.task_state, self.task_mode, self.interp_state = 4, 3, 1
+        self.inpos, self.rotation_xy, self.program_units = True, 0.0, 2
+        self.position = [0.0] * 9
+        self.actual_position = [0.0] * 9
+        self.joint = [{"homed": True}] * 9
+        self.spindle, self.spindles = [{"enabled": 0}], 1
+        self.moves, self.aborts, self._goal = [], 0, None
+
+    def poll(self):
+        pass
+
+    def mdi(self, code):
+        import re
+        m = re.search(r"G1 ([XYZA])(-?[0-9.]+)", code)
+        if m:
+            self.moves.append(float(m.group(2)))
+            self._goal = self.position["XYZA".index(m.group(1))] + float(m.group(2))
+            self._steps = 0
+            self.interp_state, self.inpos = 2, False
+
+    def wait_complete(self, timeout=5.0):
+        import time as _t
+        if self._goal is not None and self.override > 0:
+            self._steps += 1
+            step = 2.0 * self.override
+            delta = self._goal - self.position[0]
+            self.position[0] += max(-step, min(step, delta))
+            self.actual_position[0] = self.position[0]
+            stopped = self.stop_after is not None and self._steps >= self.stop_after
+            if stopped or abs(self._goal - self.position[0]) < 1e-9:
+                self._goal, self.interp_state, self.inpos = None, 1, True
+        _t.sleep(0.001)
+        return 1  # RCS_DONE even mid-move: another client's command does this
+
+    def mode(self, m):
+        pass
+
+    def abort(self):
+        self.aborts += 1
+        self._goal, self.interp_state, self.inpos = None, 1, True
+
+
+def _hw_leg(machine, stroke=10.0, spec=None):
+    import threading
+    import a6_auto_tune as t
+    io = t.HardwareTuneIO.__new__(t.HardwareTuneIO)
+    io._cfg = OneClickConfig.for_axis("X", allow_python_sampler=True)
+    io._cmd = io._stat = machine
+    io.capture_available = lambda: False
+    io.machine_ready = lambda: (True, "ok")
+    spec = spec or StimulusSpec("X", stroke=stroke, feed=60000.0, cycles=2,
+                                dwell_s=0.0, settle_s=0.0)
+    old = t.linuxcnc
+    t.linuxcnc = _FakeLC
+    try:
+        return io.run_stimulus(spec, stroke, 1.0, 1000.0, threading.Event())[1]
+    finally:
+        t.linuxcnc = old
+
+
+def test_stopped_leg_ends_motion(tmp: str) -> None:
+    ok = _FakeMachine(override=0.05)  # slow but moving: not a stop
+    meta = _hw_leg(ok)
+    assert not meta["aborted"] and len(ok.moves) == 4, (meta, ok.moves)
+    stop = _FakeMachine(stop_after=2)
+    meta = _hw_leg(stop)
+    assert meta["operator_stop"] and stop.moves == [10.0], (meta, stop.moves)
+    frozen = _FakeMachine(override=0.0)
+    meta = _hw_leg(frozen, spec=StimulusSpec(
+        "X", stroke=10.0, feed=600000.0, cycles=1, dwell_s=0.0, settle_s=0.0))
+    assert meta["operator_stop"] and "timeout" in meta["abort_reason"], meta
+    assert frozen.aborts == 1 and frozen.moves == [10.0], frozen.moves
+
+    class Stops(SimTuneIO):
+        def run_stimulus(self, *a, **kw):
+            samples, meta = super().run_stimulus(*a, **kw)
+            if self.measure_calls == 6:
+                meta.update(aborted=True, operator_stop=True, abort_reason="stop")
+            return samples, meta
+
+    io = Stops()
+    _t, result = run_campaign(io, tmp, verify_offsets=(-50.0,))
+    assert result.status == "cancelled" and "STOPPED" in result.reason, result.reason
+    assert io.measure_calls == 6 and io.moves == [], (io.measure_calls, io.moves)
+    for key in CORE_GAIN_KEYS:
+        assert io.params[key] == SIM_BASELINE[key], (key, io.params[key])
+    print("  stop: no further legs; zero override times out; slow leg is fine")
+
+
+def test_window_restore_failure_is_loud(tmp: str) -> None:
+    class NoRestore(SimTuneIO):
+        def restore_ferr_window(self, axis):
+            raise RuntimeError("bus down")
+
+    class LateFail(SimTuneIO):
+        def relax_ferr_window(self, axis):
+            raise RuntimeError("machine ON timed out after the 6065 write")
+
+    _t, result = run_campaign(NoRestore(), tmp)
+    assert result.status == "failed" and "6065" in result.reason, result.reason
+    io = LateFail()
+    run_campaign(io, os.path.join(tmp, "late"))
+    assert io.ferr_window_calls == ["restore"], io.ferr_window_calls
+
+    import a6_servo_tune as st
+    saved = (st.ethercat_download_u32, st.ethercat_upload_u32, st.machine_is_on)
+    sent = []
+    try:
+        st.machine_is_on = lambda: False
+
+        def boom(*a):
+            raise RuntimeError("SDO abort")
+
+        st.ethercat_download_u32 = boom
+        try:
+            st.restore_following_error_run("X", attempts=2)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("failed 6065 restore did not raise")
+        st.ethercat_download_u32 = lambda sl, i, su, v: sent.append(v)
+        st.ethercat_upload_u32 = lambda *a: sent[-1]
+        st.restore_following_error_run("A", 10.0)
+        assert sent[-1] == st.unit_to_counts("A", 10.0), sent
+        st.restore_following_error_run("X", 1.0)
+        assert sent[-1] == st.unit_to_counts("X", 0.5), sent
+    finally:
+        st.ethercat_download_u32, st.ethercat_upload_u32, st.machine_is_on = saved
+    print("  6065: failed restore reported; A keeps its wide window")
+
+
+def test_apply_and_preset_guards(tmp: str) -> None:
+    import a6_servo_tune as st
+
+    machine = _FakeMachine()
+    machine.interp_state = 2  # a program is running
+    lc = _FakeLC()
+    lc.stat = lambda: machine
+    saved = (st.linuxcnc, st.machine_is_on, st.set_machine_enabled, st.preset_dir)
+    toggled = []
+    try:
+        st.linuxcnc, st.machine_is_on = lc, lambda: True
+        st.set_machine_enabled = toggled.append
+        try:
+            st.apply_axis_params("X", st._following_error_params(0.5),
+                                 keys=["following_error"])
+        except RuntimeError:
+            pass
+        assert toggled == [], f"cycled a running machine: {toggled}"
+
+        st.preset_dir = lambda axis: tmp
+        os.makedirs(tmp, exist_ok=True)
+        with open(os.path.join(tmp, "old.json"), "w") as handle:
+            json.dump({"name": "old", "axis": "X", "params": {
+                "speed_gain_hz": 30.0, "following_error": 1.0}}, handle)
+        assert list(st.load_preset("X", "old").params.values) == ["speed_gain_hz"]
+    finally:
+        st.linuxcnc, st.machine_is_on, st.set_machine_enabled, st.preset_dir = saved
+    print("  apply refused while running; preset leaves 6065 alone")
+
+
 def test_estimate_and_config() -> None:
     cfg = OneClickConfig.for_axis("Z", "conservative")
     est = estimate_campaign_seconds(cfg)
@@ -568,6 +773,10 @@ def main() -> int:
         test_feedforward_skipped_when_source_off,
         test_drive_torque_limit_guard,
         test_multi_position_verify,
+        test_z_never_above_home,
+        test_stopped_leg_ends_motion,
+        test_window_restore_failure_is_loud,
+        test_apply_and_preset_guards,
     ]
     tmp_root = tempfile.mkdtemp(prefix="one_click_test_")
     try:

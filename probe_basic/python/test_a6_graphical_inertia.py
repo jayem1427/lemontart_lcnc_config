@@ -455,6 +455,43 @@ def test_tuner_skips_write_when_marginal(tmp: str) -> None:
         assert result.estimate.quality != "good"
 
 
+def test_tuner_refuses_slow_sampling(tmp: str) -> None:
+    """FIX 2026-12-31: a 600 Hz trace fitted as 1 kHz wrote a wrong C00.06."""
+    tq, vel, _truth = _trap_trace(
+        j_total=3.5e-4, j_motor=1.0e-4, rated_nm=1.27, friction_pct=5.0,
+        peak_rpm=800.0, accel_s=0.15, cruise_s=0.1,
+    )
+
+    class Slow(_FakeIO):
+        def run_move_and_sample(self, *a, **kw):
+            t, v, meta = super().run_move_and_sample(*a, **kw)
+            return t, v, dict(meta, fs_hz=600.0)
+
+    io = Slow(tq, vel)
+    settings = AxisInertiaSettings(
+        motor_inertia_kgm2=1.0e-4, rated_torque_nm=1.27, write_to_drive=True
+    )
+    cfg = GraphicalInertiaConfig.for_axis("X", settings, sample_hz=1000.0)
+    result = GraphicalInertiaTuner(cfg, io=io, journal_root=tmp).run()
+    assert result.status == "failed" and "too slow" in result.reason, result.reason
+    assert io.written is None
+
+
+def test_z_stroke_goes_down() -> None:
+    from a6_graphical_inertia import GraphicalInertiaError as Err
+    from a6_graphical_inertia import pick_inertia_stroke
+
+    state = dict(homed=True, position=0.0, min_limit=-203.2, max_limit=400.0)
+    assert pick_inertia_stroke("Z", 15.0, state) == -15.0
+    for bad in (dict(state, homed=False), dict(state, position=3.0),
+                dict(state, min_limit=-5.0)):
+        try:
+            got = pick_inertia_stroke("Z", 15.0, bad)
+        except Err:
+            continue
+        raise AssertionError(f"not refused: {bad} -> {got}")
+
+
 def test_real_f10000_traces_cluster() -> None:
     """Stretched high-feed journals should land near the manual ~120% class."""
     root = os.path.abspath(
@@ -626,6 +663,8 @@ if __name__ == "__main__":
         ("clamp_feed", test_tuner_clamps_feed, True),
         ("no_write_marginal", test_tuner_skips_write_when_marginal, True),
         ("real_f10000", test_real_f10000_traces_cluster, False),
+        ("slow_sampling", test_tuner_refuses_slow_sampling, True),
+        ("z_down", test_z_stroke_goes_down, False),
     ]
     for name, fn, needs_tmp in cases:
         try:

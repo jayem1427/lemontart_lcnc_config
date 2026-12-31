@@ -72,7 +72,15 @@ from a6_servo_tune import (  # noqa: E402
     hal_getp_s32,
     machine_is_on,
     read_axis_params,
+    Z_CEILING,
+    Z_CEILING_TOL,
+    following_error_warning,
+    machine_busy_reason,
+    read_following_error,
     relax_following_error_for_tuning,
+    stroke_limits,
+    wait_axis_settled,
+    wait_leg_arrival,
     repo_root,
     restore_following_error_run,
     save_preset,
@@ -116,6 +124,10 @@ class OneClickError(RuntimeError):
 
 class OneClickCancelled(RuntimeError):
     """Operator pressed CANCEL — engine reverts and finalizes."""
+
+
+class OneClickStopped(OneClickError):
+    """Somebody stopped a move or acted mid-write: revert, no more motion."""
 
 
 # ---------------------------------------------------------------------------
@@ -638,6 +650,26 @@ class _CaptureWatch:
             self.trip_value = value
 
 
+def pick_stroke_direction(
+    axis: str, stroke: float, state: Dict[str, Any]
+) -> float:
+    """Signed first leg of the stimulus. ValueError when it must not move."""
+    stroke = abs(float(stroke))
+    lo, hi = stroke_limits(axis, state)
+    pos = state.get("position")
+    if not state.get("homed") or pos is None or lo is None or hi is None:
+        return stroke  # unhomed XYA: operator confirms clearance
+    margin = stroke * 0.05 + 0.1
+    if pos + stroke + margin <= hi:
+        return stroke
+    if pos - stroke - margin >= lo:
+        return -stroke
+    raise ValueError(
+        f"no room for a {stroke:g} {axis_unit(axis)} stroke inside "
+        f"[{lo:g}, {hi:g}] from {pos:g}"
+    )
+
+
 class HardwareTuneIO:
     """Real-machine IO: SDOs via a6_servo_tune, motion via LinuxCNC MDI."""
 
@@ -652,6 +684,8 @@ class HardwareTuneIO:
         self._stat = linuxcnc.stat()
         self._cmd = linuxcnc.command()
         self._cfg = config
+        self._ferr_prior: Optional[float] = None
+        self._was_inch = False
 
     def _opt(self, name: str, default: Any) -> Any:
         return getattr(self._cfg, name, default) if self._cfg else default
@@ -687,11 +721,15 @@ class HardwareTuneIO:
     # -- 6065 window --------------------------------------------------------------
 
     def relax_ferr_window(self, axis: str) -> Tuple[float, float]:
+        self._ferr_prior = read_following_error(axis)
+        was_on = machine_is_on()
         prior = relax_following_error_for_tuning(axis, FOLLOWING_ERROR_AUTOTUNE)
+        if was_on:
+            self._wait_settled(axis)  # the write cycled the machine OFF->ON
         return prior, FOLLOWING_ERROR_AUTOTUNE
 
     def restore_ferr_window(self, axis: str) -> None:
-        restore_following_error_run(axis)
+        restore_following_error_run(axis, self._ferr_prior)
 
     # -- SDO ----------------------------------------------------------------
 
@@ -703,9 +741,11 @@ class HardwareTuneIO:
     ) -> Dict[str, Any]:
         live = bool(self._opt("live_writes", False))
         result = apply_axis_params(axis, params, cycle_enable=not live, keys=keys)
-        if result.get("cycled_enable"):
+        stopped = bool(result.get("reenable_skipped"))
+        if result.get("cycled_enable") and not stopped:
             self._wait_settled(axis)
         return {
+            "operator_stop": stopped,
             "written": result.get("written_keys", []),
             "failed": result.get("failed_keys", []),
             "skipped": result.get("skipped_keys", []),
@@ -724,30 +764,15 @@ class HardwareTuneIO:
         """
         limit = float(self._opt("settle_ferr", 0.02))
         hold = float(self._opt("settle_hold_s", 0.3))
-        timeout = float(self._opt("settle_timeout_s", 5.0))
-        pin = drive_ferr_counts_halpin(axis)
-        deadline = time.monotonic() + timeout
-        quiet_since: Optional[float] = None
-        last = float("nan")
-        while time.monotonic() < deadline:
-            if not machine_is_on():
-                quiet_since = None
-            else:
-                counts = hal_getp_s32(pin)
-                if counts == counts:
-                    last = counts_to_unit(axis, counts)
-                    if abs(last) <= limit:
-                        quiet_since = quiet_since or time.monotonic()
-                        if time.monotonic() - quiet_since >= hold:
-                            return
-                    else:
-                        quiet_since = None
-            time.sleep(0.02)
-        raise OneClickError(
-            f"axis {axis} did not settle after re-enable (|FERR| {last:.4f}, "
-            f"need <= {limit:g} for {hold:g}s) — check Z sag / brake, or use "
-            "live writes if scripts/test_live_gain_write.py passed"
+        ok, last = wait_axis_settled(
+            axis, limit, hold, float(self._opt("settle_timeout_s", 5.0))
         )
+        if not ok:
+            raise OneClickError(
+                f"axis {axis} did not settle after re-enable (|FERR| {last:.4f}, "
+                f"need <= {limit:g} for {hold:g}s) — check Z sag / brake, or use "
+                "live writes if scripts/test_live_gain_write.py passed"
+            )
 
     # -- machine state --------------------------------------------------------
 
@@ -762,6 +787,9 @@ class HardwareTuneIO:
             return False, "machine is not ON (turn it on first)"
         if self._stat.interp_state != linuxcnc.INTERP_IDLE:
             return False, "a program / MDI command is still running"
+        busy = machine_busy_reason()
+        if busy:
+            return False, busy
         return True, "ok"
 
     def axis_state(self, axis: str) -> Dict[str, Any]:
@@ -774,6 +802,7 @@ class HardwareTuneIO:
             "max_limit": None,
             "feed_override": None,
             "opmode": None,
+            "rotation_xy": None,
         }
         try:
             self._stat.poll()
@@ -782,6 +811,7 @@ class HardwareTuneIO:
             state["min_limit"] = float(self._stat.axis[idx]["min_position_limit"])
             state["max_limit"] = float(self._stat.axis[idx]["max_position_limit"])
             state["feed_override"] = float(self._stat.feedrate)
+            state["rotation_xy"] = float(self._stat.rotation_xy)
         except Exception:
             LOG.exception("axis_state read failed")
         # Drive-homing branch (lcec 1.49 cia402) maps 6061; must be CSP (8).
@@ -797,12 +827,14 @@ class HardwareTuneIO:
 
     def begin_session(self) -> None:
         """Enter MDI once per campaign (re-checked per measurement)."""
+        self._stat.poll()
+        self._was_inch = getattr(self._stat, "program_units", 2) == 1
         self._ensure_mdi()
 
     def end_session(self) -> None:
-        """Best-effort: leave the operator in MANUAL with G90 restored."""
+        """Best-effort: leave the operator in MANUAL with G90 (and G20) back."""
         try:
-            self._mdi("G90")
+            self._mdi("G90 G20" if self._was_inch else "G90")
             self._cmd.wait_complete(2.0)
         except Exception:
             LOG.exception("end_session G90 restore failed")
@@ -828,6 +860,9 @@ class HardwareTuneIO:
         in a finally block. On an abort the axis is returned to its start at
         half feed when the machine is still healthy.
 
+        A leg that does not arrive (operator stop, zero feed override) sets
+        meta["operator_stop"]: no further motion, no return move.
+
         meta keys: aborted, abort_reason, tripped_ferr, position_drift,
         fs_hz, torque_pct (list or None), machine_fault (bool),
         capture_error (str or None).
@@ -843,9 +878,11 @@ class HardwareTuneIO:
             "machine_fault": False,
             "capture_error": None,
             "capture": "legacy-python",
+            "operator_stop": False,
         }
         self._ensure_mdi()
         start_pos = self._axis_position(axis)
+        start_cmd = self._commanded_position(axis)
         leg_timeout = spec.leg_time_s() * 3.0 + 5.0
 
         cap = None
@@ -868,11 +905,17 @@ class HardwareTuneIO:
             )
 
         samples: List[float] = []
+
+        def watchdog() -> str:
+            watch.poll()
+            if watch.tripped:
+                return (
+                    f"FERR watchdog tripped at {watch.trip_value:.4f} "
+                    f"(limit {watch.abort_limit:.4f})"
+                )
+            return "cancelled" if cancel.is_set() else ""
+
         try:
-            self._mdi("G21")
-            self._wait_leg(2.0)
-            self._mdi("G91")
-            self._wait_leg(2.0)
             done = False
             for _cycle in range(spec.cycles):
                 if done:
@@ -883,14 +926,20 @@ class HardwareTuneIO:
                         self._cmd.abort()
                         done = True
                         break
-                    self._mdi(
-                        f"G1 {axis}{sign * signed_stroke:.4f} F{spec.feed:.1f}"
+                    code, why = self._leg(
+                        axis,
+                        sign * signed_stroke,
+                        spec.feed,
+                        leg_timeout,
+                        watchdog,
                     )
-                    ok, why = self._wait_leg_watchdog(
-                        leg_timeout, watch, cancel
-                    )
-                    if not ok:
+                    if code != "ok":
                         meta.update(aborted=True, abort_reason=why)
+                        meta["operator_stop"] = code in (
+                            "stopped",
+                            "timeout",
+                            "refused",
+                        )
                         if watch.tripped:
                             meta["tripped_ferr"] = watch.trip_value
                         done = True
@@ -929,22 +978,84 @@ class HardwareTuneIO:
         # Return to the start point if we aborted mid-leg and can still move.
         end_pos = self._axis_position(axis)
         if start_pos is not None and end_pos is not None:
-            drift = end_pos - start_pos
-            meta["position_drift"] = drift
-            if meta["aborted"] and ready and abs(drift) > 0.01:
-                try:
-                    self._ensure_mdi()
-                    self._mdi("G91")
-                    self._cmd.wait_complete(2.0)
-                    self._mdi(f"G1 {axis}{-drift:.4f} F{spec.feed / 2.0:.1f}")
-                    self._cmd.wait_complete(leg_timeout)
-                    self._mdi("G90")
-                    self._cmd.wait_complete(2.0)
-                    meta["returned_to_start"] = True
-                except Exception:
-                    LOG.exception("return-to-start failed")
-                    meta["returned_to_start"] = False
+            meta["position_drift"] = end_pos - start_pos
+        if (
+            meta["aborted"]
+            and ready
+            and not meta["machine_fault"]
+            and not meta["operator_stop"]
+            and start_cmd is not None
+        ):
+            try:
+                self._return_to_start(axis, start_cmd, spec.feed, leg_timeout, meta)
+            except Exception as exc:
+                LOG.exception("return-to-start failed")
+                meta.update(
+                    returned_to_start=False,
+                    operator_stop=True,
+                    abort_reason=f"return to start failed: {exc}",
+                )
         return samples, meta
+
+    def _return_to_start(
+        self,
+        axis: str,
+        start_cmd: float,
+        feed: float,
+        leg_timeout: float,
+        meta: Dict[str, Any],
+    ) -> None:
+        deadline = time.monotonic() + 3.0
+        while True:  # let the abort finish decelerating
+            self._stat.poll()
+            if (
+                self._stat.interp_state == linuxcnc.INTERP_IDLE
+                and self._stat.inpos
+            ):
+                break
+            if time.monotonic() > deadline:
+                raise OneClickError("motion did not stop after abort")
+            time.sleep(0.02)
+        now_cmd = self._commanded_position(axis)
+        if now_cmd is None or abs(start_cmd - now_cmd) <= 0.01:
+            return
+        self._ensure_mdi()
+        code, why = self._leg(
+            axis, start_cmd - now_cmd, feed / 2.0, leg_timeout * 2.0
+        )
+        meta["returned_to_start"] = code == "ok"
+        if code != "ok":
+            meta.update(operator_stop=True, abort_reason=why)
+        self._mdi("G90")
+        self._cmd.wait_complete(2.0)
+
+    def _leg(
+        self,
+        axis: str,
+        delta: float,
+        feed: float,
+        timeout: float,
+        check: Optional[Callable[[], str]] = None,
+    ) -> Tuple[str, str]:
+        """One relative move, waited on until it really arrives."""
+        idx = {"X": 0, "Y": 1, "Z": 2, "A": 3}[axis]
+        delta = round(delta, 4)
+        self._stat.poll()
+        target = float(self._stat.position[idx]) + delta
+        if self._stat.interp_state != linuxcnc.INTERP_IDLE:
+            return "refused", "another command is running"
+        if axis in ("X", "Y") and abs(self._stat.rotation_xy) > 1e-6:
+            return "refused", "work offset is rotated"
+        if axis == "Z" and (
+            not self._stat.joint[AXES[axis]["joint"]]["homed"]
+            or target > Z_CEILING + Z_CEILING_TOL
+        ):
+            return "refused", f"Z move to {target:.3f} is above G53 Z0 or unhomed"
+        # G91 on the same line: if it were lost, the word would be absolute.
+        self._mdi(f"G21 G94 G91 G1 {axis}{delta:.4f} F{feed:.1f}")
+        return wait_leg_arrival(
+            self._cmd, self._stat, linuxcnc, idx, target, timeout, check
+        )
 
     def _sleep_watching(self, seconds: float, watch: Any) -> None:
         end = time.monotonic() + seconds
@@ -965,18 +1076,33 @@ class HardwareTuneIO:
 
     def move_axis_to(self, axis: str, target: float, feed: float) -> None:
         """G53 G1 the tuned axis only (caller checked homed + limits)."""
+        if axis == "Z":
+            if target > Z_CEILING + Z_CEILING_TOL:
+                raise OneClickStopped(f"Z target {target:.3f} is above G53 Z0")
+            target = min(target, Z_CEILING)
+        target = round(target, 4)
+        idx = {"X": 0, "Y": 1, "Z": 2, "A": 3}[axis]
         self._ensure_mdi()
-        self._mdi(f"G90 G53 G1 {axis}{target:.4f} F{feed:.1f}")
-        self._cmd.wait_complete(120.0)
-        self._stat.poll()
-        if self._stat.state == linuxcnc.RCS_ERROR:
-            raise OneClickError(f"move to {axis}{target:.3f} failed (RCS_ERROR)")
+        self._mdi(f"G21 G94 G90 G53 G1 {axis}{target:.4f} F{feed:.1f}")
+        code, why = wait_leg_arrival(
+            self._cmd, self._stat, linuxcnc, idx, target, 120.0
+        )
+        if code != "ok":
+            raise OneClickStopped(f"move to {axis}{target:.3f}: {why}")
 
     def _axis_position(self, axis: str) -> Optional[float]:
         idx = {"X": 0, "Y": 1, "Z": 2, "A": 3}.get(axis, 0)
         try:
             self._stat.poll()
             return float(self._stat.actual_position[idx])
+        except Exception:
+            return None
+
+    def _commanded_position(self, axis: str) -> Optional[float]:
+        idx = {"X": 0, "Y": 1, "Z": 2, "A": 3}.get(axis, 0)
+        try:
+            self._stat.poll()
+            return float(self._stat.position[idx])
         except Exception:
             return None
 
@@ -988,53 +1114,6 @@ class HardwareTuneIO:
 
     def _mdi(self, code: str) -> None:
         self._cmd.mdi(code)
-
-    def _wait_leg(self, timeout: float) -> None:
-        self._cmd.wait_complete(timeout)
-
-    def _wait_leg_watchdog(
-        self, timeout: float, sampler: Any, cancel: threading.Event
-    ) -> Tuple[bool, str]:
-        """Wait for one MDI leg, aborting fast on FERR trip / cancel / fault.
-
-        Checks every 10 ms (was 100 ms: up to ~17 mm of travel at F10000).
-        """
-        deadline = time.monotonic() + timeout
-        while True:
-            sampler.poll()
-            rc = self._cmd.wait_complete(0.01)
-            sampler.poll()
-            if rc != -1:
-                if sampler.tripped:
-                    return (
-                        False,
-                        f"FERR watchdog tripped at {sampler.trip_value:.4f} "
-                        f"(limit {sampler.abort_limit:.4f})",
-                    )
-                if linuxcnc is not None and rc == getattr(linuxcnc, "RCS_ERROR", 3):
-                    return False, "MDI leg reported RCS_ERROR"
-                self._stat.poll()
-                if self._stat.task_state != linuxcnc.STATE_ON:
-                    return False, "machine dropped out of STATE_ON mid-leg"
-                return True, ""
-            if sampler.tripped:
-                self._cmd.abort()
-                return (
-                    False,
-                    f"FERR watchdog tripped at {sampler.trip_value:.4f} "
-                    f"(limit {sampler.abort_limit:.4f})",
-                )
-            if cancel.is_set():
-                self._cmd.abort()
-                return False, "cancelled"
-            self._stat.poll()
-            if self._stat.task_state != linuxcnc.STATE_ON:
-                self._cmd.abort()
-                return False, "machine dropped out of STATE_ON mid-leg"
-            if time.monotonic() > deadline:
-                self._cmd.abort()
-                return False, f"leg timeout after {timeout:.1f}s"
-
 
 # ---------------------------------------------------------------------------
 # Result
@@ -1126,6 +1205,7 @@ class OneClickTuner:
         self._notch_applied = False
         self._signed_stroke: float = abs(config.stimulus.stroke)
         self._ferr_relaxed = False
+        self._revert_failed = ""
         # v2: effective acceptance threshold (raised to beat measured noise)
         self._improve_pct: float = config.improvement_min_pct
         self._torque_guard: float = config.torque_guard_pct
@@ -1146,6 +1226,7 @@ class OneClickTuner:
             journal_dir=self.journal.dir,
         )
         session_open = False
+        self._revert_failed = ""
         try:
             self._progress("preflight", "checking machine state…")
             self._preflight()
@@ -1158,8 +1239,9 @@ class OneClickTuner:
             self._save_backup_preset()
 
             if not self.cfg.dry_run:
-                prior_ferr, window = self.io.relax_ferr_window(axis)
+                # Flag first: a failure after the write must still restore.
                 self._ferr_relaxed = True
+                prior_ferr, window = self.io.relax_ferr_window(axis)
                 self._abort_ferr = window * self.cfg.ferr_abort_ratio
                 self.journal.event(
                     "baseline",
@@ -1284,6 +1366,14 @@ class OneClickTuner:
             self._finalize(result)
             return result
 
+        except OneClickStopped as exc:
+            self.journal.event("cancel", "stopped", f"{exc} — reverting, no more moves")
+            self._revert_to_baseline("stopped")
+            result.status = "cancelled"
+            result.reason = f"STOPPED, no further moves ({exc}); baseline restored"
+            result.final_values = dict(result.baseline_values)
+            self._finalize(result)
+            return result
         except (OneClickCancelled, KeyboardInterrupt):
             self.journal.event("cancel", "cancelled", "operator cancelled — reverting")
             self._revert_to_baseline("cancel")
@@ -1301,17 +1391,25 @@ class OneClickTuner:
             self._finalize(result)
             return result
         finally:
-            if getattr(self, "_ferr_relaxed", False):
+            warnings = []
+            if self._revert_failed:
+                warnings.append(self._revert_failed)
+            if self._ferr_relaxed:
                 try:
                     self.io.restore_ferr_window(self.cfg.axis)
                     self.journal.event(
-                        "finalize",
-                        "ferr-window",
-                        "6065 restored to 0.5 production window",
+                        "finalize", "ferr-window", "6065 production window restored"
                     )
-                except Exception:
+                except Exception as exc:
                     LOG.exception("restore 6065 production window failed")
+                    warnings.append(following_error_warning(self.cfg.axis, exc))
                 self._ferr_relaxed = False
+            if warnings:
+                # FIX 2026-12-31: never report success over a half-restored drive.
+                text = " ".join(warnings)
+                self.journal.event("finalize", "CRITICAL", text)
+                result.status = "failed"
+                result.reason = f"{text} (run: {result.reason})"
             if session_open:
                 try:
                     self.io.end_session()
@@ -1376,31 +1474,19 @@ class OneClickTuner:
             )
 
         stim = self.cfg.stimulus
-        homed = state.get("homed")
-        pos = state.get("position")
-        lo = state.get("min_limit")
-        hi = state.get("max_limit")
-        direction = 1.0
-        if homed and pos is not None and lo is not None and hi is not None:
-            margin = abs(stim.stroke) * 0.05 + 0.1
-            if pos + stim.stroke + margin <= hi:
-                direction = 1.0
-            elif pos - stim.stroke - margin >= lo:
-                direction = -1.0
-            else:
-                raise OneClickError(
-                    f"preflight failed: no room for a {stim.stroke:g} "
-                    f"{axis_unit(axis)} stroke inside soft limits "
-                    f"[{lo:g}, {hi:g}] from {pos:g}"
-                )
-        elif homed is False:
+        try:
+            signed = pick_stroke_direction(axis, stim.stroke, state)
+        except ValueError as exc:
+            raise OneClickError(f"preflight failed: {exc}")
+        if not state.get("homed"):
             self.journal.event(
                 "preflight",
                 "warning",
                 f"axis {axis} not homed — soft-limit envelope check skipped; "
                 "operator confirmed clearance",
             )
-        self._signed_stroke = direction * abs(stim.stroke)
+        direction = 1.0 if signed > 0 else -1.0
+        self._signed_stroke = signed
         self.journal.event(
             "preflight",
             "stimulus",
@@ -1893,9 +1979,12 @@ class OneClickTuner:
                 "verify", "skip", "multi-position verify needs the axis homed"
             )
             return final_m, outcome
+        if cfg.axis == "Z":
+            hi = min(hi, Z_CEILING)  # FIX 2026-12-31
         reach = abs(self._signed_stroke) + 1.0
         feed = max(cfg.stimulus.feed / 2.0, 1.0)
         failed: Optional[str] = None
+        may_return = False  # only after a clean loop or the tab's CANCEL
         try:
             for off in cfg.verify_offsets:
                 self._check_cancel()
@@ -1919,11 +2008,20 @@ class OneClickTuner:
                 if m.unstable:
                     failed = f"unstable at offset {off:+g}: {m.unstable_why}"
                     break
+            may_return = True
+        except OneClickCancelled:
+            may_return = True
+            raise
         finally:
-            try:
-                self.io.move_axis_to(cfg.axis, start, feed)
-            except Exception as exc:
-                self.journal.event("verify", "warning", f"return to start failed: {exc}")
+            if may_return:
+                try:
+                    self.io.move_axis_to(cfg.axis, start, feed)
+                except OneClickStopped:
+                    raise
+                except Exception as exc:
+                    self.journal.event(
+                        "verify", "warning", f"return to start failed: {exc}"
+                    )
         if failed is None:
             return final_m, outcome
         self.journal.event(
@@ -2058,6 +2156,8 @@ class OneClickTuner:
         for key in keys:
             self._current[key] = float(updates[key])
             self._touched.add(key)
+        if result.get("operator_stop"):
+            raise OneClickStopped("machine left OFF: operator acted during a write")
 
     def _measure(self, label: str) -> Measurement:
         self._check_cancel()
@@ -2070,6 +2170,9 @@ class OneClickTuner:
             cfg.sample_hz,
             self._cancel,
         )
+        if meta.get("operator_stop"):
+            self.journal.record_samples(label + "_STOPPED", samples, cfg.sample_hz)
+            raise OneClickStopped(str(meta.get("abort_reason")))
         if meta.get("abort_reason") == "cancelled" or self._cancel.is_set():
             raise OneClickCancelled()
         if meta.get("capture_error"):
@@ -2546,6 +2649,8 @@ class OneClickTuner:
         try:
             self._write_values(phase, restore)
             self.journal.event(phase, "revert-ok", "baseline restored")
+        except OneClickStopped:
+            self.journal.event(phase, "revert-ok", "baseline restored")
         except Exception as exc:
             # This is the one place we must scream: drive may hold a mix.
             self.journal.event(
@@ -2556,6 +2661,10 @@ class OneClickTuner:
                 "preset): "
                 + ", ".join(f"{k}={v:g}" for k, v in restore.items())
                 + f" | error: {exc}",
+            )
+            self._revert_failed = (
+                "REVERT FAILED: the drive may hold a half-written tune. LOAD "
+                "the newest pre_one_click preset and APPLY."
             )
 
     def _save_final_preset(self) -> Optional[str]:

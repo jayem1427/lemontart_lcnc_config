@@ -44,8 +44,9 @@ from a6_auto_tune import (  # noqa: E402
     PROFILES,
     StimulusSpec,
     estimate_campaign_seconds,
+    pick_stroke_direction,
 )
-from a6_servo_tune import AXES, axis_unit  # noqa: E402
+from a6_servo_tune import AXES, axis_unit, describe_stroke  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
@@ -141,7 +142,8 @@ def parse_args() -> argparse.Namespace:
         type=str,
         default=None,
         help="extra verify points, comma list of offsets from the start "
-        "position (e.g. -100,100). Needs the axis homed; Z only accepts +",
+        "position (e.g. -100,100). Needs the axis homed; Z never goes below "
+        "the start offset or above G53 Z0",
     )
     return parser.parse_args()
 
@@ -197,16 +199,23 @@ def main() -> int:
     else:
         from a6_auto_tune import HardwareTuneIO
 
+        io = HardwareTuneIO(cfg)  # FIX 2026-12-31: --live-writes etc. apply
+        state = io.axis_state(args.axis)
+        try:
+            signed = pick_stroke_direction(args.axis, stimulus.stroke, state)
+        except ValueError as exc:
+            print(f"refused: {exc}")
+            return 2
+        print(f"\n{describe_stroke(args.axis, signed, state.get('homed'))}")
         if not args.dry_run and not args.yes:
             print(
                 "\nThe axis WILL MOVE and drive gains WILL BE REWRITTEN "
-                "(RAM only; baseline preset saved first)."
+                "(stored in drive EEPROM; baseline preset saved first)."
             )
             answer = input(f"Type the axis letter ({args.axis}) to continue: ")
             if answer.strip().upper() != args.axis:
                 print("aborted — nothing was written")
                 return 2
-        io = HardwareTuneIO()
 
     t0 = time.time()
 

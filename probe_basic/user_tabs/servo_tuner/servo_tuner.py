@@ -60,6 +60,9 @@ from a6_servo_tune import (  # noqa: E402
     PARAM_BY_KEY,
     AxisTuneParams,
     apply_axis_params,
+    describe_stroke,
+    machine_busy_reason,
+    preset_path,
     axis_unit,
     counts_to_unit,
     default_axis_params,
@@ -99,6 +102,7 @@ from a6_auto_tune import (  # noqa: E402
     HardwareTuneIO,
     OneClickConfig,
     OneClickTuner,
+    pick_stroke_direction,
     PROFILES,
     default_journal_root,
     estimate_campaign_seconds,
@@ -108,6 +112,7 @@ from a6_graphical_inertia import (  # noqa: E402
     GraphicalInertiaConfig,
     GraphicalInertiaTuner,
     HardwareGraphicalInertiaIO,
+    pick_inertia_stroke,
     InertiaEstimate,
     default_settings_for_axis,
     load_all_settings,
@@ -2068,6 +2073,8 @@ class UserTab(QWidget):
         if axis == self._axis:
             return
         self._axis = axis
+        if hasattr(self, "preset_name_edit"):
+            self.preset_name_edit.clear()  # a name belongs to one axis
         if hasattr(self, "one_click_button") and self._oc_tuner is None:
             self.one_click_button.setText(f"ONE-CLICK TUNE {axis}")
         if self._panel_mode == "inertia":
@@ -2357,6 +2364,7 @@ class UserTab(QWidget):
             self._logging_active
             and self._panel_mode == "gains"
             and self._oc_tuner is None
+            and self._gi_tuner is None
             and RtStream is not None
         )
         stream = self._rt_stream
@@ -2688,16 +2696,23 @@ class UserTab(QWidget):
             return
         stim = cfg.stimulus
         est_min = max(1.0, estimate_campaign_seconds(cfg) / 60.0)
-        unit = axis_unit(axis)
+
+        # FIX 2026-12-31: say which way it moves before asking.
+        try:
+            io = HardwareTuneIO(cfg)
+            state = io.axis_state(axis)
+            signed = pick_stroke_direction(axis, stim.stroke, state)
+        except Exception as exc:
+            QMessageBox.warning(self, "One-click tune", str(exc))
+            return
 
         reply = QMessageBox.question(
             self,
             f"One-click tune {axis}",
             f"Auto-tune axis {axis} ({profile.upper()} profile)?\n\n"
-            f"THE AXIS WILL MOVE: {stim.describe()}\n"
-            f"Strokes are RELATIVE to the current position — make sure there "
-            f"is at least {stim.stroke:g} {unit} of clearance (direction is "
-            f"picked from soft limits when homed).\n\n"
+            f"{describe_stroke(axis, signed, state.get('homed'))}\n"
+            f"Stimulus: {stim.describe()}\n"
+            f"Make sure that space is clear.\n\n"
             f"What it does: snapshots + backs up the current tune, then climbs "
             f"speed / position gains and tightens the integral with an FFT "
             f"stability gate between steps (auto notch if a resonance shows), "
@@ -2713,10 +2728,16 @@ class UserTab(QWidget):
         if reply != QMessageBox.Yes:
             return
 
+        # The pendant still jogs while the dialog is up.
         try:
-            io = HardwareTuneIO()
+            again = pick_stroke_direction(axis, stim.stroke, io.axis_state(axis))
         except Exception as exc:
             QMessageBox.warning(self, "One-click tune", str(exc))
+            return
+        if again != signed:
+            QMessageBox.warning(
+                self, "One-click tune", "The axis moved; press the button again."
+            )
             return
 
         tuner = OneClickTuner(
@@ -2871,17 +2892,25 @@ class UserTab(QWidget):
             return
 
         unit = axis_unit(axis)
+        try:
+            io = HardwareGraphicalInertiaIO()
+            state = io.axis_state(axis)
+            signed = pick_inertia_stroke(axis, settings.stroke, state)
+        except Exception as exc:
+            QMessageBox.warning(self, "Inertia auto-tune", str(exc))
+            return
+
         reply = QMessageBox.question(
             self,
             f"Inertia auto-tune {axis}",
             f"Run graphical inertia ID on axis {axis}?\n\n"
-            f"THE AXIS WILL MOVE: ±{settings.stroke:g} {unit} @ "
-            f"F{settings.feed:g} × {settings.cycles} cycle(s).\n"
-            f"Park mid-travel with clearance both ways.\n\n"
+            f"{describe_stroke(axis, signed, state.get('homed'))}\n"
+            f"F{settings.feed:g} × {settings.cycles} cycle(s). "
+            f"Make sure that space is clear.\n\n"
             f"Motor J_M = {settings.motor_inertia_kgm2:.6g} kg·m²\n"
             f"Rated torque = {settings.rated_torque_nm:.4g} N·m\n\n"
             f"We sample torque (6077) + velocity (606C), fit "
-            f"J·ω̇ = T − friction → C00.06, and WRITE it to the drive (RAM).\n"
+            f"J·ω̇ = T − friction → C00.06, and WRITE it to the drive (stored in EEPROM).\n"
             f"Then switch back to GAINS and run ONE-CLICK.\n\n"
             f"Journal: logs/tuning/graphical_inertia/\n"
             f"Keep a hand near ESTOP.",
@@ -2891,10 +2920,16 @@ class UserTab(QWidget):
         if reply != QMessageBox.Yes:
             return
 
+        # The pendant still jogs while the dialog is up.
         try:
-            io = HardwareGraphicalInertiaIO()
+            again = pick_inertia_stroke(axis, settings.stroke, io.axis_state(axis))
         except Exception as exc:
             QMessageBox.warning(self, "Inertia auto-tune", str(exc))
+            return
+        if again != signed:
+            QMessageBox.warning(
+                self, "Inertia auto-tune", "The axis moved; press the button again."
+            )
             return
 
         cfg = GraphicalInertiaConfig.for_axis(axis, settings)
@@ -3297,6 +3332,11 @@ class UserTab(QWidget):
             return
 
         was_on = machine_is_on()
+        # FIX 2026-12-31: cycling the machine would abort a running program.
+        busy = machine_busy_reason(0.0) if was_on else ""
+        if busy:
+            QMessageBox.warning(self, "Apply blocked", f"Cannot apply: {busy}.")
+            return
         cycle_note = (
             "Motors are ON — they will be disabled, parameters written, "
             "then re-enabled."
@@ -3357,6 +3397,13 @@ class UserTab(QWidget):
             # Refresh from drive so Current matches reality.
             fresh, ok_keys, failed_keys = read_axis_params(self._axis)
             self._ingest_read(fresh, ok_keys, failed_keys)
+            if result.get("reenable_skipped"):
+                QMessageBox.warning(
+                    self,
+                    "Machine left OFF",
+                    "Something else commanded the machine during the writes, "
+                    "so it was not turned back on.",
+                )
             if failed:
                 self._set_status(f"PARTIAL {self._axis}", "error")
                 fail_txt = ", ".join(
@@ -3480,6 +3527,16 @@ class UserTab(QWidget):
         for key, value in pending.values.items():
             if key in self._ok_keys.get(self._axis, []):
                 params.set(key, value)
+        if os.path.exists(preset_path(self._axis, name)):
+            reply = QMessageBox.question(
+                self,
+                "Save as preset",
+                f"{self._axis} preset {name!r} exists. Overwrite it?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if reply != QMessageBox.Yes:
+                return
         try:
             path = save_preset(self._axis, name, params, notes="")
             self.preset_name_edit.setText(name)

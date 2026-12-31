@@ -14,7 +14,7 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 LOG = logging.getLogger(__name__)
 
@@ -1351,6 +1351,178 @@ def write_axis_sdos(
     }
 
 
+# ---------------------------------------------------------------------------
+# Guards shared by the Servo Tuning tab, one-click and inertia ID
+# ---------------------------------------------------------------------------
+
+# FIX 2026-12-31: Z soft max is far above home (CLAUDE.md hard rule 2), so no
+# tuning move may target anything above G53 Z0.
+Z_CEILING = 0.0
+Z_CEILING_TOL = 0.01
+# Commanded position this close to the target counts as arrived (mm / deg).
+LEG_TOL = 0.02
+# Idle and short of the target for this long means somebody stopped the move.
+LEG_STOP_GRACE_S = 0.5
+
+
+def stroke_limits(axis: str, state: Dict[str, Any]) -> Tuple[float, float]:
+    """Soft limits a homed axis may stroke inside. ValueError refuses tuning."""
+    if axis in ("X", "Y") and abs(state.get("rotation_xy") or 0.0) > 1e-6:
+        # A rotated G5x would turn an X stroke into X+Y motion.
+        raise ValueError(
+            f"active work offset is rotated {state['rotation_xy']:g} deg; "
+            "clear the rotation (G10 L2 R0) before tuning X or Y"
+        )
+    lo, hi = state.get("min_limit"), state.get("max_limit")
+    if axis == "Z":
+        pos = state.get("position")
+        if not state.get("homed") or pos is None or lo is None or hi is None:
+            raise ValueError("Z must be homed before it can be tuned")
+        if pos > Z_CEILING + Z_CEILING_TOL:
+            raise ValueError(
+                f"Z is above G53 Z0 (at {pos:g}); move it down first"
+            )
+        hi = min(hi, Z_CEILING)
+    return lo, hi
+
+
+def describe_stroke(axis: str, signed_stroke: float, homed: Any) -> str:
+    """Plain-language direction and distance for the confirm dialogs."""
+    if axis == "Z":
+        way = "DOWN" if signed_stroke < 0 else "UP"
+    else:
+        way = "in +" + axis if signed_stroke > 0 else "in -" + axis
+    text = (
+        f"{axis} will move {way} {abs(signed_stroke):g} {axis_unit(axis)} "
+        "from here and back, repeatedly."
+    )
+    if not homed:
+        text += " (Not homed: soft limits are NOT checked.)"
+    return text
+
+
+def wait_leg_arrival(
+    cmd: Any,
+    stat: Any,
+    lc: Any,
+    idx: int,
+    target: float,
+    timeout: float,
+    check: Optional[Callable[[], str]] = None,
+) -> Tuple[str, str]:
+    """Wait until one MDI move has really arrived at ``target``.
+
+    FIX 2026-12-31: wait_complete() returns RCS_DONE as soon as any newer
+    command (ABORT, feed override) is echoed, so it proves nothing on its own.
+    Uses the commanded position, so following error does not matter.
+
+    Returns (code, why): ok, check (``check`` returned a reason), error, off,
+    stopped or timeout. Every code but ok/error has already aborted or found
+    the move ended.
+    """
+    deadline = time.monotonic() + timeout
+    short_since: Optional[float] = None
+    while True:
+        why = check() if check else ""
+        rc = -1
+        if not why:
+            rc = cmd.wait_complete(0.01)
+            why = check() if check else ""
+        if why:
+            cmd.abort()
+            return "check", why
+        if rc == getattr(lc, "RCS_ERROR", 3):
+            return "error", "MDI leg reported RCS_ERROR"
+        stat.poll()
+        if stat.task_state != lc.STATE_ON:
+            cmd.abort()
+            return "off", "machine dropped out of STATE_ON mid-leg"
+        now = time.monotonic()
+        # A feed-held or zero-override move is not "in position", so it
+        # never looks stopped here: it runs into the timeout instead.
+        if stat.interp_state == lc.INTERP_IDLE and stat.inpos:
+            at = float(stat.position[idx])
+            if abs(at - target) <= LEG_TOL:
+                return "ok", ""
+            short_since = short_since or now
+            if now - short_since >= LEG_STOP_GRACE_S:
+                return (
+                    "stopped",
+                    f"move stopped at {at:.3f}, short of {target:.3f} "
+                    "(operator stop)",
+                )
+        else:
+            short_since = None
+        if now > deadline:
+            cmd.abort()
+            return "timeout", f"leg timeout after {timeout:.1f}s"
+        if rc != -1:
+            time.sleep(0.01)
+
+
+def machine_busy_reason(wait_s: float = 1.0) -> str:
+    """'' when the machine may be turned off for SDO writes, else why not."""
+    if linuxcnc is None:
+        return ""
+    deadline = time.monotonic() + wait_s
+    while True:
+        stat = linuxcnc.stat()
+        stat.poll()
+        if any(s["enabled"] for s in stat.spindle[: getattr(stat, "spindles", 1)]):
+            return "the spindle is on"
+        if stat.interp_state == linuxcnc.INTERP_IDLE:
+            return ""
+        if time.monotonic() > deadline:  # an abort needs a moment to settle
+            return "a program or MDI command is running or paused"
+        time.sleep(0.05)
+
+
+def _command_serial() -> Any:
+    """Serial of the last NML command task saw (from any client)."""
+    stat, _ = _lcnc_stat_cmd()
+    stat.poll()
+    return getattr(stat, "echo_serial_number", None)
+
+
+def _reenable_if_untouched(serial_after_off: Any) -> bool:
+    """Turn the machine back on, unless somebody else acted while it was off."""
+    stat, _ = _lcnc_stat_cmd()
+    stat.poll()
+    if (
+        stat.task_state == linuxcnc.STATE_ESTOP
+        or getattr(stat, "echo_serial_number", None) != serial_after_off
+    ):
+        LOG.warning("operator acted during SDO writes; leaving the machine OFF")
+        return False
+    set_machine_enabled(True)
+    return True
+
+
+def wait_axis_settled(
+    axis: str, limit: float = 0.02, hold: float = 0.3, timeout: float = 5.0
+) -> Tuple[bool, float]:
+    """After machine OFF->ON, wait until the drive is holding position."""
+    pin = drive_ferr_counts_halpin(axis)
+    deadline = time.monotonic() + timeout
+    quiet_since: Optional[float] = None
+    last = float("nan")
+    while time.monotonic() < deadline:
+        if not machine_is_on():
+            quiet_since = None
+        else:
+            counts = hal_getp_s32(pin)
+            if counts == counts:
+                last = counts_to_unit(axis, counts)
+                if abs(last) <= limit:
+                    quiet_since = quiet_since or time.monotonic()
+                    if time.monotonic() - quiet_since >= hold:
+                        return True, last
+                else:
+                    quiet_since = None
+        time.sleep(0.02)
+    return False, last
+
+
 def apply_axis_params(
     axis: str,
     params: AxisTuneParams,
@@ -1365,14 +1537,25 @@ def apply_axis_params(
       1. notes whether the machine was ON
       2. turns machine OFF if needed and waits for cia402 enable to drop
       3. writes SDOs with per-key retry/verify (continues after individual fails)
-      4. restores machine ON if it was ON before
+      4. restores machine ON if it was ON before, unless the operator acted
+         while it was off
+
+    Refuses (RuntimeError) to cycle while the interpreter is busy or the
+    spindle is on: machine OFF aborts the program with the tool in the cut.
     """
     was_on = machine_is_on() if cycle_enable else False
+    if was_on:
+        busy = machine_busy_reason()  # FIX 2026-12-31
+        if busy:
+            raise RuntimeError(f"not writing to the drive: {busy}")
     disabled_here = False
+    reenable_skipped = False
+    serial_off = None
     try:
         if cycle_enable and was_on:
             set_machine_enabled(False)
             disabled_here = True
+            serial_off = _command_serial()
             if not wait_for_axis_disabled(axis, timeout_s=5.0):
                 LOG.warning(
                     "axis %s enable still TRUE after machine OFF — writing anyway",
@@ -1384,13 +1567,14 @@ def apply_axis_params(
         result = write_axis_sdos(axis, params, keys=keys)
 
         if cycle_enable and was_on:
-            set_machine_enabled(True)
             disabled_here = False
+            reenable_skipped = not _reenable_if_untouched(serial_off)
 
         return {
             "axis": axis,
             "slave": AXES[axis]["slave"],
             "cycled_enable": bool(cycle_enable and was_on),
+            "reenable_skipped": reenable_skipped,
             "machine_on": machine_is_on() if cycle_enable else was_on,
             "written_keys": result["written"],
             "failed_keys": result["failed"],
@@ -1399,7 +1583,7 @@ def apply_axis_params(
     except Exception:
         if disabled_here and was_on:
             try:
-                set_machine_enabled(True)
+                _reenable_if_untouched(serial_off)
             except Exception:
                 pass
         raise
@@ -1411,6 +1595,7 @@ FOLLOWING_ERROR_TUNING = 2.0  # inertia ID (a6_graphical_inertia)
 # One-click auto-tune uses a tighter window: the drive's 6065 trip is the only
 # realtime FERR stop, so keep it close to production (2026-11-27 review).
 FOLLOWING_ERROR_AUTOTUNE = 1.0
+FOLLOWING_ERROR_A_UNCONNECTED = 10.0  # deg, matches ethercat-conf.xml
 
 
 def _following_error_params(value: float) -> AxisTuneParams:
@@ -1419,31 +1604,62 @@ def _following_error_params(value: float) -> AxisTuneParams:
     return params
 
 
+def read_following_error(axis: str) -> Optional[float]:
+    """Current drive 6065 window in mm/deg, or None if unreadable."""
+    try:
+        params, _, _ = read_axis_params(axis)
+        if "following_error" in params.values:
+            return float(params.values["following_error"])
+    except Exception:
+        LOG.debug("could not read 6065 on %s", axis, exc_info=True)
+    return None
+
+
+def _write_following_error(axis: str, value: float) -> None:
+    result = apply_axis_params(
+        axis, _following_error_params(value), keys=["following_error"]
+    )
+    if result["failed_keys"]:
+        raise RuntimeError(f"6065 write failed: {result['failed_keys']}")
+
+
 def relax_following_error_for_tuning(
     axis: str, value: float = FOLLOWING_ERROR_TUNING
 ) -> float:
     """Raise 6065 for tuning stimulus. Returns prior drive value (best effort)."""
-    prior = FOLLOWING_ERROR_RUN
-    try:
-        params, _, _ = read_axis_params(axis)
-        if "following_error" in params.values:
-            prior = float(params.values["following_error"])
-    except Exception:
-        LOG.debug("could not read prior 6065 on %s", axis, exc_info=True)
-    apply_axis_params(
-        axis,
-        _following_error_params(value),
-        keys=["following_error"],
-    )
-    return prior
+    prior = read_following_error(axis)
+    _write_following_error(axis, value)
+    return FOLLOWING_ERROR_RUN if prior is None else prior
 
 
-def restore_following_error_run(axis: str) -> None:
-    """Restore production 0.5 mm/deg drive fault window (SDO 6065)."""
-    apply_axis_params(
-        axis,
-        _following_error_params(FOLLOWING_ERROR_RUN),
-        keys=["following_error"],
+def restore_following_error_run(
+    axis: str, prior: Optional[float] = None, attempts: int = 3
+) -> float:
+    """Restore the production drive fault window (SDO 6065). Raises if it can't.
+
+    A goes back to what it was (ethercat-conf.xml widens it to 10 deg while it
+    is unconnected); XYZ go to the 0.5 mm production window.
+    """
+    value = FOLLOWING_ERROR_RUN
+    if axis == "A":
+        value = prior if prior is not None else FOLLOWING_ERROR_A_UNCONNECTED
+    for attempt in range(1, attempts + 1):
+        try:
+            _write_following_error(axis, value)  # FIX 2026-12-31: not silent
+            return value
+        except Exception as exc:
+            LOG.warning("6065 restore attempt %d failed: %s", attempt, exc)
+            if attempt == attempts:
+                raise
+            time.sleep(0.5 * attempt)
+    return value
+
+
+def following_error_warning(axis: str, exc: Exception) -> str:
+    return (
+        f"WARNING: the {axis} drive following-error window (6065) was NOT "
+        f"restored and may still be wide ({exc}). Set Following error window "
+        "back and APPLY, or restart LinuxCNC."
     )
 
 
@@ -1517,6 +1733,10 @@ def load_preset(axis: str, name: str) -> AxisPreset:
     # Do not fill missing preset keys with catalog defaults — APPLY must not
     # invent values for keys the preset never stored.
     params = AxisTuneParams.from_dict(data.get("params", {}), fill_defaults=False)
+    # FIX 2026-12-31: older presets carry a 1.0 mm window; loading one must not
+    # widen the drive fault window.
+    for key in ("following_error", "following_error_time_ms"):
+        params.values.pop(key, None)
     preset = AxisPreset(
         name=data["name"],
         axis=data["axis"],
