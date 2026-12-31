@@ -56,7 +56,7 @@ Change these only when asked, and say which file:
 
 - `PROGRAM_PREFIX`
 - H100 and Microject serial ports (`/dev/serial/by-id/` paths)
-- Tool-load XY (G53 270, 100 in the tool-change macros on this mill)
+- Tool-load XY (`G53 X289.5 Y29.1388` in `tool_touch_off.ngc`, `abort_tool_change.ngc` and `unload_spindle.ngc` on this mill)
 - EtherCAT NIC MAC in `/etc/ethercat.conf`
 - A new servo dictionary, and only by the procedure in `docs/SERVO_SWAP.md`
 

@@ -1,7 +1,9 @@
 # Drive homing: home switch, then encoder index, inside the A6-EC drives
 
-**Status (2026-11-28, late night): X and Y home on their encoder index (drive homing). Z homes on
-its switch. A homes in place.** The module bug that caused the vibration is patched and tested.
+**Status (2026-12-31): X, Y and Z home on their encoder index (drive homing), merged into
+`dev-main`. Z since 2026-12-07. A homes in place.** The module bug that caused the vibration is
+patched and tested. The plan and test steps further down were written before 2026-12-07, while Y
+and Z still shared one switch input: read them as history.
 
 | Axis | Homing now | Why |
 |---|---|---|
@@ -129,7 +131,7 @@ Each step needs someone at the E-stop. Do them in order; stop at the first surpr
 | 3 | `python3 scripts/drive_home_capture.py A --run`, three times | `HOMED`, hand-back verdict `CLEAN`, no drive error. This is the first look at a real A6 handing back from homing mode: its position re-zeros on the index, and the command must be re-synced in the same cycle |
 | 4 | Turn X on (`[JOINT_0]`: `DRIVE_HOME_ENABLE = 1`, `HOME_OFFSET = -3.5782`, search/latch 0), restart. Home Z by its button, jog X to 20–30 mm from its switch, then `drive_home_capture.py X --run` | X goes toward −, reverses, stops; `CLEAN`; then `home_index_repeat.py X --run`: index at −3.578, spread a few counts |
 | 5 | REF ALL with X on | No vibration; X lands where step 4 put it |
-| 6 | The same for Y (`HOME_OFFSET = -1.4833`), Z homed and off the shared bus first | As X. Watch for a 10 mm jump (thin clearance) |
+| 6 | The same for Y (`HOME_OFFSET = 8.5167`) | As X. Watch for a 10 mm jump (thin clearance) |
 
 `drive_home_capture.py` homes one axis while recording the drive's own following error (60F4),
 torque and LinuxCNC's command at 1 kHz, and turns the machine off if the drive's following error
@@ -237,7 +239,7 @@ Done so far:
 | Clearance, opening edge → index the drive takes | **X 1.345 mm, Y 0.447 mm (both under the 2 mm guideline), Z 7.01 mm** (from the closing edge; Z's switch isn't on its drive yet) |
 | `HOME_OFFSET` (index in today's machine coordinates) | X −3.5782, Y −1.4833, Z −5.0130 |
 | DI polarity | **Logic 0 (active low) on X DI2 and Y DI4**, not the logic 1 this page assumed: `0x60FD` bit 2 = 0 off the switch, 1 on it. The function (`2004:05` / `2004:0d` = 5) can only be written with the drive disabled; the logic can be written any time. Both are now in the drives' EEPROM and in `ethercat-conf.xml` |
-| Config | **X and Y: drive homing ON** (method 5, offsets above). Z: switch homing until the jumper. A: in place |
+| Config | **X and Y: drive homing ON** (method 5, offsets above). Z: switch homing until the jumper. A: in place. (As of 11-28. Y's offset is now 8.5167 and Z is drive-homed) |
 
 **Y's clearance is thin.** 0.447 mm is about 20× the edge scatter seen (±0.012 mm in the sweeps,
 22 µm range over ten homes) and about 7× the worst power-up shift seen in November (64 µm), so it
@@ -274,9 +276,9 @@ number is the baseline drive homing has to beat, with no probing.
 3. **Later: torque (hard-stop) homing** to replace the switches. Research and the parked
    plan are at the end. Nothing in the config uses it yet.
 
-It is staged per axis, because the wiring differs:
+It was staged per axis, because the wiring differed (this is the 11-28 plan, now done):
 
-| Axis | Home switch seen by its own drive? | State in this branch |
+| Axis | Home switch seen by its own drive? | State on 11-28 |
 |---|---|---|
 | X | Yes: slave 0 DI2 | **Drive homing on** (method 5). `HOME_OFFSET` is a placeholder until test H0 |
 | A | No switch; index only (method 34) | **Drive homing on**. A is disconnected, so it is the safe bench axis |
@@ -327,14 +329,13 @@ Every change is fenced with `DRIVE-HOMING START/END` and has a `REVERT:` note.
 6. `cia402` goes back to mode 8. The module lines LinuxCNC's command up with the drive's actual
    position and declares it `HOME_OFFSET`; LinuxCNC then makes its normal final move to `HOME`.
 
-**Shared bus guard (Y and Z).** The Y and Z home switches are shorted onto one input. LinuxCNC's
-switch homing copes by ignoring a bus that is already closed when a home starts. A drive
-can't: if it starts with the bus closed by the *other* axis, it believes it is on its own switch
-and drives away looking for it to open (Y toward +, **Z downward**) until the timeout. So HAL
-now aborts a Y or Z drive home that starts with the bus closed (`flipflop.0/1.out` → `or2.6/7` →
-`joint.N.cia-stat-fault`). The module prints `homing aborted: drive fault`, nothing moves, and the
-machine stays on. Jog the axis that is on its switch off it and home again. The real fix is to
-separate the two switch wires.
+**Home switch guard (Y and Z).** A drive that starts with its switch already closed backs off
+and takes the index. On this mill that is not allowed for Y and Z: HAL aborts a Y or Z drive home
+that starts with that axis's own switch closed (`flipflop.1` and `or2.6` for Y, `flipflop.0` and
+`or2.7` for Z → `joint.N.cia-stat-fault`). This protects against a stuck or mis-wired sensor. The
+module prints `homing aborted: drive fault`, nothing moves and the machine stays on. Jog off the
+switch and home again. Until 2026-12-07 the two switches were shorted onto one input, so the other
+axis could close it.
 
 **Failure handling.** A drive fault, a homing error (statusword bit 13), the guard, or the
 timeout aborts the home: the request is withdrawn, LinuxCNC's command is synced to the drive's
@@ -538,9 +539,10 @@ numbers are new). Then the power-cycle series.
    `05 00` and logic as found for X.
 2. Polarity check as H1.5 on slave 1, with **Z off its switch**: `0x60FD` bit 2 follows the Y
    switch.
-3. **Guard test first:** jog Z up onto its switch, then home Y. It must abort at once with
-   `homing aborted: drive fault` and **not move**. Then with Y on its own switch: same.
-4. Jog both off the bus. Home Y from 20–30 mm away, then as H3 steps 3–6.
+3. **Guard test first:** jog Y onto its own switch, then home Y. It must abort at once with
+   `homing aborted: drive fault` and **not move**. (The switches are separate now, so a closed Z
+   switch no longer blocks Y.)
+4. Jog Y off its switch. Home Y from 20–30 mm away, then as H3 steps 3–6.
 
 ### H6: Z (after the jumper)
 
@@ -704,7 +706,14 @@ test numbers refer to the earlier plan):
 | K11 | DI function and logic writes stay in the drive's EEPROM after they leave the XML | Rollback writes them back to 0 explicitly |
 
 ## Rollback
-- **Config:** check out `dev-jerk-testing` (or revert this branch's commits).
+
+**Never check out `main`, `dev-jerk-testing` or anything older than 2026-12-07 on this machine.**
+The home switches have been rewired and moved since. To go back to switch homing, use the
+`REVERT:` blocks in each `[JOINT_N]` and change `DRIVE_HOME_ENABLE`, search and latch velocity
+together. On switch homing only home Y from above Y 5. The rest of this section is from before
+the merge and is kept for the module, DI and drive-value steps.
+
+- **Config (history):** revert the drive homing commits.
   That restores the `6060 = 08` SDO, the old scaling and the switch-homing
   `HOME_*` values, and removes `HOMEMOD`.
   - lcec 1.49 can stay: its `cia402` keeps the same pin names as the old one

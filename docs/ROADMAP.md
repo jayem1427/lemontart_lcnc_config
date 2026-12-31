@@ -1,7 +1,7 @@
 # Roadmap: what is waiting for the machine
 
 **Working branch: `dev-main` (2026-11-29).** Everything tested together:
-jerk limiting, servo tuning, drive homing on X and Y, MQL, VISE STOP, the
+jerk limiting, servo tuning, drive homing on X, Y and Z, MQL, VISE STOP, the
 MORE tab with Teach Points, JOG UNSTICK, and torque limits (`0x6072` = 80 % on
 every axis; [SERVO_TUNING.md](SERVO_TUNING.md#torque-limits)). It replaces
 `dev-jerk-testing`, `dev-tab-hub`, `fix-jog-after-job`, `dev-teach-points` and
@@ -12,6 +12,51 @@ state and has none of this.
 The one feature branch left is `dev-camera-probing` (based on the old
 `dev-jerk-testing`, so it lacks the torque limits, the MORE tab and JOG
 UNSTICK; merge `dev-main` into it before testing).
+
+## Machine tests for the 2026-12-31 review
+
+None of these have run on the machine. Do them in this order: no motion first,
+then air moves, then cutting. Keep a hand on the E-stop from section B on. In the
+air means the tool is well above the table and part.
+
+### A. No motion
+
+| What to do | What must happen | Issue |
+|------------|------------------|-------|
+| With LinuxCNC closed, pull. Check `linuxcnc.var` has a `4906` line | The line is there, value 0 | |
+| `./launch.sh` (stock LinuxCNC; needs `install-drive-homing.sh stock` once), Machine On | It starts and jogs | #68 |
+| Before REF ALL press PARK, then pendant Safe-Z | "Home X Y Z first", nothing moves | |
+| MDI `o<laser_length> call` | "Laser not connected", nothing moves | #72 |
+| `M3 S6000`, Servo Tuning APPLY. Then `M5` | APPLY is refused while the spindle is on | |
+| Press a probe button with a rotated G54 (`G10 L2 P1 R1`), then in `G20`. Set `R0` and `G21` after | A message each time, no motion | |
+| Laser stays unplugged: open the Laser tab (if unhidden) and press a measure button | Refused with the same message | #72 |
+
+### B. Air moves, hand on the E-stop
+
+| What to do | What must happen | Issue |
+|------------|------------------|-------|
+| Spindle at low rpm, close Probe Basic | The spindle stops | |
+| Home. MDI `G53 G0 Z5` | Refused. Z stops 1 mm above zero once homed | #69 |
+| Jog Z low with X in clear view, press pendant Safe-Z, then W-Home | Safe-Z: Z only goes to the top. W-Home: Z to the top, then work X0 Y0 | |
+| In Manual, MQL APPLY, then jog. Then a Teach Points GO TO | The move completes, the mode returns to Manual, jog works | #78 |
+| Measured tool loaded, Z jogged down, MDI `T<n> M600` with the same tool | Z goes to the top only, no probe | |
+| M600 for another tool, press Stop during the seek, run it again, then once more | The second run measures again, the third skips | |
+| Measure a known tool | Length within 0.05 mm of the old table value | |
+| **Redo the probe calibration** on a ring or boss of known size, then re-probe it | It reads nominal. The calibration field may show a negative value | |
+| Set `PARK_AFTER_HOME = 1` with room to move, restart, REF ALL. Set it back to 0 if unwanted | Z up, then XY to the job park, once | #83 |
+| MDI `o<unload_spindle> call`, then run a short program | The signal log is named after the program | #85 |
+| Air program with the spindle on, `halcmd setp stall-x-cmp.max 1` while X moves. Set `33` back | One X torque warning, the feed carries on | #79 |
+| Run `scripts/stall_guard.py --selftest` and `--check`. In an air program with the spindle on, `halcmd setp stall-z-cmp.min 100`, press STOP during the slow lift. Set `-30` back | Z stays where STOP was pressed, no rapid, spindle off | |
+| Servo tuning on X, then ABORT mid-stroke. Then Z: read the dialog first | X: nothing moves again, gains restored. Z: the dialog says DOWN | |
+| Inertia on Z, or ONE-CLICK Z, only with 20 mm clear under the tool | Z never goes above `G53 Z0` | |
+
+### C. Cutting and air cutting
+
+| What to do | What must happen | Issue |
+|------------|------------------|-------|
+| One 2-tool test join in DJR Batch Post. Run it in air first | A `G90 G53 G0 Z0.` line follows the first `M600`, Z goes up before the first XY move | |
+| Air cut with the spindle on. Unplug the RS485 cable, hand on the E-stop | In about 6 s the feed holds and at-speed goes false. **The spindle keeps turning**: stop it with the E-stop or the VFD | #67 |
+| A real job | No false stall guard warning or stop | |
 
 ## Test order
 
@@ -67,7 +112,7 @@ When a branch passes: `git checkout dev-main && git merge <branch>`.
 
 - Changes: `user_tabs/cam_probe/`, `cam_probe_xy.ngc`, `cam_probe_z.ngc`,
   `num_aio=8` in `ethercat_mill.hal`, docs.
-- Test plan: steps 0 to 9 in [CAMERA_PROBING.md](CAMERA_PROBING.md#test-plan-on-the-machine).
+- Test plan: steps 0 to 9 in `docs/CAMERA_PROBING.md`, on that branch.
   Step 0 is SIMULATE: the whole flow on the real screen with a pretend camera
   and machine, nothing moving. Steps 1 to 6 need no camera: they prove the
   macros in the air with a finger on the stylus. Steps 7 to 9 need the camera
@@ -84,13 +129,13 @@ When a branch passes: `git checkout dev-main && git merge <branch>`.
 | Launchers clean leftover tab folders | Switch branch, launch: a line `clean_stale_tabs: removed ...` in the terminal, Probe Basic starts |
 | ~~EtherCAT bus loss → E-stop (#65)~~ **passed 2026-12-07** | Cable pulled at the last drive with LinuxCNC up: E-stop. Coming back without a restart was not pursued (Jon: a real bus loss warrants a full restart). The Y drive kept a latched `0x8700` afterwards, now handled by `drive_faults.hal`. Not repeated at the first drive |
 | Any VFD fault → E-stop (#67, part 1) | Spindle running, trip the VFD with any fault other than 64/92 (or the VFD's own stop/fault test): LinuxCNC E-stops. Start-up with a stale fault on the VFD E-stops once, by design |
-| Stock launcher (#68) | `./launch.sh` (Desktop "Launch_Mill") reaches Machine On and jogs. Needs `scripts/install-drive-homing.sh stock` once |
+| Stock launcher (#68) | `./launch.sh` (Desktop "Launch_Mill") reaches Machine On and jogs. Needs `scripts/install-drive-homing.sh stock` once. It could not start at all until 2026-12-31 |
 | ~~M600 always probes from G53 Z0 (#66)~~ **closed 2026-12-08 without a machine test** (Jon re-measures every tool after loading it, so stored lengths are not relied on) | Not run: PROBE SPINDLE NOSE ZERO once (it goes up to Z0 first), then re-measure **every** tool, T99 included, and check one against a known length. A low Z taught with SET TOOL TOUCH OFF POS no longer changes the result |
 | ~~Tool-change ABORT (#73)~~ **passed 2026-12-08** | ABORT pressed in the dialog while loading T3 from the tool panel: nothing moved toward the setter, the GUI stayed responsive, the machine stayed parked at the tool-load spot, enabled, with the M6 request released and T3 not loaded |
 | Laser Setter LED (#70), atomic var writes (#71) | LED follows the beam with the tab open; `top` shows no `halcmd` processes with Probe Basic idle. CAPTURE / CALIBRATE and Vise Stop SAVE still update `linuxcnc.var` |
 | Metrology macros keep `#3030` (#74) | Abort `probe_z_repeat_stats` mid-run: `#3030` unchanged |
 | ~~Duty clamp (#75)~~ **passed 2026-12-07** | `M201 P10 Q150` commands 100 % (the macro clamps), and with FLOW OVERRIDE forced to 200 % `limit1.5` held the duty fraction at 1.0 (raw 2.0) |
-| Stall guard (2026-12-21) | `scripts/stall_guard.py --selftest`, `--check` and `--replay` pass offline. It has never been loaded on the machine. In order: (1) `scripts/hal_dryrun.sh` with LinuxCNC closed; (2) LinuxCNC starts; (3) an air-cut program with the spindle on runs with no message; (4) `halcmd setp stall-z-cmp.min 100` during it shows the warning and adds a row to `logs/stall_guard.csv`, feed carries on; set it back to `-30`; (5) stop the program, `halcmd setp stall-hold.in-3 1`, repeat step 4: the feed stops with the spindle turning, STOP clears it; (6) a real job in warn only with no false warning, STOP was made the default on 2026-12-22 at Jon's request, before steps 2–6 were run, so step 3 and 4 now stop the feed instead of only warning. **Retract added 2026-12-22** (abort + lift Z to G53 Z0, `REVERT: STALL RETRACT`, offline tests in `--selftest`): in step 5 also check the job aborts, Z lifts 5 mm slowly then rapids to the top, X/Y stay put, the spindle stops, and the mode is Manual afterwards. Test it in air first: tool well above the part, spindle on at low rpm (the guard ignores moves with the spindle off), a slow G1 program, then `halcmd setp stall-z-cmp.min 100` trips it at once |
+| Stall guard (2026-12-21) | `scripts/stall_guard.py --selftest`, `--check` and `--replay` pass offline. It has never been loaded on the machine. In order: (1) `scripts/hal_dryrun.sh` with LinuxCNC closed; (2) LinuxCNC starts; (3) an air-cut program with the spindle on runs with no message; (4) `halcmd setp stall-z-cmp.min 100` during it shows the warning and adds a row to `logs/stall_guard.csv`, feed carries on; set it back to `-30`; (5) stop the program, `halcmd setp stall-hold.in-3 1`, repeat step 4: the feed stops with the spindle turning, STOP clears it; (6) a real job in warn only with no false warning, STOP was made the default on 2026-12-22 at Jon's request, before steps 2–6 were run, so step 3 and 4 now stop the feed instead of only warning. **Checks 3 (VFD) and 4 (X/Y torque) added 2026-12-31**, see [SPINDLE.md](SPINDLE.md#stall-guard). **Retract added 2026-12-22** (abort + lift Z to G53 Z0, `REVERT: STALL RETRACT`, offline tests in `--selftest`): in step 5 also check the job aborts, Z lifts 5 mm slowly then rapids to the top, X/Y stay put, the spindle stops, and the mode is Manual afterwards. Test it in air first: tool well above the part, spindle on at low rpm (the guard ignores moves with the spindle off), a slow G1 program, then `halcmd setp stall-z-cmp.min 100` trips it at once |
 | Drive fault log + reset on E-stop reset (2026-12-07) | `scripts/drive_fault_log.py --selftest` passes; start-up blips were seen and are filtered; a manual pulse on `cia402.1.fault-reset` cleared a real `0x8700`. **Not yet seen end to end:** a real fault → row in `logs/drive_faults.csv` → E-stop reset clears it |
 
 ## Found and fixed while reviewing these branches

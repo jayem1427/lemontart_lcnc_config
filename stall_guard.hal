@@ -12,11 +12,12 @@
 #
 # STOP MODE IS ON (Jon, 2026-12-22). For warn only (message + log row, the feed
 # carries on), set stall-hold.in-3 to 0 at the bottom of this file.
-# In STOP mode a trip latches motion.feed-inhibit: the axes stop, the spindle
-# keeps turning, nothing retracts by itself. The latch clears when the program
-# is stopped or paused, so: STOP, then jog Z up. Or FEED HOLD, then CYCLE START
-# to carry on. Not a safety device: it does not replace the E-stop or the drive
-# torque limits.
+# In STOP mode a trip latches motion.feed-inhibit: the axes stop. After a Z or
+# LOAD trip scripts/stall_guard.py then aborts and LIFTS Z to G53 Z0 by itself
+# (retract-enable 1, at the bottom): keep clear. A SPINDLE trip only holds the
+# feed, with no lift. The latch clears when the program is stopped or paused,
+# so: STOP, then jog Z up. Or FEED HOLD, then CYCLE START to carry on. Not a
+# safety device: it does not replace the E-stop or the drive torque limits.
 #
 # Limits come from the 12-17 and 12-21 chip-weld logs. Test a change first:
 #   python3 scripts/stall_guard.py --replay logs/signals/<run>.csv.gz

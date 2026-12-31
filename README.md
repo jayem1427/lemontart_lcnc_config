@@ -18,9 +18,9 @@ lift one feature, or just read it to see how something is wired.
 
 | | |
 |---|---|
-| **Motion** | 30 m/min rapids, 0.7 g acceleration, jerk-limited planner (experimental `tpnext` build) at a 1 kHz EtherCAT cycle |
+| **Motion** | 30 m/min rapids, 0.15 g acceleration, optional jerk limiting (experimental `tpnext` build, off by default) at a 1 kHz EtherCAT cycle |
 | **Servo tuning from the UI** | Read and write drive gains over EtherCAT, live following-error plot, FFT resonance finder, one-click auto-tune. No vendor software, no USB cable |
-| **Index homing** | X and Y home on the motor encoder's index pulse: 20 homes land within **0.3–0.5 µm**, against 24–29 µm on the switches |
+| **Index homing** | X, Y and Z home on the motor encoder's index pulse: 20 homes land within **0.3–0.5 µm**, against 24–29 µm on the switches |
 | **Tool measurement** | Contact setter for length (`M600`), laser beam sensor for diameter, touch probe as T99 |
 | **Guided setups** | Step-by-step vise zero and vise stop pages with rendered pictures of the actual vise |
 | **MQL coolant** | Pulse rate and duty from G-code (`M201`/`M202`), named presets, and a flow override that works mid-program |
@@ -88,7 +88,7 @@ works, lessons learned) · [SERVO_TUNING_LLM.md](docs/SERVO_TUNING_LLM.md)
 
 A home switch repeats to a few hundredths of a millimetre. The encoder index
 on the motor is a mark that sits in exactly the same place on every turn. So
-X and Y now home inside the drives: find the switch, then creep to the next
+X, Y and Z now home inside the drives: find the switch, then creep to the next
 index pulse and call that home.
 
 ![Homing repeatability, switch vs index](docs/assets/readme/homing_switch_vs_index.png)
@@ -99,8 +99,8 @@ index pulse and call that home.
 | Y | 10 homes within 29.1 µm | 20 homes within **0.46 µm** |
 
 It is switched on per axis with one INI key (`DRIVE_HOME_ENABLE`), so axes can
-move over one at a time. Z is still on its switch (its switch isn't wired to
-its own drive yet) and A homes in place.
+move over one at a time. Z has had its own switch wire since 2026-12-07 (its
+index repeatability is not measured yet) and A homes in place.
 
 Getting there turned up two things worth reading before you try it:
 
@@ -235,7 +235,7 @@ yours:
 - **Scales, limits and homing** in `ethercat_mill.ini`, and the switch wiring in `ethercat_mill.hal`.
 - **Serial ports** in `h100.mb2hal` and `microject.mb2hal` (they use my adapters' `/dev/serial/by-id/` names).
 - **`PROGRAM_PREFIX`** in the INI points at my G-code folder.
-- **The trajectory planner.** This branch (`dev-main`) uses an experimental jerk-limited planner build. On stock LinuxCNC 2.9 you need to comment out a few INI lines first. See [SETUP.md](docs/SETUP.md#stock-linuxcnc-vs-the-tpnext-build).
+- **The trajectory planner.** This branch (`dev-main`) uses an experimental jerk-limited planner build. On stock LinuxCNC 2.9 start it with `./launch.sh`, which adjusts copies of the config for you. See [SETUP.md](docs/SETUP.md#stock-linuxcnc-vs-the-tpnext-build).
 
 Bring the machine up **one subsystem at a time**, in the order in
 [SETUP.md](docs/SETUP.md). Every time I skipped ahead, I lost a weekend.

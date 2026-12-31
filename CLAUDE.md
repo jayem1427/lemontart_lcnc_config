@@ -30,15 +30,17 @@ their own machine: plain language, short sections, real values from the config.
   look in git history and restore that logic. Don't design a new approach.
 - **Rollbacks are normal.** He often says "roll back to last night" or "revert
   to the last stable commit". Do it with git, say which commit you landed on,
-  and don't force-push unless he asks.
+  and don't force-push unless he asks. **Never check out `main`**, or any commit
+  older than 2026-12-07, on this machine: the home switches have been rewired and
+  moved since.
 - **Make features easy to switch off.** Mark them with clear `REVERT:` / START–END
   comment blocks.
 - **Keep the UI quiet.** No chatty `(DEBUG, …)` popups during normal runs. Keep
   only the failure messages.
 - **Git:** commit messages describe what changed. Don't open PRs ("just commit
   to the branch"). Push only when he asks, which he does often. **Push with
-  `scripts/push.sh`**: it commits the new job logs first (and deletes profane-named
-  ones), then pushes. Document changes
+  `scripts/push.sh`**: it commits the new job logs first (and moves profane-named
+  ones to `logs/.held_back/`), then pushes. Document changes
   in `README.md` / `docs/` as part of the same change ("document it well").
 - He'll name the model or agent he's talking to (opus, grok, fable, composer,
   codex). That's just how he talks and doesn't mean anything for the work.
@@ -75,7 +77,7 @@ their own machine: plain language, short sections, real values from the config.
 | Item | Value |
 |---|---|
 | Config repo | `/home/jon/linuxcnc/configs/ethercat_mill` → GitHub `jayem1427/lemontart_lcnc_config` (older Cursor paths say `~/Desktop/ethercat_mill`) |
-| Branches | **Work on `dev-main`** (2026-11-29): it merged `dev-jerk-testing`, `dev-tab-hub`, `fix-jog-after-job`, `dev-teach-points` and `dev-drive-homing`, which were then deleted (`dev-jerk-testing` ended at `a42ca8c`). `main` is the 2026-11-18 state. Feature branch waiting for a machine test: `dev-camera-probing` (merge `dev-main` into it first). `dev-no-limit-switches` is a local WIP snapshot. Old work is in `archive/*` tags. Status: `docs/ROADMAP.md` |
+| Branches | **Work on `dev-main`** (2026-11-29): it merged `dev-jerk-testing`, `dev-tab-hub`, `fix-jog-after-job`, `dev-teach-points` and `dev-drive-homing`, which were then deleted (`dev-jerk-testing` ended at `a42ca8c`). `main` is the 2026-11-18 state. Feature branch waiting for a machine test: `dev-camera-probing` (merge `dev-main` into it first). `dev-no-limit-switches` is a local WIP snapshot. Old work is in `archive/*` tags. **Never check out `main`** or anything before 2026-12-07 on this machine. Status: `docs/ROADMAP.md` |
 | LinuxCNC | stock apt **2.9.8** (`launch.sh`, Desktop "Launch_Mill") **and** experimental **tpnext-ma** run-in-place build at `~/src/linuxcnc-tpnext` (`launch-tpnext.sh`, Desktop "EtherCAT Mill (tpnext / jerk)") |
 | OS / RT | Debian, PREEMPT_RT kernel 6.12.x-rt |
 | UI | Probe Basic 0.6.6 / QtPyVCP 5.1.0 (Debian pkg). Log: `~/qtpyvcp.log` |
@@ -93,10 +95,10 @@ their own machine: plain language, short sections, real values from the config.
 - **Joints:** 0=X, 1=Y, 2=Z, 3=A (A is mechanically unconnected, homes in place).
   EtherCAT slave N drives joint N.
 - **SCALE:** XYZ `13107.2` counts/mm (131072 counts/rev ÷ 10 mm ballscrew), A
-  `364.0889` counts/°. 1 count ≈ 76 nm, and 0.1 mm = 1311 counts. Scaling is done
-  in HAL (`mult2`/`div2`), not by lcec.
+  `364.0889` counts/°. 1 count ≈ 76 nm, and 0.1 mm = 1311 counts. lcec's `cia402`
+  component scales it (`cia402.N.pos-scale` = `[JOINT_N]SCALE`).
 - **Limits:** X −254…370, Y −254…308, Z −203.2…400 (raised from 3.048 so you can
-  jog unhomed). Velocity XY 500 mm/s (30 m/min), Z 166.7 mm/s.
+  jog unhomed; once Z is homed its top limit is 1 mm, #69). Velocity XY 500 mm/s (30 m/min), Z 166.7 mm/s.
 - **Accel/jerk (tpnext branch):** 1471 mm/s² (0.15 g) on XYZ since 2026-12-23 (was 6865 = 0.7 g). **Jerk limiting is off by default since
   2026-12-22** (`PLANNER_TYPE = 0`, trapezoidal; Jon's choice). The jerk values stay set,
   30 000 mm/s³ on all axes, for when it's switched back to 1. Keep X and Y jerk equal so arcs feed evenly. On the
@@ -111,7 +113,8 @@ their own machine: plain language, short sections, real values from the config.
   `6066 = 250 ms` → Er47.0 → `amp-fault-in`. The tuning tools raise 6065
   temporarily (inertia ID 2.0, one-click 1.0) and restore it in a `finally` block.
 - **Digital inputs:** lcec reads raw DI from PDO `0x2040:05` → `lcec.0.N.di-1..5`
-  (only di-1…5 exist). Drive DI functions are cleared with `0x2004:01/05/09/0d/11 = 0`.
+  (only di-1…5 exist). Drive DI functions are cleared with `0x2004:01/05/09/0d/11 = 0`,
+  except the three home inputs (function 5).
   DB15/CN1: DI1=pin 10, DI2=9, DI3=8, DI4=7 (TouchProbe2), DI5=11 (TouchProbe1),
   COM=13, +24 V=15. Check NPN vs PNP wiring (GND+SIG vs 24V+SIG).
 - **Current DI map** (`ethercat_mill.hal`; Y/Z short cleared and Z re-wired 2026-12-07):
@@ -129,27 +132,23 @@ their own machine: plain language, short sections, real values from the config.
   | Laser DS-5V-M beam | `lcec.0.2.di-5` | TRUE = blocked. **Disconnected 2026-12-07** |
   | Software E-stop (NC) | `lcec.0.3.di-1` | gates `emc-enable-in` |
 
-- **Homing:** REF ALL runs Z(seq 0) → X(1) → Y(2) → A(3, in place). Branch `dev-drive-homing`
-  (this branch) moves homing into the drives: home switch, then encoder index, via upstream
-  `cia402_homecomp` (`[EMCMOT]HOMEMOD`) + lcec **1.49** `cia402`, which also does position
-  scaling here (`scripts/install-drive-homing.sh`). Staged per joint with
-  `[JOINT_N]DRIVE_HOME_ENABLE`: **X (method 5) and A (34) drive-homed; Y and Z still switch-homed**
-  (Y shares its input with Z; Z's switch isn't wired to its own drive). `DRIVE_HOME_ENABLE = 0`
-  with search/latch velocity 0 homes a joint in place: change the three together. A Y/Z drive
-  home that starts with the shared bus closed is aborted by HAL ("drive fault", no motion).
-  Untested on the machine: follow `docs/DRIVE_HOMING.md` tests H0–H8 in order, and don't home X
-  before H1.5 (switch polarity in the drive) has passed.
-  `NO_FORCE_HOMING = 1` (Jon wants to be able to jog unhomed). Same-sign latch,
-  `HOME_IGNORE_LIMITS=YES`, and HAL ignores a shared bus that's already closed when
-  a home starts. The pendant MPG is wired to both joint and axis jog pins.
-  `HOME_IS_SHARED=1` broke Z ("cannot home while shared switch closed").
+- **Homing:** REF ALL runs Z(seq 0) → X(1) → Y(2) → A(3, in place). X, Y and Z are
+  homed by their drives (methods 5, 5, 3; `HOME_OFFSET` −3.5782 / 8.5167 / −5.0130)
+  through `cia402_homecomp` and lcec `cia402`. Y and Z have separate switches since
+  2026-12-07. A Y or Z drive home that starts on its own switch is aborted by HAL
+  ("drive fault", no motion). `DRIVE_HOME_ENABLE = 0` with search/latch velocity 0
+  homes a joint in place: change the three together. On switch homing, only home Y
+  from above Y 5. `NO_FORCE_HOMING = 1` (Jon wants to be able to jog unhomed) and
+  `HOME_IGNORE_LIMITS=YES`. The pendant MPG is wired to both joint and axis jog
+  pins. `HOME_IS_SHARED=1` broke Z. See `docs/DRIVE_HOMING.md`.
 - **Probe routing:** `halui.tool.number == 99` (`comp.0`) → touch probe only.
   Any other tool → toolsetter only. `M62 P0` switches `motion.probe-input` over to the laser
   for G38, and `M63 P0` restores it. Wrap **only** the G38 moves in M62.
 - **Tool change:** `REMAP=M600` runs `tool_touch_off.ngc` (TooTall18T-derived). It parks at
   **G53 X289.5 Y29.1388 Z0** (moved 2026-12-23, was X270 Y100; also in `abort_tool_change.ngc` and `unload_spindle.ngc`), shows a custom OK dialog (green Resume / red ABORT),
   then probes on the setter at `#5181–5183`. If the same tool is already in the
-  spindle it just applies `G43` and returns. Built-in M6 motion is off. Tool-length Z must come out positive.
+  spindle with a known length it only lifts Z, applies `G43` and returns (not if
+  `#4906` says its last measurement did not finish). It refuses unhomed or in G20. Built-in M6 motion is off. Tool-length Z must come out positive.
 - **Spindle:** M3/M4 are swapped in `custom.hal` (VFD wiring). On this machine
   G-code `M3` means VFD reverse.
 - **Coolant (MQL):** `M201 P<Hz 0.1–50> Q<duty 0–100> R<psi, stored only>`, `M202`
@@ -170,9 +169,9 @@ their own machine: plain language, short sections, real values from the config.
 
 ## LinuxCNC rules that bit us (details in the skills)
 
-- **HAL** → `.claude/skills/linuxcnc-hal-edits/SKILL.md` (source copy: `docs/agent-skills/`): count=/names= mixing,
+- **HAL** → `docs/agent-skills/linuxcnc-hal-edits/SKILL.md`: count=/names= mixing,
   one writer per signal, bit vs float types, TWOPASS load order, component inventory.
-- **NGC / INI / remap** → `.claude/skills/linuxcnc-ngc-macros/SKILL.md` (source copy: `docs/agent-skills/`): nested
+- **NGC / INI / remap** → `docs/agent-skills/linuxcnc-ngc-macros/SKILL.md`: nested
   comments, ASCII + LF only, G53 only with G0/G1, startup-code limits, the M100–199
   remap restriction, frozen `#<_hal[]>`.
 - **Probe Basic:** it loads *every* folder in `probe_basic/user_tabs/`. Leftover tab dirs
@@ -193,18 +192,15 @@ their own machine: plain language, short sections, real values from the config.
 
 ## Open threads (as of 2026-11-28)
 
-- **Four feature branches are built and untested on the machine: see `docs/ROADMAP.md`.**
-  Keep new work on these on their own branch until Jon has run it. Jog fix:
-  `motion.jog-is-active AND NOT manual` for 1 s pulses `motion.jog-stop`
-  (`custom.hal`, `REVERT: JOG UNSTICK`); how the flag gets stuck is still unproven.
-  Camera probing (`docs/CAMERA_PROBING.md`): Logitech webcam fixed on top of the enclosure,
-  tied to the table by fiducial marks (touch with a tool tip, then click); the tab's SIMULATE
-  button runs the whole flow on a pretend camera and machine with no link to LinuxCNC; the
-  only motion is `cam_probe_xy.ngc` / `cam_probe_z.ngc` (every descent and approach is
-  `G38.3`, rapids only go up); results come back through `M68 E7` + `stat.probed_position`;
-  tests in `probe_basic/user_tabs/cam_probe/tests/run_all.py` must stay green.
-  New tabs that are not needed while cutting go in `probe_basic/hub_tabs/` (the MORE
-  hub, shown as TEACH POINTS), not in `user_tabs/`. `[DISPLAY]HIDE_TABS` hides main tabs (now SETTINGS, STATUS, LASER SETTER, USER).
+- **2026-12-31 review:** many fixes on this config have not run on the machine.
+  Run the table in `docs/ROADMAP.md` ("Machine tests for the 2026-12-31 review"),
+  safest first. Probe calibration must be redone.
+- **One feature branch is left to test:** `dev-camera-probing` (`docs/CAMERA_PROBING.md`,
+  on that branch). The jog fix is in: `motion.jog-is-active AND NOT manual` for 1 s
+  pulses `motion.jog-stop` (`custom.hal`, `REVERT: JOG UNSTICK`); how the flag gets
+  stuck is still unproven. New tabs that are not needed while cutting go in
+  `probe_basic/hub_tabs/` (the MORE hub, shown as TEACH POINTS), not in `user_tabs/`.
+  `[DISPLAY]HIDE_TABS` hides main tabs (now SETTINGS, STATUS, LASER SETTER, USER).
 - **`linuxcnc.var` is only written on an interpreter sync** (mode change, abort, exit,
   `task_plan_synch`), not when an MDI macro ends. A tab that shows values from the file
   must sync first or say they may be stale.
@@ -232,20 +228,17 @@ their own machine: plain language, short sections, real values from the config.
 - **Index (drive) homing: X and Y since 2026-11-28, Z configured 2026-12-07** (method 3,
   `HOME_OFFSET = -5.0130`, switch on slave 2 DI2, polarity and index checked; a Z or Y drive
   home that starts on its own switch is aborted by HAL). Z's first drive home was clean
-  (2026-12-07); the guard test and a repeatability run are not done. Older notes below that
-  say Z is on its switch are from 11-28. `dev-drive-homing` is
+  (2026-12-07); the guard test and a repeatability run are not done. `dev-drive-homing` is
   merged: lcec v1.49.0 + its `cia402` + `cia402_homecomp` (b13bf72, **patched**, see below),
   built for the tpnext RIP by `scripts/install-drive-homing.sh tpnext`. `[JOINT_n]DRIVE_HOME_ENABLE`
   picks drive or switch homing per joint. X: method 5, `HOME_OFFSET = -3.5782`, 20 homes within
   0.30 µm (switch: 24 µm). Y: method 5, `HOME_OFFSET = 8.5167`, 20 homes within 0.46 µm (switch:
-  22–29 µm). Z: on its switch; the switch is not wired to the Z drive (jumper to slave 2 CN1
-  pin 8). A: in place. Home inputs are **active low** (`2004:06` / `2004:0e` = 0), and the DI
+  22–29 µm). A: in place. Home inputs are **active low** (`2004:06` / `2004:0e` = 0), and the DI
   function can only be written with the drive disabled. Everything is in `docs/DRIVE_HOMING.md`.
 - **The Y home switch was moved 5.617 mm toward +Y on 2026-11-28** (it had come loose; it now
   hangs on one bolt, the other is stripped). It closes below Y 3.59 and opens above 4.68, so
-  **Y parks at Y10 after homing** (`HOME = 10`, and `go_to_home.ngc` uses Y10), and whenever Y is
-  below ~4.7 it holds the shared Y/Z home bus closed: Z's switch home would then ignore its
-  switch and keep going up. Jog Y past 5 before REF ALL. Machine Y zero itself did not move.
+  **Y parks at Y10 after homing** (`HOME = 10`, and `go_to_home.ngc` uses Y10), and a Y drive home
+  that starts on the switch is aborted. Jog Y past 5 before REF ALL. Machine Y zero itself did not move.
   If a drive-homed axis ever homes exactly 10 mm off, the switch moved: `home_index_repeat.py`.
 - **Oscillation guard: planned, not built** (`docs/OSCILLATION_GUARD.md`, which also lists every
   vibration and loss of control so far). A cloud agent is meant to implement it. Prototype:
@@ -263,7 +256,7 @@ their own machine: plain language, short sections, real values from the config.
 
 - **Spindle back on Modbus (2026-11-18)** on its own CH340 adapter; fault→E-stop net reconnected. Confirm M3/at-speed/fault read on the machine.
 - **MQL Probe Basic tab** clipping fixed 2026-11-18 (fits 1645x619). Not yet checked on the real screen.
-- **Wiring:** Y/Z home short and EMI on the home inputs. Z− limit has no DI. Reducing these
+- **Wiring:** EMI on the home inputs (the Y/Z short was cleared 2026-12-07). Z− limit has no DI. Reducing these
   to software workarounds was a deliberate choice ("move forward with that in mind").
 - **Laser diameter on fluted endmills** reads about 0.25 mm small (optical
   silhouette). Pin repeatability is about ±7 µm. Next idea: PROBE RPM 400. Don't add a pulse
@@ -282,7 +275,8 @@ their own machine: plain language, short sections, real values from the config.
 - **The INI on `dev-main` uses tpnext-only keys** (`TPMOD=tpnextmod`,
   `PLANNER_TYPE`, `MAX_JERK`) and the HAL has `initf`. Since 2026-12-03 `launch.sh` writes
   gitignored `ethercat_mill_stock.ini/.hal` copies with `TPMOD` and `initf` commented out and
-  starts those (issue #68): edit the originals, never the copies. Not yet run on the machine.
+  starts those (issue #68): edit the originals, never the copies. Since 2026-12-31 it also
+  renames the `conv_*` components for 2.9. Not yet run on the machine.
 - **Fixed 2026-12-03 from the open issues, not yet run on the machine** (checks in
   `docs/ROADMAP.md`): E-stop chain now also needs `lcec.0.all-op` and every
   `lcec.0.N.slave-oper` (`estop-chain`, a 6-input `logic`, `BUS-LOSS ESTOP`, #65); any non-zero
@@ -299,10 +293,9 @@ their own machine: plain language, short sections, real values from the config.
   fault. #65 and #75 passed on the machine 2026-12-07, #73 on 2026-12-08; #66 was closed
   without a machine test (Jon re-measures every tool after loading it). Still to run: #67
   part 1, #68, #71, #74 (#70 is skipped while the laser is disconnected).
-- **Still open:** #67 parts 2–3 (feed-hold when at-speed drops, Modbus-loss watchdog), #69
-  (`POSITION_FILE` + Z max 400), #72 (laser BEAM Z `GT 0`: switching to `NE 0` enables an
-  open-loop `G1` toward the laser that is only safe if BEAM Z was taught with the tool length
-  applied; decide what BEAM Z means first).
+- **Done in code 2026-12-31, not run:** #67 parts 2–3 (lost VFD link drops at-speed,
+  stall guard holds the feed), #69 (Z top limit once homed), #72 (laser BEAM Z), #83
+  (park after home, off), #85 (job log names). See `docs/ROADMAP.md`.
 - **Y axis mechanical play (found and fixed 2026-12-23).** The table could be pushed in Y by hand:
   **the bolts from the Y axis to the ball-nut housing were loose**; Jon tightened them, and a 30 mm
   out-and-back returned to 0.00. Still to do: push test with the drives on, re-home Y, re-probe offsets,
@@ -327,7 +320,7 @@ their own machine: plain language, short sections, real values from the config.
     2 Hz / 3 % (docs/COOLANT.md). Jon will finish it with better coolant and endmills. Don't
     move or re-zero G54 before then.
   - **G54 = H67 vise WCS, Z0 = jaw top** (re-probed: G54 Z −96.5594, matches the VISE ZERO
-    wizard's −96.532). The fixture copy H67 LEFT (`#5592`) still holds the older part-top Z
+    wizard's −96.532; `linuxcnc.var` now holds −96.6864). The fixture copy H67 LEFT (`#5592`) still holds the older part-top Z
     (−74.129), so update it with SAVE FROM G5x if you're restoring it. G55 = Inception vise
     (fixture INCEPTION, `#5596–5598`). Job park `#5593/5594` = X 158.0727 Y 234.4483.
   - Jerk limiting: made the default off in the INI on 2026-12-22 (`PLANNER_TYPE = 0`).

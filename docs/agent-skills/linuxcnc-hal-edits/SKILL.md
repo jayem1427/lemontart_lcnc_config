@@ -33,11 +33,13 @@ grep -n "<pin-or-signal>" *.hal probe_basic/*.hal
   (`loadrt_substitute: cannot mix count=, num_chan= and names=`). Shared pools
   (`not`, `and2`, `or2`, `mult2`, `conv_*`, `near`) are loaded **once** in
   `ethercat_mill.hal` with `count=`. To get more instances, bump that count and use
-  the next free `.N`. Don't `loadrt` the same component again in another file.
+  the next free `.N`. A type that only has `count=` loads can get one more in a
+  later HAL file (`custom.hal` and `coolant.hal` do), and `names=` instances work
+  too. A component cannot be loaded again from the postgui file.
 - Every instance you use needs its `addf <inst> servo-thread`, and only **once**
   ("function may only be added to one thread").
 - **`not.0` is reserved** for `probe_basic_postgui.hal` (cycle timer).
-- Update the **HAL component inventory** table in `README.md` whenever you
+- Update the **HAL component inventory** table in `docs/CONFIG_TOUR.md` whenever you
   allocate instances. Check it before picking `.N`.
 - `ilowpass`, `lowpass` and `limit1` are fine. Earlier "module failed to load" errors
   came from stale LinuxCNC processes. Kill them (`pkill -f 'linuxcnc|milltask|rtapi_app|halui'`)
@@ -58,8 +60,9 @@ grep -n "<pin-or-signal>" *.hal probe_basic/*.hal
 ## 4. Load order (TWOPASS = on)
 
 `[HAL]` order: `ethercat_loadusr.hal` (`#NOTWOPASS`, `loadusr -W lcec_conf` exactly
-once) → `ethercat_mill.hal` → `probe_beep.hal` → `xhc-whb04b-6.hal` → `custom.hal`
-→ `coolant.hal`, then `POSTGUI_HALFILE`. A signal must already exist before a later file
+once) → `ethercat_mill.hal` → `probe_beep.hal` → `drive_faults.hal` →
+`xhc-whb04b-6.hal` → `custom.hal` → `stall_guard.hal` → `coolant.hal`, then
+`POSTGUI_HALFILE`. `[HAL]SHUTDOWN` (`shutdown.hal`) runs on exit. A signal must already exist before a later file
 references it by name. If `custom.hal` needs a signal the pendant creates, reorder
 or create it earlier.
 
@@ -73,8 +76,6 @@ or create it earlier.
   `not` per input and say which one you flipped. Home sensors are NO, and the probe was NC
   and then NO. Don't blanket-invert everything ("make them all NO" broke
   enable once).
-- Unplugged sensors **float HIGH**. That's why the NO touch probe goes through `not`
-  (unplugged reads idle).
 - The tpnext build needs `initf lcec.activate servo-thread` after the lcec addf lines.
 - HAL and INI changes need a **full LinuxCNC restart**. `.ngc` changes don't
   (next `o<> call` re-reads them).

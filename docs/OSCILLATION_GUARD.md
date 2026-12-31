@@ -101,18 +101,21 @@ Things to improve on in the real version:
 ### What it does when it trips
 
 - Drops machine enable through the existing E-stop chain, so every drive
-  disables together. Today that chain is one `and2`:
+  disables together. The chain is `and2.2` (UI and software E-stop) into
+  `estop-chain`, a 6-input `logic` AND that also watches the EtherCAT bus
+  (issue #65), into `iocontrol.0.emc-enable-in`:
 
   ```
-  net estop-ui-ok   iocontrol.0.user-enable-out => and2.2.in0
-  net estop-sw-ok   lcec.0.3.di-1               => and2.2.in1
-  net estop-loop    and2.2.out                  => iocontrol.0.emc-enable-in
+  loadrt logic names=estop-chain personality=0x106
+  net estop-ui-sw     and2.2.out       => estop-chain.in-00
+  ...                                     (in-01 to in-05: bus and slaves)
+  net estop-loop      estop-chain.and  => iocontrol.0.emc-enable-in
   ```
 
-  The guard's "ok" output has to be AND-ed in (a second `and2`, or replace
-  `and2.2` with a 3-input `logic`). Check who owns every pin first (CLAUDE.md
-  rule 8, `.claude/skills/linuxcnc-hal-edits/SKILL.md`): `and2` instances are
-  numbered across files and `count=` must be raised in the file that loads them.
+  Add the guard's "ok" output as one more input: raise the personality to
+  `0x107` and net it to `estop-chain.in-06`. Never rebuild the chain around
+  `and2.2`: that drops the bus-loss E-stop. Check who owns every pin first
+  (CLAUDE.md rule 8, `docs/agent-skills/linuxcnc-hal-edits/SKILL.md`).
 - **Latches.** Stays tripped until an E-stop reset.
 - Says which axis and why, once (`rtapi_print_msg` at ERR level reaches the
   operator as an error message). Nothing on the screen in normal running

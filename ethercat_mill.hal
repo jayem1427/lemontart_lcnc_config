@@ -30,7 +30,7 @@ loadrt and2 count=12
 loadrt debounce cfg=2,3
 loadrt oneshot count=2
 loadrt flipflop count=2
-# DRIVE-HOMING: or2.6/7 = shared home bus guard (section 6). REVERT: count=6
+# DRIVE-HOMING: or2.6/7 = Y and Z home guards (switch closed at the start). REVERT: count=6
 loadrt or2 count=8
 loadrt near count=3
 loadrt comp count=2
@@ -143,7 +143,10 @@ initf lcec.activate servo-thread
 # the drive moves on its own, and re-syncs LinuxCNC to the drive at the end or on any abort.
 # auto-fault-reset 0 keeps the old behaviour (the old hal-cia402 defaulted to 0; lcec's is 1):
 # a drive fault is NOT cleared automatically by the next Machine On.
-# REVERT (switch homing, old scaling): check out main (2026-11-18), which predates drive homing.
+# DO NOT check out main, or any commit older than 2026-12-07, on this machine: the Z and Y
+# switches were rewired and moved since, so an old Z home never sees its switch and drives into
+# the top stop, and Y zero comes out 5.6 mm off. To go back to switch homing use the per-joint
+# REVERT blocks in ethercat_mill.ini.
 # --- X AXIS (Slave 0) ---
 setp cia402.0.pos-scale        [JOINT_0]SCALE
 setp cia402.0.auto-fault-reset 0
@@ -329,6 +332,9 @@ net tool-number iocontrol.0.tool-prep-number
 # Y still has its shared-bus guard (left as is): a Y drive home that starts on the switch is
 # aborted by flipflop.1 -> or2.6 (section 4); jog Y off it and home again. With switch homing
 # a closed switch at REF is ignored until seen open. not.9 is laser mux; not.3 is Y's ignore.
+# DANGER with Y back on switch homing: the Y switch is closed everywhere below Y 3.59, so a home
+# that starts there searches -Y into the end stop and never sees it open. Only home Y from
+# above Y 5.
 
 # --- X home + limit ---
 net x-home-raw   lcec.0.0.di-2 => not.1.in

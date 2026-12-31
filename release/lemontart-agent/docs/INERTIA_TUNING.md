@@ -21,10 +21,17 @@ Order: inertia first, then switch the tab back to **GAINS** and tune.
 2. Servo Tuning → pick the axis → **INERTIA** panel. Enter those two values.
 3. Linear axes: stroke about **40 mm**, feed **F8000–F10000**, cycles **1**,
    torque limit **0**.
-4. Home, park mid-travel, machine on.
-5. **BEGIN INERTIA AUTO-TUNE** → confirm.
-6. If the quality is **good**, C00.06 is written (RAM only). Marginal and bad
+4. Home, park mid-travel, machine on. Z moves **down** from where it is and must
+   be homed, at or below `G53 Z0`.
+5. **BEGIN INERTIA AUTO-TUNE** → read which way and how far it will move →
+   confirm. If you jog while the dialog is open, press the button again.
+6. If the quality is **good**, C00.06 is written (the drive stores it in EEPROM, C13.10 = 1). Marginal and bad
    results are shown but not written.
+
+It refuses a rotated work offset on X or Y, and needs the realtime capture
+(`sampler.0` at 900 Hz or more). Any other command to LinuxCNC ends the run and
+C00.06 is not written. Results saved before 2026-12-31 may be too low: they were
+sampled by polling.
 
 During the move it temporarily lowers the axis acceleration so the speed-up
 takes about 100 ms, then puts it back.

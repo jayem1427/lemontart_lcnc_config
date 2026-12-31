@@ -76,7 +76,9 @@ report-only, no extra positions. `--ms-max` and `--verify-at` are CLI-only
 for now.
 
 Exit code 0 means improved, margin-limited, no change, or dry run. 2 means anything else.
-Ctrl+C cancels the same way the CANCEL button does.
+Ctrl+C, closing the terminal or a `kill` cancels and reverts, like the CANCEL
+button. `--live-writes` and `--allow-python-sampler` take effect (before
+2026-12-31 they were ignored).
 
 ---
 
@@ -84,8 +86,19 @@ Ctrl+C cancels the same way the CANCEL button does.
 
 - **The axis moves**, relative to where it is now. Default strokes: X 40 mm,
   Y 15 mm, Z 10 mm, A 60° (`DEFAULT_STIMULI` in `a6_auto_tune.py`). When homed
-  it picks a direction that fits inside the soft limits. When not homed it goes
-  positive and trusts you.
+  it picks a direction that fits inside the soft limits. When not homed, X, Y
+  and A go positive and trust you.
+- **Z only strokes down.** Z is refused if it is unhomed, above `G53 Z0` or has
+  no room below. The dialog says which way and how far. If you jog while it is
+  open, press the button again.
+- **X and Y are refused with a rotated work offset** (clear it with
+  `G10 L2 P1 R0`). Every move line sets `G21 G94 G91`, and G20 is restored
+  afterwards.
+- **Any other command to LinuxCNC ends the run**: ABORT, Esc, a pendant button,
+  or opening the Teach Points tab (it syncs the var file). The gains are restored
+  and nothing moves again, so the axis may be left at the far end of a stroke.
+  A leg that takes longer than 3 times normal plus 5 s (feed override 0, feed
+  hold) ends it too. The tab's **CANCEL** still returns to the start.
 - **Realtime capture.** `sampler.0` (REALTIME CAPTURE block at the end of
   `custom.hal`) records 60F4 following error, 6077 torque, 606C velocity and
   the commanded position for all four axes every servo cycle; `rt_capture.py`
@@ -93,7 +106,12 @@ Ctrl+C cancels the same way the CANCEL button does.
   number of samples is rejected, never used. Without the sampler the tuner
   refuses to run (`--allow-python-sampler` runs the old poller, with a warning).
 - **Two watchdogs.** The hard one is the drive's own 6065 window, raised to
-  **1.0 mm** for the run (was 2.0) and restored to 0.5 in a `finally` block.
+  **1.0 mm** for the run (was 2.0) and restored to 0.5 in a `finally` block
+  (A goes back to what it was, 10° if it could not be read). The restore is
+  tried 3 times; if it still fails the run ends `failed` with a warning. A
+  restore waits up to 10 s for a busy machine, then tells you to M5, ABORT or
+  stop the jog. Closing Probe Basic mid-run leaves 6065 wide until the next
+  LinuxCNC start.
   The soft one aborts the MDI move at 80 % of that, checked every 10 ms (was
   100 ms, ~17 mm of travel at F10000).
 - **Stops on a machine fault.** An RCS error, the machine dropping out of ON,
@@ -112,17 +130,23 @@ Ctrl+C cancels the same way the CANCEL button does.
 - **Multi-position moves** (`--verify-at` only). The tuned axis only, `G53 G1` at
   half the test feed, absolute targets = start + offset. Refused unless the axis
   is homed; offsets whose stroke would cross a soft limit are skipped; Z refuses
-  negative (downward) offsets. It always returns to the start position, even
-  after an error.
+  negative (downward) offsets and never goes above `G53 Z0`. It returns to the
+  start position when the loop finishes or you press CANCEL. After a stop or an
+  error nothing moves again.
 - **Drive opmode.** On the drive-homing branch (`lcec.0.N.opmode-display`
   exists) the drive must be in CSP (8), or preflight fails.
 - **Writes use the same checked path as APPLY**: machine off, write, read
   back, retry, machine on. Only parameters that were read successfully at the
   start are ever written.
+- **APPLY is refused** while the spindle is on, the interpreter is not idle or
+  an axis is moving. If E-stop or any other command arrived while the machine was
+  off for the writes, it is left **off**.
 - **Revert guarantee.** The starting gains are saved as a
   `pre_one_click_<time>` preset before anything is written. Cancel, an error,
   or a failed final check restores them. If even the restore fails, the
-  journal gets a **CRITICAL** entry listing the exact values to put back.
+  journal gets a **CRITICAL** entry listing the exact values to put back, and
+  the result says `REVERT FAILED`: LOAD the `pre_one_click` preset and APPLY.
+  Closing the CLI terminal or Ctrl+C reverts too.
 - **Touched:** speed gain, position gain, integral, notch 3, gain mode, and
   torque FF % (only when the drive's torque FF source is already on).
 - **Not touched:** LinuxCNC's following-error settings, the 2nd gain set,
@@ -152,7 +176,7 @@ PREFLIGHT → BASELINE → [RESCUE] → SPEED → [NOTCH] → POSITION → [INTE
 | Integral | Tighten C01.02 while it helps. Always runs in v2 (it matters for cutting loads) |
 | Feedforward | Only if the drive's torque FF source (C01.16) is already on: torque FF % (C01.17) × 1.15 per step within 50–200 %, then ÷ 1.15 if going up did not help. Kept when the score improves ≥ 3 %. The tuner never switches FF on. `--no-ff` skips it |
 | Verify | Measure the final gains plus 1 s at standstill. If unstable, back off 25 % once. If still unstable, keep the best stable step **only if its re-check fails for nothing worse than the HF-energy rule**, else revert |
-| Verify at other positions | Only with `--verify-at -100,100` (offsets from the start position). Needs the axis homed; offsets that would put the stroke past a soft limit are skipped, and Z only accepts positive (upward) offsets. Moves with `G53 G1` at half the stimulus feed, re-measures, and always goes back to the start. A failure anywhere reverts to baseline |
+| Verify at other positions | Only with `--verify-at -100,100` (offsets from the start position). Needs the axis homed; offsets that would put the stroke past a soft limit are skipped, and Z only accepts positive (upward) offsets, up to G53 Z0. Moves with `G53 G1` at half the stimulus feed, re-measures, and always goes back to the start. A failure anywhere reverts to baseline |
 | Finalize | Save a `one_click_<time>` preset if it improved or was margin-limited |
 
 **Score** = peak error + 2 × RMS error (lower is better). A step is kept only

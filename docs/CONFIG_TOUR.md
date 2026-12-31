@@ -24,7 +24,10 @@ ethercat_mill.ini
   7. stall_guard.hal        warning or feed stop on high Z push or ramp load (optional)
   8. coolant.hal            Microject MQL coolant over Modbus
  POSTGUI_HALFILE
-  9. probe_basic/probe_basic_postgui.hal   UI widgets (spindle RPM/load, tool change dialog, cycle timer)
+  9. probe_basic/probe_basic_postgui.hal   UI widgets (spindle RPM/load, tool change dialog, cycle timer),
+                                           Z top limit once homed
+ SHUTDOWN
+     shutdown.hal           runs when LinuxCNC closes: tells the VFD to stop
 ```
 
 `TWOPASS` lets several files `loadrt` the same component. It reads every file
@@ -47,6 +50,7 @@ is a separate file marked `#NOTWOPASS` and listed first.
 | `probe_beep.hal` | Plays `beep.mp3` when the probe input, the laser or a home switch (X, Y, Z) trips | Never, or comment it out |
 | `stall_guard.hal` | Warns when a cutter is loading up, and can stop the feed (`scripts/stall_guard.py` shows the message and logs it). Limits are at the top, the warn/stop switch at the bottom. See [SPINDLE.md](SPINDLE.md#stall-guard) | To tune the limits, or comment it out |
 | `drive_faults.hal` | Loads `scripts/drive_fault_log.py`: every drive fault goes to `logs/drive_faults.csv`, and resetting the E-stop clears the faults that are logged | Never, or comment it out |
+| `shutdown.hal` | Writes "stop" to the VFD when LinuxCNC closes. See [SPINDLE.md](SPINDLE.md) | Never, or delete `SHUTDOWN` in the INI |
 | `h100.mb2hal`, `microject.mb2hal` | Modbus register maps for the two serial devices | Different VFD / coolant, different adapter |
 | `probe_basic/subroutines/` | All G-code macros: M600 tool change, probing, laser, coolant | Changing tool-change behaviour |
 | `probe_basic/python/` | Remap Python (`toplevel.py`, coolant profiles) and servo-tuning engines | Rarely |
@@ -67,7 +71,8 @@ is a separate file marked `#NOTWOPASS` and listed first.
 - sets CSP mode (`6060 = 8`);
 - sets the drive's following-error fault window (`6065` = 0.5 mm / 0.5°,
   `6066` = 250 ms);
-- clears the drive's own input functions (`0x2004:01/05/09/0d/11 = 0`);
+- clears the drive's own input functions (`0x2004:01/05/09/0d/11 = 0`), except
+  the home inputs, which get function 5 for drive homing;
 - sets `C01.10 = 3` (speed observer) via `0x2001:0x11`.
 
 **Never put loop gains (C00/C01 parameters) in this file.** lcec writes these
@@ -83,36 +88,40 @@ R2M.
 
 ## Motion and scaling
 
-Positions go through HAL, not straight into lcec:
+Each joint goes through lcec's `cia402` component, which scales the position and
+runs the drive's state machine:
 
 ```
-joint.N.motor-pos-cmd (mm) → mult2 (× SCALE) → conv-real-sint → lcec.0.N.pos-cmd (counts)
-lcec.0.N.pos-fb (counts) → conv-sint-real → div2 (÷ SCALE) → joint.N.motor-pos-fb (mm)
+joint.N.motor-pos-cmd (mm) → cia402.N (× pos-scale) → lcec.0.N.pos-cmd (counts)
+lcec.0.N.pos-fb (counts)   → cia402.N (÷ pos-scale) → joint.N.motor-pos-fb (mm)
 ```
 
-The `SCALE` used in HAL comes from the INI, so changing it in `[JOINT_N]`
-is enough.
+`pos-scale` is `[JOINT_N]SCALE` from the INI, so changing it there is enough.
 
 ---
 
 ## Homing
 
-> **Drive homing (`dev-main`):** X and Y are homed by their drives (home switch, then encoder
-> index); Z still homes on its switch, A in place. LinuxCNC starts and supervises it through the upstream
-> `cia402_homecomp` homing module (`[EMCMOT]HOMEMOD`) and lcec ≥ 1.49 `cia402`,
-> which also takes over position scaling. The table below is the switch homing, which Z
-> still uses and X/Y use with `DRIVE_HOME_ENABLE = 0`. See [DRIVE_HOMING.md](DRIVE_HOMING.md).
+X, Y and Z are homed by their drives: the drive finds its home switch, backs off
+it and takes the first encoder index. LinuxCNC starts and supervises it through
+the `cia402_homecomp` module (`[EMCMOT]HOMEMOD`) and lcec ≥ 1.49 `cia402`.
+A homes in place. Details and history: [DRIVE_HOMING.md](DRIVE_HOMING.md).
 
 | Setting | Value | Why |
 |---------|-------|-----|
-| Order | Z → X → Y → A (`HOME_SEQUENCE` 0/1/2/3) | Z clears first. Y and Z share a switch, so they can't home together |
-| X | Search −12 mm/s, latch dist 25 mm, `HOME_OFFSET` −5 | The X home flag is long, so it backs off further |
-| Y | Search −33 mm/s, `HOME_OFFSET` −2 | |
-| Z | Search **+**33 mm/s (up only), `HOME_OFFSET` +2 | Zero sits 2 mm below the switch |
-| Latch | Same direction as search | Gives search → back off → slow re-approach. Opposite-sign latch never re-approaches |
-| A | Search and latch velocity 0 | No switch. "Homing" A just marks it homed where it is |
-| `HOME_IGNORE_LIMITS` | YES on X/Y/Z | Limit and home share wiring at the negative end |
-| `NO_FORCE_HOMING` | 1 | Jog and MDI work before homing. Remove for production if you prefer |
+| Order | Z → X → Y → A (`HOME_SEQUENCE` 0/1/2/3) | Z clears first |
+| X | Method 5 (switch at the − end), `HOME_OFFSET` −3.5782, parks at 0 | |
+| Y | Method 5 (switch at the − end), `HOME_OFFSET` 8.5167, parks at 10 | Y0 is inside its switch |
+| Z | Method 3 (switch at the top), `HOME_OFFSET` −5.0130, parks at 0 | |
+| A | `DRIVE_HOME_ENABLE = 0`, search and latch velocity 0 | No switch. "Homing" A just marks it homed where it is |
+| Start on the switch | Y or Z: HAL aborts with "drive fault", no motion | Jog off the switch and home again |
+| `HOME_IGNORE_LIMITS` | YES on X/Y/Z | Limits are ignored while homing |
+| `NO_FORCE_HOMING` | 1 | Jog and MDI work before homing. The park, tool change and go-to macros still refuse unhomed |
+
+`DRIVE_HOME_ENABLE` and the search and latch velocities change together. The
+`REVERT:` lines in each `[JOINT_N]` give the switch-homing values. **Only home Y
+on its switch from above Y 5.** **Never check out `main`** or a commit older than
+2026-12-07 on this machine: the switches have been rewired and moved since.
 
 After homing XYZ with A still unhomed, LinuxCNC stays in **joint** mode. The
 pendant is wired to both joint and axis jog pins so it keeps working either
@@ -122,6 +131,23 @@ way. **REF ALL** on the DRO always reads "REF ALL" (it no longer flips to
 If you need to "home in place" on an axis with no switch, set search, latch
 and final velocity and `HOME_OFFSET` all to 0. **Don't** use
 `HOME_ABSOLUTE_ENCODER = 1` for this: on this mill it caused a Y runaway.
+
+---
+
+## Z top limit
+
+`[JOINT_2]MAX_LIMIT` is 400 mm so an unhomed Z, which can read +300, can still be
+jogged. Once Z is homed, `z-top-limit` (a `mux2` in
+`probe_basic_postgui.hal`, issue #69) sets the limit to **1 mm above machine
+zero**, and back to 400 when Z is unhomed. A `G53 Z5` on a homed machine is
+refused.
+
+- It lives in the postgui HAL because the `ini.*` pins only exist once the
+  LinuxCNC task runs. `scripts/wait_hal_pin.sh` waits for them (up to 20 s).
+- `mux2` is loaded in `custom.hal`: a component type cannot be loaded again from
+  the postgui file.
+- To remove: delete the `Z TOP LIMIT` block and the `loadrt mux2` line in
+  `custom.hal`.
 
 ---
 
@@ -243,12 +269,16 @@ These rules keep the HAL files loading. Break one and LinuxCNC won't start.
   | `estop-chain` (`logic`, 6 inputs) | E-stop chain: UI enable, E-stop switch, EtherCAT bus state |
   | `limit1.5` | Coolant duty clamp (`coolant.hal`) |
   | `or2.4` | Y home ignore logic (`or2.2`, `and2.11` are free since Z got its own switch) |
+  | `conv_uint_real.0` / `.1` | Tool number for probe routing / VFD link check (`custom.hal`) |
+  | `z-top-limit` (`mux2`) | Z top limit once homed (loaded in `custom.hal`, used in postgui) |
   | `or2.6`, `or2.7`, `flipflop.0/1`, `oneshot.0/1` | Y and Z drive-home guards (switch closed at the start → abort) |
   | `or2.5` | Flood OR mist → coolant on (`coolant.hal`) |
   | `not.0` | Reserved by `probe_basic_postgui.hal` |
   | `mult2.4`–`.6`, `near.0`–`.2` | Spindle (`custom.hal`) |
 
   `grep -n "or2\." *.hal probe_basic/*.hal` before you pick a number.
+- **Stock LinuxCNC 2.9** has other names for some of these (`conv_u32_float`
+  for `conv_uint_real`). `launch.sh` translates them into `*_stock.hal` copies.
 - **`mux2` is float-only.** Bit routing (like the probe mux) uses `and2` + `or2`.
 
 More detail for AI assistants: [agent-skills/linuxcnc-hal-edits](agent-skills/linuxcnc-hal-edits/SKILL.md).
@@ -265,7 +295,7 @@ More detail for AI assistants: [agent-skills/linuxcnc-hal-edits](agent-skills/li
 | Probe input | One sensor | Touch probe or tool setter, chosen by the tool in the spindle | [TOOL_CHANGE.md](TOOL_CHANGE.md#probe-routing) |
 | Stop / abort | `G49` | Keeps `G43` for the loaded tool | [TOOL_CHANGE.md](TOOL_CHANGE.md#keep-g43-on-stop) |
 | Spindle feedback | Encoder / sim | VFD frequency over Modbus | [SPINDLE.md](SPINDLE.md) |
-| At-speed | Immediate | RPM match + 5 s delay | [SPINDLE.md](SPINDLE.md) |
+| At-speed | Immediate | RPM match and Modbus link up, then 0.5 s | [SPINDLE.md](SPINDLE.md) |
 | M3 / M4 | Forward / reverse | Swapped to match VFD wiring | [SPINDLE.md](SPINDLE.md) |
 | Coolant | Relay on M7/M8 | Pulsed MQL injector; `M201`/`M202` set rate and duty | [COOLANT.md](COOLANT.md) |
 | Homing | Forced | `NO_FORCE_HOMING = 1`; X/Y/Z on drive (index) homing; A homes in place | [Homing](#homing) |

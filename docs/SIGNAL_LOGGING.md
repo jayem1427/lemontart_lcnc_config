@@ -21,8 +21,12 @@ or capture anything else you can name as a HAL pin.
 In SPINDLE mode the toggles become CMD / FB / A / RDY: commanded RPM,
 measured RPM, current, at-speed.
 
-Each session writes `logs/signals/<time>.csv` and a `.summary.txt` (not in
-git). **Every** channel in `signals.json` goes into the CSV. The plot shows
+If an armed start fails, the logger stays armed, tries again every second while
+the program runs, and the tab shows START FAILED with the reason. When the
+program ends, a log that was named after a subroutine is renamed after the
+program.
+
+Each session writes `logs/signals/<time>_<program>.csv` and a `.summary.txt`. **Every** channel in `signals.json` goes into the CSV. The plot shows
 only the ones you select.
 
 From a terminal instead: `python3 scripts/run_signal_logger.py --live`
@@ -134,15 +138,18 @@ The logs go to GitHub with every push. Push with **`scripts/push.sh`**
 instead of a bare `git push` (extra arguments go to `git push`). It runs
 `scripts/sync_logs.sh`, then pushes the current branch. `sync_logs.sh`:
 
-1. **Deletes any log whose file name has a profane word in it.** Signal logs
+1. **Holds back any log whose file name has a profane word in it.** Signal logs
    are named after the G-code file, so a joke program name would end up on
-   GitHub. Whole words only (`pass` and `assembly` are fine). The word list is
-   base64 in the script, so it isn't readable on GitHub either.
+   GitHub. The file is moved to `logs/.held_back/`, which stays out of git.
+   Nothing is deleted: rename it and move it back to upload it. Whole words
+   only (`pass` and `assembly` are fine). The word list is base64 in the
+   script, so it isn't readable on GitHub either.
 2. gzips each finished signal CSV (it has a `.summary.txt`) from 2026-12-27
    on. The raw CSV stays on the mill, gitignored. Older runs were left out on
    purpose: `gzip -k` one by hand to add it.
 3. Commits only `logs/signals/*.summary.txt`, `logs/signals/*.csv.gz` and
    `logs/probe/*.csv` ("Logs: upload …"), nothing else in the working tree.
+   Files over 90 MB are listed and left out.
 
 `scripts/sync_logs.sh --dry-run` shows what it would do. Nothing runs on a
 timer. Off (REVERT: LOG SYNC): push with plain `git push`.

@@ -7,13 +7,22 @@ diameter including runout. Tool **length** still comes from the contact
 setter ([TOOL_CHANGE.md](TOOL_CHANGE.md)), because the slot only fits tools up
 to about 8–9 mm.
 
-Everything runs from the **Laser Setter** tab in Probe Basic.
+Everything runs from the **Laser Setter** tab in Probe Basic. The tab is
+hidden at present (`[DISPLAY]HIDE_TABS`).
+
+> **The laser has been unplugged since 2026-12-07.** `[LASER]CONNECTED = 0` in
+> the INI, and every laser macro that moves refuses to run ("Laser not
+> connected"). A probe move toward a dead beam never trips and runs to the
+> bottom of Z travel. Set `CONNECTED = 1` only when the beam is wired again and
+> the LED follows it. A missing key counts as not connected.
 
 ---
 
 ## Measuring a diameter
 
-You need: machine on and homed, a cutter in the spindle.
+You need: `[LASER]CONNECTED = 1`, machine on and homed, G21, a cutter in the
+spindle. The buttons say BLOCKED: machine busy while a macro runs. CALIBRATE
+BEAM refuses a beam width over 2 mm.
 
 1. Jog **Y** so the tool is in the middle of the slot.
 2. Jog **X** until the tool blocks the beam (the LED on the tab shows
@@ -44,7 +53,9 @@ times and prints the mean and standard deviation.
 ## What the macro does
 
 1. Rapids to `G53 Z0`, then to the captured beam XY.
-2. Finds the tool tip: probes down (`G38`) until the beam breaks.
+2. Finds the tool tip: probes down (`G38`) the whole way until the beam
+   breaks. A taught BEAM Z (below zero) only limits how far it goes. There is
+   no fast `G1` approach any more (issue #72).
 3. Moves to START (beam X + START OFFSET), drops to tip − Z DROP, starts the
    spindle if RPM > 0.
 4. **+X side:** a quick `G38` toward −X finds roughly where the tool edge is.
@@ -148,8 +159,10 @@ success, `E2`/`E3` = each parked sample (drives the +X / −X scan dots).
 - **Hit log.** Every measurement writes `logs/laser_hits/<time>_diameter.csv`
   with each parked X and whether it saw a break. Plot X vs sample number to
   see the hunt.
-- **MEASURE LENGTH** is experimental. It needs `#5504` taught by MDI and is
-  not a replacement for the contact setter.
+- **MEASURE LENGTH** is experimental. It needs `#5504` (BEAM Z) taught by MDI
+  and is not a replacement for the contact setter. BEAM Z is a machine Z, so it
+  must be below zero. The macro goes to `G53 Z0`, then over the beam, moves down
+  only with `G38`, and ends at `G53 Z0`. Length = trip Z - BEAM Z.
 
 ---
 

@@ -1,4 +1,4 @@
-lemontart-agent 0.1.0
+lemontart-agent 0.2.0
 
 README.md
 VERSION
@@ -6,21 +6,27 @@ docs/CAM.md
 docs/CONFIG_TOUR.md
 docs/COOLANT.md
 docs/CURSOR_HISTORY.md
+docs/DRIVE_HOMING.md
 docs/HARDWARE.md
 docs/INERTIA_TUNING.md
 docs/LASER_TOOL_SETTER.md
 docs/MODBUS.md
 docs/ONE_CLICK_TUNING.md
+docs/OSCILLATION_GUARD.md
 docs/PROBE_BASIC_UI.md
 docs/README.md
+docs/ROADMAP.md
 docs/SERVO_SWAP.md
 docs/SERVO_TUNING.md
 docs/SERVO_TUNING_LLM.md
 docs/SETUP.md
 docs/SIGNAL_LOGGING.md
 docs/SPINDLE.md
+docs/TEACH_POINTS.md
 docs/TOOL_CHANGE.md
 docs/TROUBLESHOOTING.md
+docs/VISE_STOP.md
+docs/VISE_ZERO.md
 docs/agent-skills/linuxcnc-hal-edits/SKILL.md
 docs/agent-skills/linuxcnc-ngc-macros/SKILL.md
 docs/assets/auto_tune_scoring/01_score_formula_example_session.png
@@ -30,5 +36,19 @@ docs/assets/auto_tune_scoring/04_short_stroke_gate_lesson.png
 docs/assets/auto_tune_scoring/05_sim_campaign_score_trail.png
 docs/assets/auto_tune_scoring/README.md
 docs/assets/auto_tune_scoring/summary.json
+docs/assets/ethercat_timing/ethercat_driver_before_after.png
+docs/assets/ethercat_timing/glitch_zoom.png
+docs/assets/readme/homing_switch_vs_index.png
+docs/assets/readme/tab_laser_setter.png
+docs/assets/readme/tab_logging.png
+docs/assets/readme/tab_mql.png
+docs/assets/readme/tab_teach_points.png
+docs/assets/readme/tab_vise_stop.png
+docs/assets/readme/tab_vise_zero.png
+docs/assets/readme/tuning_ferr.png
+docs/assets/readme/tuning_fft.png
+docs/assets/readme/tuning_inertia.png
+docs/assets/readme/tuning_one_click.png
+docs/assets/tuning_20261127/x_y_before_after.png
 skills/lemontart-mill/SKILL.md
 skills/lemontart-servo-tuning/SKILL.md
