@@ -227,7 +227,7 @@ POINTS = [
          taught=lambda c: _set(c, 5181) and _set(c, 5182)),
     dict(group="TOOL CHANGE (G53 MM)", name="NOSE ZERO",
          codes="#3010",
-         teach="Cutter over the setter, Tool page: PROBE SPINDLE NOSE ZERO (measures from G53 Z0); then re-measure every tool",
+         teach="Empty collet (T0) over the setter, Tool page: PROBE SPINDLE NOSE ZERO (measures from G53 Z0); then re-measure every tool",
          used="M600: tool length = trip height - this",
          value=lambda c: "Z {:.4f}".format(c.v(3010)),
          taught=lambda c: _set(c, 3010)),

@@ -18,6 +18,7 @@ button, five custom tabs, a work offset warning, and a few fixes to Probe Basic'
 | `MAX_FEED_OVERRIDE` | `2.5` | 250 % instead of 200 % |
 | `USER_TABS_PATH` | `probe_basic/user_tabs/` | Custom tabs |
 | `HIDE_TABS` | `SETTINGS, STATUS, LASER SETTER, USER` | Not a Probe Basic setting: the TEACH POINTS tab (`user_tabs/shop_hub/`) reads it and hides those main tabs to make room on the tab bar. Hidden, not deleted (the tab is still built). Use the tab's text as shown; delete a name and restart to get it back |
+| `PARK_AFTER_HOME` | `0` | Not a Probe Basic setting: [park after REF ALL](#park-after-home) (`1` = on). Ships off |
 | `WCS_GUARD` | `1` | Not a Probe Basic setting: turns the [WCS guard](#wcs-guard) banner on (`1`) or off (`0`). Restart Probe Basic after changing it |
 | `CONFIG_FILE` | `probe_basic/custom_config.yml` | Swaps in the custom tool-change dialog |
 
@@ -222,11 +223,76 @@ banner therefore always lists the offsets the program uses with their X Y Z.
   `linuxcnc.var` read and the verdict; `wcs_guard.py` the banner). The TEACH
   POINTS tab (`user_tabs/shop_hub/shop_hub.py`, `REVERT: WCS GUARD`) starts it,
   because every folder in `user_tabs/` becomes a tab.
+- **SCREEN SHOWS G55, G-CODE USES G54** (flashing red, 2026-12-31): after an
+  E-stop or drive fault near the end of a G55 job, LinuxCNC has already read the
+  `M30` that goes back to G54, but the DRO still shows G55. MDI moves, probing and
+  zeroing would then use G54. Type the offset you want in MDI and the banner goes.
+  STOP does not cause this. (`REVERT: STALE WCS`)
 - **Off:** `[DISPLAY] WCS_GUARD = 0`, or delete the `REVERT: WCS GUARD`
   blocks in `shop_hub.py`.
 - **Tests:** `python3 probe_basic/wcs_guard/test_wcs_scan.py` (no LinuxCNC or
   Qt needed).
 
+
+## Park after home
+
+With `[DISPLAY] PARK_AFTER_HOME = 1`, the machine parks by itself after REF ALL
+(issue #83): Z to the top, then X Y to JOB PARK, using `o<park_after_job>`. It
+**ships off**, because it moves the machine unasked. Try it once with a hand on
+the E-stop.
+
+- Only when X, Y and Z were all homed in one go. Homing one axis again never
+  parks.
+- Only from Manual, machine on, nothing running, within 3 s of the last axis
+  finishing. Miss that and nothing happens.
+- The macro's own guards apply: Y below 5, soft limits, `#5595 = 0`.
+- Code: `probe_basic/park_after_home/`, started by `user_tabs/shop_hub/`
+  (`REVERT: PARK AFTER HOME`). Off: set `0` and restart Probe Basic.
+
+---
+
+## Teach Points checks
+
+GO TO, SAVE, SET and TEACH read fresh values first, check again after the
+dialog, and refuse in G20. They report success only if the values changed. Full
+list in [TEACH_POINTS.md](TEACH_POINTS.md).
+
+## Manual mode comes back
+
+The MQL, Vise Stop, Vise Zero, Teach Points, Laser Setter and Servo Tuning tabs
+send commands through MDI. If the machine was in Manual before, it goes back to
+Manual when the move has really finished, so the jog buttons keep working
+(issue #78). `probe_basic/python/mdi_mode.py`; off with `RESTORE = False`
+there.
+
+- MQL refuses while an axis is moving (BLOCKED: MACHINE MOVING).
+- The ABORT button of the tool-change dialog is not covered. If jogging is dead
+  after it, press Manual.
+
+---
+
+## Probing: what the macros refuse
+
+All checks happen before anything moves.
+
+| Refused | Which macros | What to do |
+|---------|--------------|------------|
+| Machine in G20 | Every probe button | `G21` |
+| Active work offset rotated (R not 0), unless PROBE POSITION ONLY is on | Everything that writes X or Y: side, corner, boss, pocket, ridge, valley, calibration | `G10 L2 P0 R0` |
+| EDGE WIDTH 0 or less | The edge-angle macros | Set EDGE WIDTH |
+| Calibration diameter or width 0 or less | The calibration macros | Set it |
+
+- **Calibrate the probe again.** The calibration offset (`#3032`) is now signed
+  and can be negative. The value stored before 2026-12-31 (0.0343) was taken
+  without its sign. `custom_config.yml` sets `min_value: -1000` for that field,
+  or Probe Basic would turn a negative value into 0.
+- `#3032` is written only when a calibration finishes. A failed or aborted run
+  keeps the old value.
+- Edge angle: the zero on the axis along the edge now lands on the start point
+  (the current offset is added). In PROBE POSITION ONLY mode the rotation is
+  left alone and the angle shown is relative to it.
+
+---
 
 ## Remote load
 
@@ -257,9 +323,11 @@ machine-specific fixes. Re-apply them if you merge in a newer Probe Basic:
 - **Pocket / valley / calibration probe feed.** Several `probe_*.ngc` files
   passed `[3017]` (a literal 3017 mm/min) instead of `[#3017]` (the traverse
   feed parameter). Fixed here.
-- **`probe_spindle_nose.ngc`** refuses to run with the touch probe loaded.
-  HAL routes the probe input to the touch probe in that state, so a setter
-  probe would never trip and Z would crash.
+- **`probe_spindle_nose.ngc`** refuses to run with any tool loaded (it needs
+  an empty collet, T0). With the touch probe loaded, HAL routes the probe input
+  to the probe, so a setter probe would never trip and Z would crash.
+- **Probe macros** refuse G20, a rotated work offset and zero widths. See
+  [Probing](#probing-what-the-macros-refuse).
 - **`tool_touch_off.ngc`** has many changes. See
   [TOOL_CHANGE.md](TOOL_CHANGE.md#how-the-length-is-calculated).
 

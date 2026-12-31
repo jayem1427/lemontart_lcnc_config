@@ -427,7 +427,17 @@ o<200> do
     F #<fast_probe_fr>
   o<190> endif
   G38.3 Z-[#<z_max_travel>]    (fast tool probe)
-  G1 F#<traverse_z_fr> Z[#<retract_distance>]    (retract tool retract distance amount)
+  ; FIX 2026-12-31: a trip before Z has moved means the setter input was closed already.
+  o<191> if [[#<_task> EQ 1] AND [#5070 EQ 1] AND [#<_abs_z> GT [#<probe_start_pos_z> - 0.05]]]
+    G90
+    (ABORT, Tool setter is already tripped - check the setter and its cable, nothing was measured)
+  o<191> endif
+  ; Never retract above G53 Z0, rule 2. Only a tool near 100 mm long gets close.
+  #<fast_retract> = #<retract_distance>
+  o<192> if [[#<_task> EQ 1] AND [[#<_abs_z> + #<fast_retract>] GT 0]]
+    #<fast_retract> = [0 - #<_abs_z>]
+  o<192> endif
+  G1 F#<traverse_z_fr> Z[#<fast_retract>]    (retract tool retract distance amount)
   G90
   #<addreps> = [#<addreps> - 1]
   (LOG, Fast probe: #5063)

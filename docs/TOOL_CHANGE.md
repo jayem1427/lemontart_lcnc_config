@@ -19,8 +19,22 @@ retract Z to G53 Z0  →  stop spindle  →  move to tool-load spot (G53 X289.5 
 ```
 
 - **If the requested tool is already in the spindle and has a measured length**,
-  M600 skips all of that and just applies `G43 H<n>`. No park, no dialog, no
-  probe.
+  M600 skips the change and the measurement. It applies `G43 H<n>` and lifts Z
+  to `G53 Z0`, because the next line of a program is an XY rapid. No XY move,
+  no dialog, no probe.
+- **Setter already tripped.** If the setter reads closed before Z has moved, the
+  measurement stops with "Tool setter is already tripped". Check for a chip on the
+  setter or a broken cable.
+- **An unfinished measurement is remembered.** `#4906` holds the tool number
+  from the start of a measurement until the new length is stored, also across a
+  restart. While it is set, the same-tool skip is off and the next M600
+  measures again. (A Stop or a failed probe used to leave the old length, maybe
+  another cutter's, in use.)
+- **M600 refuses unless X, Y and Z are homed and the machine is in G21.** The
+  same goes for TOUCH OFF, PROBE SPINDLE NOSE ZERO, UNLOAD, PARK, GO TO HOME,
+  GO TO ZERO, park after job, and the teach, vise and laser macros
+  (`require_homed_mm.ngc`). Unhomed, jog Z up by hand. The dialog's ABORT still
+  stops and cancels the tool length, but skips the park move.
 - **The tool-load spot and the setter are separate positions.** The load spot
   is where you have room for the collet wrench. The setter position is taught.
 - **Tool-change moves are fast:** 30 000 mm/min XY and 10 000 mm/min Z, set in
@@ -34,7 +48,7 @@ retract Z to G53 Z0  →  stop spindle  →  move to tool-load spot (G53 X289.5 
 | You press | What happens |
 |-----------|--------------|
 | **RESUME** in the dialog | Measures and continues |
-| **ABORT** in the dialog | Stops the program, cancels tool length (`G49`), retracts Z, parks at the tool-load spot |
+| **ABORT** in the dialog | Stops the program, cancels tool length (`G49`), retracts Z, parks at the tool-load spot (no park if unhomed or in G20) |
 | Esc / closing the dialog | Ignored. Use ABORT or RESUME |
 | The main **Stop** button | Stops spindle and coolant, **keeps** `G43`, no motion (see below) |
 
@@ -51,12 +65,12 @@ halfway through a change.
    `#5181–#5183`. Only X and Y are used: M600 always starts the length probe
    at `G53 Z0` and probes down with G38, whatever Z you were at. It never
    rapids to a guessed plate height.
-2. **Spindle nose zero.** Load a **cutter, not the touch probe**, put it over
-   the setter, and press **PROBE SPINDLE NOSE ZERO** (saves `#3010`). The
-   macro first raises Z to `G53 Z0` and measures from there (it refuses if Z
-   reads above Z0, which only happens unhomed). It also refuses to run with
-   the probe loaded, because the probe input would be routed to the touch probe
-   and the setter would never trip. **After re-probing spindle zero,
+2. **Spindle nose zero.** **Empty the collet** and unload to **T0** (UNLOAD, or
+   `T0 M6`). Put the bare spindle nose over the setter and press **PROBE
+   SPINDLE NOSE ZERO** (saves `#3010`). The macro first raises Z to `G53 Z0`
+   and measures from there. It refuses with any tool loaded in software: a
+   cutter here makes every later length short by its stickout, and the touch
+   probe would never trip the setter. **After re-probing spindle zero,
    re-measure every tool, T99 included**: lengths measured against the old
    `#3010` are off by the difference.
 
@@ -161,14 +175,15 @@ issues `G43` (M600, MDI, or a Stop).
 
 ## How the length is calculated
 
-`tool_touch_off.ngc` uses Probe Basic's formula:
-`length = ABS[spindle_zero + #5063 − probe_start_z]`. On top of the stock
+`tool_touch_off.ngc` uses Probe Basic's formula, without its `ABS`:
+`length = spindle_zero + #5063 − probe_start_z`. On top of the stock
 routine it:
 
 - reads the setter position only from `#5181–#5183` (no hard-coded numbers);
 - aborts if the setter position is unset or outside the machine limits (each
   axis checked separately), or if spindle zero `#3010` is unset;
-- aborts if the computed length is ≤ 0;
+- aborts if the computed length is under 2 mm (an empty collet, or a spindle
+  zero that was taken with a cutter loaded);
 - switches to `G94` first (CAM output may be in `G93` inverse time);
 - turns feed override on (`M50 P1`) before the dialog.
 

@@ -4,7 +4,7 @@ o<go_to_g30> sub
 ; of a job parks at (park_after_job.ngc). Not taught (both 0): the INI park,
 ; [JOINT_0]HOME / [JOINT_1]HOME. Spindle and coolant off first (M5 M9). Unlike
 ; the end-of-job park it ignores #5595 (that switch is for jobs). GitHub issue #80.
-; Refuses Y below 5 (Y home switch holds the shared Y/Z home bus closed) and
+; Refuses Y below 5 (that sits on the Y home switch, and a Y drive home started there is aborted) and
 ; anything outside the soft limits: then it only lifts Z and says why.
 
 ; No M73 here: it would restore the spindle and coolant state at endsub and
@@ -26,7 +26,7 @@ o100 if [[#<x> EQ 0] AND [#<y> EQ 0]]
   #<y> = #<_ini[joint_1]home>
 o100 endif
 o110 if [#<y> LT 5]
-  (MSG, Park: Y park below 5 would hold the home bus closed - XY move skipped)
+  (MSG, Park: Y park below 5 would sit on the Y home switch - XY move skipped)
   o<go_to_g30> return
 o110 endif
 o120 if [[#<x> LT #<_ini[axis_x]min_limit>] OR [#<x> GT #<_ini[axis_x]max_limit>] OR [#<y> LT #<_ini[axis_y]min_limit>] OR [#<y> GT #<_ini[axis_y]max_limit>]]
