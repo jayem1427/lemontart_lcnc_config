@@ -53,6 +53,8 @@ X 97.4299, Y 142.1589, Z −74.1291. That Z is 22.4 mm above the jaw top the
 VISE ZERO wizard probed (`#4901` = −96.532), so it's the top of the part or
 block that was clamped then, not the jaw. Re-probe Z for each part. If G54
 ever gets overwritten, make G54 active, tap H67 LEFT, **SET G5x**.
+**Since 2026-12-30 the live G54 is not the H67 vise:** X Y are the Inception bore centre (12-28)
+and Z is the Inception jaw top. Jon knows and is fine with it. Re-probe G54 before an H67 job.
 
 **G55 is the work offset for the Inception vise** (set 2026-12-17, re-set
 2026-12-23), saved in fixture **INCEPTION** (`#5596 #5597 #5598`):
@@ -65,8 +67,15 @@ above the T3 touch-off of 12-23).
   then it was the back right corner of the fixed jaw, X 260.7079 Y 195.6527, which
   is 37.74 mm in +X and 32.68 mm in +Y from the new centre.
 - **Z0 is the top of the Inception vise's jaw** (T3's tip, length 23.7223,
-  touched on it; was −108.3711). **The part bottom sits 3.4 mm below the jaw top**,
-  at G55 Z−3.4 (G53 Z −111.6843). In CAM: stock bottom at Z−3.4 in this WCS.
+  touched on it; was −108.3711). **The part bottom (the seat) is 2.99 mm below the
+  jaw top**, at G55 Z−2.99 (G53 Z −111.3616), probed 2026-12-30 with T99. **In CAM use 3.00**
+  (the vise model's step; Jon, 2026-12-31): stock bottom at Z−3.00 in this WCS. Until then this page said 3.4 mm, which was 0.41 mm too deep.
+  **The LT base CAM (run 12-27/28) used 3.5 mm**, and the plate came out 0.35 to 0.45 mm thin.
+  One spot each on the seat and the jaw so far. Readings and what is left to do:
+  [logs/metrology/20261230_inception_seat](../logs/metrology/20261230_inception_seat/README.md).
+- **Live G55 on 2026-12-30:** Z −108.3690 (jaw top re-probed), X 163.8694 Y 117.1315 (bore
+  centre of the 12-28 part). The INCEPTION fixture still holds the 12-24 values above, so
+  **SET G5x would bring the old ones back** until SAVE FROM G5x is used.
 - **Plan for this part:** the CAM is split into two setups. Setup 1 mills the hat
   down using this G55. Setup 2 probes the centre of the bore and runs the rest of
   the ops from that probed centre.

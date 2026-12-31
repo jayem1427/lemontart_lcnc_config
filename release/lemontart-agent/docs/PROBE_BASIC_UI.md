@@ -223,6 +223,11 @@ banner therefore always lists the offsets the program uses with their X Y Z.
   `linuxcnc.var` read and the verdict; `wcs_guard.py` the banner). The TEACH
   POINTS tab (`user_tabs/shop_hub/shop_hub.py`, `REVERT: WCS GUARD`) starts it,
   because every folder in `user_tabs/` becomes a tab.
+- **SCREEN SHOWS G55, G-CODE USES G54** (flashing red, 2026-12-31): after an
+  E-stop or drive fault near the end of a G55 job, LinuxCNC has already read the
+  `M30` that goes back to G54, but the DRO still shows G55. MDI moves, probing and
+  zeroing would then use G54. Type the offset you want in MDI and the banner goes.
+  STOP does not cause this. (`REVERT: STALE WCS`)
 - **Off:** `[DISPLAY] WCS_GUARD = 0`, or delete the `REVERT: WCS GUARD`
   blocks in `shop_hub.py`.
 - **Tests:** `python3 probe_basic/wcs_guard/test_wcs_scan.py` (no LinuxCNC or

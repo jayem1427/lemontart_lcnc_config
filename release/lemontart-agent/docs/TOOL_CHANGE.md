@@ -22,6 +22,9 @@ retract Z to G53 Z0  →  stop spindle  →  move to tool-load spot (G53 X289.5 
   M600 skips the change and the measurement. It applies `G43 H<n>` and lifts Z
   to `G53 Z0`, because the next line of a program is an XY rapid. No XY move,
   no dialog, no probe.
+- **Setter already tripped.** If the setter reads closed before Z has moved, the
+  measurement stops with "Tool setter is already tripped". Check for a chip on the
+  setter or a broken cable.
 - **An unfinished measurement is remembered.** `#4906` holds the tool number
   from the start of a measurement until the new length is stored, also across a
   restart. While it is set, the same-tool skip is off and the next M600
