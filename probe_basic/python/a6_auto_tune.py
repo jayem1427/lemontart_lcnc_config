@@ -64,6 +64,9 @@ from a6_servo_tune import (  # noqa: E402
     FOLLOWING_ERROR_AUTOTUNE,
     PARAM_BY_KEY,
     AxisTuneParams,
+    GuardedCommand,
+    OperatorGuard,
+    RESTORE_WAIT_S,
     apply_axis_params,
     axis_unit,
     counts_to_unit,
@@ -682,7 +685,10 @@ class HardwareTuneIO:
                 "run inside the LinuxCNC environment"
             )
         self._stat = linuxcnc.stat()
-        self._cmd = linuxcnc.command()
+        # FIX 2026-12-31: stop when anybody else acts (see OperatorGuard).
+        self._guard = OperatorGuard()
+        self._cmd = GuardedCommand(linuxcnc.command(), self._stat, self._guard)
+        self.restoring = False  # set by the engine while it puts values back
         self._cfg = config
         self._ferr_prior: Optional[float] = None
         self._was_inch = False
@@ -721,6 +727,7 @@ class HardwareTuneIO:
     # -- 6065 window --------------------------------------------------------------
 
     def relax_ferr_window(self, axis: str) -> Tuple[float, float]:
+        self._watch().arm(self._stat)
         self._ferr_prior = read_following_error(axis)
         was_on = machine_is_on()
         prior = relax_following_error_for_tuning(axis, FOLLOWING_ERROR_AUTOTUNE)
@@ -740,10 +747,15 @@ class HardwareTuneIO:
         self, axis: str, params: AxisTuneParams, keys: List[str]
     ) -> Dict[str, Any]:
         live = bool(self._opt("live_writes", False))
-        result = apply_axis_params(axis, params, cycle_enable=not live, keys=keys)
+        wait = RESTORE_WAIT_S if getattr(self, "restoring", False) else 0.0
+        result = apply_axis_params(
+            axis, params, cycle_enable=not live, keys=keys, wait_idle_s=wait
+        )
         stopped = bool(result.get("reenable_skipped"))
         if result.get("cycled_enable") and not stopped:
             self._wait_settled(axis)
+            if self._watch().serial is not None:
+                self._watch().arrived(self._stat)  # re-enabling may shift it
         return {
             "operator_stop": stopped,
             "written": result.get("written_keys", []),
@@ -825,14 +837,31 @@ class HardwareTuneIO:
 
     # -- motion ----------------------------------------------------------------
 
+    def _watch(self) -> OperatorGuard:
+        guard = getattr(self, "_guard", None)
+        if guard is None:
+            guard = self._guard = OperatorGuard()
+        return guard
+
+    def operator_acted(self, check_position: bool = True) -> str:
+        """'' while only this tuner has touched the machine, else why to stop."""
+        return self._watch().acted(self._stat, check_position)
+
     def begin_session(self) -> None:
         """Enter MDI once per campaign (re-checked per measurement)."""
         self._stat.poll()
         self._was_inch = getattr(self._stat, "program_units", 2) == 1
+        self._watch().arm(self._stat)
         self._ensure_mdi()
 
     def end_session(self) -> None:
         """Best-effort: leave the operator in MANUAL with G90 (and G20) back."""
+        try:
+            self._stat.poll()
+            if self._stat.interp_state != linuxcnc.INTERP_IDLE:
+                return  # FIX 2026-12-31: a mode change would abort their program
+        except Exception:
+            LOG.exception("end_session status read failed")
         try:
             self._mdi("G90 G20" if self._was_inch else "G90")
             self._cmd.wait_complete(2.0)
@@ -948,6 +977,11 @@ class HardwareTuneIO:
                         self._sleep_watching(spec.dwell_s, watch)
             if not meta["aborted"] and spec.settle_s > 0:
                 self._sleep_watching(spec.settle_s, watch)
+            if not meta["aborted"] and self.operator_acted():
+                meta.update(
+                    aborted=True, operator_stop=True,
+                    abort_reason=self.operator_acted(),
+                )
         finally:
             try:
                 self._mdi("G90")
@@ -984,6 +1018,7 @@ class HardwareTuneIO:
             and ready
             and not meta["machine_fault"]
             and not meta["operator_stop"]
+            and not self.operator_acted(False)
             and start_cmd is not None
         ):
             try:
@@ -1040,6 +1075,9 @@ class HardwareTuneIO:
         """One relative move, waited on until it really arrives."""
         idx = {"X": 0, "Y": 1, "Z": 2, "A": 3}[axis]
         delta = round(delta, 4)
+        acted = self.operator_acted()  # FIX 2026-12-31: between moves
+        if acted:
+            return "stopped", acted
         self._stat.poll()
         target = float(self._stat.position[idx]) + delta
         if self._stat.interp_state != linuxcnc.INTERP_IDLE:
@@ -1053,9 +1091,19 @@ class HardwareTuneIO:
             return "refused", f"Z move to {target:.3f} is above G53 Z0 or unhomed"
         # G91 on the same line: if it were lost, the word would be absolute.
         self._mdi(f"G21 G94 G91 G1 {axis}{delta:.4f} F{feed:.1f}")
-        return wait_leg_arrival(
-            self._cmd, self._stat, linuxcnc, idx, target, timeout, check
-        )
+        try:
+            code, why = wait_leg_arrival(
+                self._cmd, self._stat, linuxcnc, idx, target, timeout, check
+            )
+        except BaseException:
+            self._cmd.abort()  # FIX 2026-12-31: Ctrl+C / closed terminal
+            self._watch().position = None
+            raise
+        if code == "ok":
+            self._watch().arrived(self._stat)
+        else:
+            self._watch().position = None
+        return code, why
 
     def _sleep_watching(self, seconds: float, watch: Any) -> None:
         end = time.monotonic() + seconds
@@ -1082,6 +1130,9 @@ class HardwareTuneIO:
             target = min(target, Z_CEILING)
         target = round(target, 4)
         idx = {"X": 0, "Y": 1, "Z": 2, "A": 3}[axis]
+        acted = self.operator_acted()  # FIX 2026-12-31
+        if acted:
+            raise OneClickStopped(acted)
         self._ensure_mdi()
         self._mdi(f"G21 G94 G90 G53 G1 {axis}{target:.4f} F{feed:.1f}")
         code, why = wait_leg_arrival(
@@ -1089,6 +1140,7 @@ class HardwareTuneIO:
         )
         if code != "ok":
             raise OneClickStopped(f"move to {axis}{target:.3f}: {why}")
+        self._watch().arrived(self._stat)
 
     def _axis_position(self, axis: str) -> Optional[float]:
         idx = {"X": 0, "Y": 1, "Z": 2, "A": 3}.get(axis, 0)
@@ -1206,6 +1258,7 @@ class OneClickTuner:
         self._signed_stroke: float = abs(config.stimulus.stroke)
         self._ferr_relaxed = False
         self._revert_failed = ""
+        self._reverting = False
         # v2: effective acceptance threshold (raised to beat measured noise)
         self._improve_pct: float = config.improvement_min_pct
         self._torque_guard: float = config.torque_guard_pct
@@ -2138,6 +2191,12 @@ class OneClickTuner:
             )
         params = AxisTuneParams.__new__(AxisTuneParams)
         params.values = {k: float(updates[k]) for k in keys}
+        acted = getattr(self.io, "operator_acted", None)
+        if acted and not getattr(self, "_reverting", False) and acted():
+            raise OneClickStopped(acted())  # FIX 2026-12-31
+        # FIX 2026-12-31: before the write. A failed re-enable or a half-written
+        # pair must still be reverted.
+        self._touched.update(keys)
         result = self.io.write_params(self.cfg.axis, params, keys)
         self.journal.event(
             phase,
@@ -2155,7 +2214,6 @@ class OneClickTuner:
             )
         for key in keys:
             self._current[key] = float(updates[key])
-            self._touched.add(key)
         if result.get("operator_stop"):
             raise OneClickStopped("machine left OFF: operator acted during a write")
 
@@ -2646,6 +2704,8 @@ class OneClickTuner:
             "restoring baseline values for touched keys",
             values=restore,
         )
+        self._reverting = True  # FIX 2026-12-31: writes, waits for idle
+        self.io.restoring = True
         try:
             self._write_values(phase, restore)
             self.journal.event(phase, "revert-ok", "baseline restored")
@@ -2663,9 +2723,13 @@ class OneClickTuner:
                 + f" | error: {exc}",
             )
             self._revert_failed = (
-                "REVERT FAILED: the drive may hold a half-written tune. LOAD "
-                "the newest pre_one_click preset and APPLY."
+                f"REVERT FAILED ({exc}): the drive may hold a half-written "
+                "tune. When the machine is idle, LOAD the newest pre_one_click "
+                "preset and press APPLY."
             )
+        finally:
+            self._reverting = False
+            self.io.restoring = False
 
     def _save_final_preset(self) -> Optional[str]:
         name = (

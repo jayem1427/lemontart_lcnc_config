@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 import sys
 import time
 
@@ -160,6 +161,21 @@ def build_stimulus(args: argparse.Namespace) -> StimulusSpec:
     )
 
 
+def _stop_signal(signum, frame):
+    """FIX 2026-12-31: closed terminal, SSH drop or kill = Ctrl+C, so the tune is
+    reverted. Later signals are ignored so nothing cuts the revert short."""
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
+def say(text: str = "") -> None:
+    try:
+        print(text, flush=True)
+    except OSError:  # the terminal is gone; the journal has it all
+        pass
+
+
 def main() -> int:
     args = parse_args()
     stimulus = build_stimulus(args)
@@ -220,16 +236,19 @@ def main() -> int:
     t0 = time.time()
 
     def progress(phase: str, message: str) -> None:
-        print(f"[{time.time() - t0:7.1f}s] {phase:>9}: {message}", flush=True)
+        say(f"[{time.time() - t0:7.1f}s] {phase:>9}: {message}")
 
     tuner = OneClickTuner(
         cfg, io=io, journal_root=args.journal_root, progress=progress
     )
     # Ctrl+C is handled inside run(): the engine reverts to baseline and
     # finalizes the journal with status "cancelled".
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(sig) != signal.SIG_IGN:  # keep nohup working
+            signal.signal(sig, _stop_signal)
     result = tuner.run()
-    print()
-    print(result.summary())
+    say()
+    say(result.summary())
     return 0 if result.status in ("improved", "margin-limited", "no-change", "dry-run") else 2
 
 

@@ -426,6 +426,20 @@ def test_tuner_clamps_feed(tmp: str) -> None:
     assert io.feed_used == MAX_ID_FEED
 
 
+def test_machine_left_off_is_reported(tmp: str) -> None:
+    import a6_graphical_inertia as gi
+
+    saved = gi.apply_axis_params
+    gi.apply_axis_params = lambda *a, **k: {
+        "written_keys": ["inertia_ratio_pct"], "reenable_skipped": True}
+    try:
+        io = gi.HardwareGraphicalInertiaIO.__new__(gi.HardwareGraphicalInertiaIO)
+        io._stat = None
+        assert "left OFF" in io.write_inertia_ratio("X", 300.0)
+    finally:
+        gi.apply_axis_params = saved
+
+
 def test_tuner_skips_write_when_marginal(tmp: str) -> None:
     """Short stepped ramp → analysis fails or marginal → no C00.06 write."""
     j_m = 5.9e-5
@@ -665,6 +679,7 @@ if __name__ == "__main__":
         ("real_f10000", test_real_f10000_traces_cluster, False),
         ("slow_sampling", test_tuner_refuses_slow_sampling, True),
         ("z_down", test_z_stroke_goes_down, False),
+        ("left_off", test_machine_left_off_is_reported, True),
     ]
     for name, fn, needs_tmp in cases:
         try:

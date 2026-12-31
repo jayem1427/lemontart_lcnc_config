@@ -14,6 +14,7 @@ sampler overran or the sample count is off, the data is still saved but as
 import argparse
 import json
 import os
+import signal
 import sys
 import time
 
@@ -138,11 +139,19 @@ def main() -> int:
     cap_obj.start()
     time.sleep(0.3)
     health = {"axis": axis, "program": prog, "fs_hz": cap_obj.fs_hz}
+    # FIX 2026-12-31: closed terminal or kill stops the program like Ctrl+C.
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(sig) != signal.SIG_IGN:
+            signal.signal(sig, signal.default_int_handler)
     try:
         health["program_s"] = round(run_program(prog), 2)
     except BaseException as exc:
-        health["program_error"] = str(exc)
-        print("PROGRAM PROBLEM:", exc)
+        linuxcnc.command().abort()  # FIX 2026-12-31: do not leave it cycling
+        health["program_error"] = str(exc) or type(exc).__name__
+        try:
+            print("PROGRAM PROBLEM:", health["program_error"])
+        except OSError:
+            pass
     time.sleep(0.5)
     overruns0 = cap_obj._overruns0
     try:

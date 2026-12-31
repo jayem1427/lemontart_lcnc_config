@@ -28,8 +28,19 @@ Keep the path between the home position and the block clear at that height.
 
 #3030 (probe mode), #3018, #3028 and #3029 are put back after every measurement.
 """
-import argparse, json, os, random, statistics, time
+import argparse, json, os, random, signal, statistics, time
 import linuxcnc
+
+# FIX 2026-12-31: a closed terminal or kill must still reach the restore (finally).
+def _stop_signal(signum, frame):
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_IGN)      # nothing may cut the restore short
+    raise KeyboardInterrupt
+
+
+for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    if signal.getsignal(sig) != signal.SIG_IGN:
+        signal.signal(sig, _stop_signal)
 
 ap = argparse.ArgumentParser()
 ap.add_argument('out')

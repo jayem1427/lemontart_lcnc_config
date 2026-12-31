@@ -476,6 +476,7 @@ def test_z_never_above_home(tmp: str) -> None:
 
 class _FakeLC:
     STATE_ON, RCS_ERROR, MODE_MDI, MODE_MANUAL, INTERP_IDLE = 4, 3, 3, 1, 1
+    STATE_ESTOP = 1
 
 
 class _FakeMachine:
@@ -644,6 +645,207 @@ def test_apply_and_preset_guards(tmp: str) -> None:
     print("  apply refused while running; preset leaves 6065 alone")
 
 
+class _NmlMachine(_FakeMachine):
+    """Adds the NML serial: every command from any client takes the next one."""
+
+    def __init__(self):
+        super().__init__()
+        self.serial = self.echo_serial_number = 100
+
+    def _own(self):
+        self.echo_serial_number += 1
+        self.serial = self.echo_serial_number
+
+    def mdi(self, code):
+        self._own()
+        super().mdi(code)
+
+    def mode(self, m):
+        self._own()
+
+    def abort(self):
+        self._own()
+        super().abort()
+
+    def someone_else(self):
+        self.echo_serial_number += 1
+
+
+def _watched_run(dwell=None, watch_dog=None):
+    import threading
+    import a6_auto_tune as t
+    import a6_servo_tune as st
+    machine = _NmlMachine()
+    io = t.HardwareTuneIO.__new__(t.HardwareTuneIO)
+    io._cfg = OneClickConfig.for_axis("X", allow_python_sampler=True)
+    io._stat = machine
+    io._cmd = st.GuardedCommand(machine, machine, io._watch())
+    io.capture_available = lambda: False
+    io.machine_ready = lambda: (True, "ok")
+    pauses = []
+
+    def sleep(seconds, watch):
+        pauses.append(seconds)
+        if dwell:
+            dwell(machine, len(pauses))
+
+    io._sleep_watching = sleep
+    spec = StimulusSpec("X", stroke=10.0, feed=60000.0, cycles=2,
+                        dwell_s=0.1, settle_s=0.2)
+    old = t.linuxcnc
+    t.linuxcnc = _FakeLC
+    try:
+        io._watch().arm(machine)
+        meta = io.run_stimulus(spec, 10.0, 1.0, 1000.0, threading.Event())[1]
+        again = io.run_stimulus(spec, 10.0, 1.0, 1000.0, threading.Event())[1]
+    finally:
+        t.linuxcnc = old
+    return machine, io, meta, again
+
+
+def test_command_between_moves_stops(tmp: str) -> None:
+    import a6_servo_tune as st
+    saved, st.own_serial = st.own_serial, None
+    try:
+        machine, io, meta, again = _watched_run()
+        assert not meta["operator_stop"] and not again["operator_stop"], (meta, again)
+        assert len(machine.moves) == 8, machine.moves
+
+        def press(n_at, what):
+            return lambda m, n: what(m) if n == n_at else None
+
+        for n_at, legs in ((2, 2), (5, 4)):  # a dwell; the settle after the last leg
+            machine, io, meta, again = _watched_run(
+                press(n_at, lambda m: m.someone_else()))
+            assert meta["operator_stop"] and again["operator_stop"], (meta, again)
+            assert len(machine.moves) == legs, (n_at, machine.moves)
+
+        def jog(m):
+            m.position[0] += 1.0
+
+        machine, io, meta, _again = _watched_run(press(2, jog))
+        assert meta["operator_stop"] and "not where" in meta["abort_reason"], meta
+        assert len(machine.moves) == 2, machine.moves
+
+        # Our own ON after a gain write is not somebody else.
+        machine = _NmlMachine()
+        guard = st.OperatorGuard()
+        guard.arm(machine)
+        machine.echo_serial_number += 2  # OFF, ON from set_machine_enabled
+        st.own_serial = machine.echo_serial_number
+        assert not guard.acted(machine)
+        machine.someone_else()
+        assert guard.acted(machine)
+    finally:
+        st.own_serial = saved
+    print("  a command or a jog between moves ends the run; our own do not")
+
+
+def test_command_before_a_write_stops(tmp: str) -> None:
+    class Pressed(SimTuneIO):
+        restoring = False
+        writes_after = 0
+
+        def operator_acted(self):
+            return "operator stop: pressed" if self.measure_calls >= 6 else ""
+
+        def write_params(self, axis, params, keys):
+            if self.measure_calls >= 6:
+                assert self.restoring, "gain write after the operator stop"
+            return super().write_params(axis, params, keys)
+
+    io = Pressed()
+    _t, result = run_campaign(io, tmp)
+    assert result.status == "cancelled" and "STOPPED" in result.reason, result.reason
+    assert io.measure_calls == 6, io.measure_calls
+    for key in CORE_GAIN_KEYS:
+        assert io.params[key] == SIM_BASELINE[key], (key, io.params[key])
+    print("  a press between a measurement and the next write: no write, reverted")
+
+
+def test_revert_covers_a_failed_write(tmp: str) -> None:
+    """The SDOs landed, then the re-enable failed / one key of two failed."""
+
+    class Drive:
+        def __init__(self):
+            self.drive = {"speed_gain_hz": 25.0, "pos_gain_rad_s": 50.0}
+
+        def write_params(self, axis, params, keys):
+            self.drive.update(params.values)
+            if params.values.get("speed_gain_hz") == 99:
+                raise RuntimeError("timed out waiting for machine ON")
+            if params.values.get("speed_gain_hz") == 77:
+                return {"written": ["speed_gain_hz"],
+                        "failed": [("pos_gain_rad_s", "x")]}
+            return {"written": keys, "failed": []}
+
+    for gain in (99, 77):
+        io = Drive()
+        tuner = OneClickTuner(make_config(), io=io, journal_root=tmp)
+        tuner._baseline, tuner._current = dict(io.drive), dict(io.drive)
+        tuner._writable = list
+        try:
+            tuner._write_values("speed", {"speed_gain_hz": gain,
+                                          "pos_gain_rad_s": 200})
+        except RuntimeError:
+            pass
+        tuner._revert_to_baseline("error")
+        assert io.drive == {"speed_gain_hz": 25.0, "pos_gain_rad_s": 50.0}, io.drive
+    print("  revert restores keys from a write that failed part way")
+
+
+def test_restore_waits_for_idle(tmp: str) -> None:
+    import a6_servo_tune as st
+
+    class Machine(_FakeMachine):
+        def __init__(self, spindle_polls=0, jogging=False):
+            super().__init__()
+            self.spindle_polls, self.jogging = spindle_polls, jogging
+
+        def poll(self):
+            self.spindle = [{"enabled": int(self.spindle_polls > 0)}]
+            self.spindle_polls -= 1
+            if self.jogging:
+                self.position = [self.position[0] + 0.1] + [0.0] * 8
+
+    lc = _FakeLC()
+    lc.command = lambda: None
+    saved = (st.linuxcnc, st.machine_is_on, st.set_machine_enabled,
+             st.wait_for_axis_disabled, st.write_axis_sdos, st.RESTORE_WAIT_S)
+    writes, cycles = [], []
+    try:
+        st.linuxcnc, st.machine_is_on = lc, lambda: True
+        st.set_machine_enabled = cycles.append
+        st.wait_for_axis_disabled = lambda *a, **k: True
+        st.write_axis_sdos = lambda axis, p, keys=None: (
+            writes.append(p.values) or {"written": keys, "failed": [], "skipped": []})
+
+        machine = Machine(spindle_polls=40)  # M5 after about 2 s
+        lc.stat = lambda: machine
+        st.restore_following_error_run("X")
+        assert writes and cycles == [False, True], (writes, cycles)
+
+        st.RESTORE_WAIT_S = 1.2
+        for machine, word in ((Machine(spindle_polls=10 ** 6), "M5"),
+                              (Machine(jogging=True), "jog")):
+            del writes[:], cycles[:]
+            lc.stat = lambda: machine
+            for cycle in (True, False):  # also with live writes
+                try:
+                    st.apply_axis_params(
+                        "X", st._following_error_params(0.5), cycle_enable=cycle,
+                        keys=["following_error"], wait_idle_s=1.2)
+                except st.MachineBusy as exc:
+                    assert word in str(exc), exc
+                else:
+                    raise AssertionError("wrote on a busy machine")
+            assert not writes and not cycles, (writes, cycles)
+    finally:
+        (st.linuxcnc, st.machine_is_on, st.set_machine_enabled,
+         st.wait_for_axis_disabled, st.write_axis_sdos, st.RESTORE_WAIT_S) = saved
+    print("  restores wait for idle, then say which command; no write while busy")
+
+
 def test_estimate_and_config() -> None:
     cfg = OneClickConfig.for_axis("Z", "conservative")
     est = estimate_campaign_seconds(cfg)
@@ -777,6 +979,10 @@ def main() -> int:
         test_stopped_leg_ends_motion,
         test_window_restore_failure_is_loud,
         test_apply_and_preset_guards,
+        test_command_between_moves_stops,
+        test_command_before_a_write_stops,
+        test_revert_covers_a_failed_write,
+        test_restore_waits_for_idle,
     ]
     tmp_root = tempfile.mkdtemp(prefix="one_click_test_")
     try:

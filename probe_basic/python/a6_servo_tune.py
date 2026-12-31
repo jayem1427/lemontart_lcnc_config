@@ -1219,6 +1219,10 @@ def wait_for_machine(want_on: bool, timeout_s: float = 8.0) -> bool:
     return False
 
 
+# FIX 2026-12-31: serial of the newest ON/OFF sent from here (see OperatorGuard).
+own_serial: Optional[int] = None
+
+
 def set_machine_enabled(enable: bool) -> None:
     """Turn machine ON or OFF via linuxcnc.command (disables/enables amps)."""
     if linuxcnc is None:
@@ -1228,6 +1232,8 @@ def set_machine_enabled(enable: bool) -> None:
         cmd.state(linuxcnc.STATE_ON)
     else:
         cmd.state(linuxcnc.STATE_OFF)
+    global own_serial
+    own_serial = getattr(cmd, "serial", None)
     if not wait_for_machine(enable, timeout_s=8.0):
         state = "ON" if enable else "OFF"
         raise RuntimeError(f"timed out waiting for machine {state}")
@@ -1460,6 +1466,81 @@ def wait_leg_arrival(
             time.sleep(0.01)
 
 
+# FIX 2026-12-31: restores wait this long for an idle machine before giving up.
+RESTORE_WAIT_S = 10.0
+
+
+class MachineBusy(RuntimeError):
+    """Drive writes refused; the message says which command frees the machine."""
+
+
+class OperatorGuard:
+    """Notices anybody else acting between a tuner's own commands.
+
+    FIX 2026-12-31: an ABORT on an idle machine leaves nothing to see, so the
+    next test move used to follow. Every NML command from any client gets the
+    next serial number and task echoes it: an echo that is not the newest
+    command we sent means somebody else sent one. Latched once seen.
+    """
+
+    POS_TOL = 0.05  # mm / deg
+
+    def __init__(self) -> None:
+        self.serial: Optional[int] = None  # None = not watching yet
+        self.position: Optional[List[float]] = None  # where our last move ended
+        self.why = ""
+
+    def arm(self, stat: Any) -> None:
+        if self.serial is None:
+            stat.poll()
+            self.serial = getattr(stat, "echo_serial_number", None)
+
+    def sent(self, serial: Optional[int]) -> None:
+        if self.serial is not None and serial is not None:
+            self.serial = serial
+
+    def arrived(self, stat: Any) -> None:
+        stat.poll()
+        self.position = list(stat.position[:4])
+
+    def acted(self, stat: Any, check_position: bool = True) -> str:
+        """'' while only we have touched the machine, else why to stop."""
+        if self.why or self.serial is None:
+            return self.why
+        stat.poll()
+        newest = max(self.serial, own_serial or 0)
+        if getattr(stat, "echo_serial_number", newest) != newest:
+            self.why = (
+                "operator stop: another command was sent (ABORT, pendant, "
+                "override or a button)"
+            )
+        elif check_position and self.position is not None and any(
+            abs(a - b) > self.POS_TOL for a, b in zip(stat.position, self.position)
+        ):
+            self.why = "operator stop: the machine is not where the last move ended"
+        return self.why
+
+
+class GuardedCommand:
+    """linuxcnc.command() that tells an OperatorGuard what we sent ourselves."""
+
+    def __init__(self, cmd: Any, stat: Any, guard: OperatorGuard) -> None:
+        self._cmd, self._stat, self._guard = cmd, stat, guard
+
+    def __getattr__(self, name: str) -> Any:
+        attr = getattr(self._cmd, name)
+        if name == "wait_complete" or not callable(attr):
+            return attr
+
+        def send(*args: Any) -> Any:
+            self._guard.acted(self._stat, False)  # whatever came before ours
+            result = attr(*args)
+            self._guard.sent(getattr(self._cmd, "serial", None))
+            return result
+
+        return send
+
+
 def machine_busy_reason(wait_s: float = 1.0) -> str:
     """'' when the machine may be turned off for SDO writes, else why not."""
     if linuxcnc is None:
@@ -1469,11 +1550,22 @@ def machine_busy_reason(wait_s: float = 1.0) -> str:
         stat = linuxcnc.stat()
         stat.poll()
         if any(s["enabled"] for s in stat.spindle[: getattr(stat, "spindles", 1)]):
-            return "the spindle is on"
-        if stat.interp_state == linuxcnc.INTERP_IDLE:
-            return ""
+            why = "the spindle is on - stop the spindle (M5)"
+        elif stat.interp_state != linuxcnc.INTERP_IDLE:
+            why = (
+                "a program or MDI command is running or paused - let it "
+                "finish or press ABORT"
+            )
+        else:
+            # FIX 2026-12-31: a jog leaves the interpreter idle.
+            before = list(getattr(stat, "position", ())[:4])
+            time.sleep(0.05)
+            stat.poll()
+            if list(getattr(stat, "position", ())[:4]) == before:
+                return ""
+            why = "an axis is moving - stop the jog"
         if time.monotonic() > deadline:  # an abort needs a moment to settle
-            return "a program or MDI command is running or paused"
+            return why
         time.sleep(0.05)
 
 
@@ -1529,6 +1621,7 @@ def apply_axis_params(
     *,
     cycle_enable: bool = True,
     keys: Optional[List[str]] = None,
+    wait_idle_s: float = 0.0,
 ) -> Dict[str, Any]:
     """
     Apply tuning parameters to one axis.
@@ -1540,14 +1633,17 @@ def apply_axis_params(
       4. restores machine ON if it was ON before, unless the operator acted
          while it was off
 
-    Refuses (RuntimeError) to cycle while the interpreter is busy or the
-    spindle is on: machine OFF aborts the program with the tool in the cut.
+    Refuses (MachineBusy) to cycle while the interpreter is busy, an axis
+    moves or the spindle is on: machine OFF aborts the program with the tool in
+    the cut. Restores pass wait_idle_s: they wait that long, and also refuse
+    live writes on a busy machine.
     """
-    was_on = machine_is_on() if cycle_enable else False
-    if was_on:
-        busy = machine_busy_reason()  # FIX 2026-12-31
+    on = machine_is_on() if (cycle_enable or wait_idle_s) else False
+    if on:
+        busy = machine_busy_reason(max(1.0, wait_idle_s))  # FIX 2026-12-31
         if busy:
-            raise RuntimeError(f"not writing to the drive: {busy}")
+            raise MachineBusy(f"not writing to the drive: {busy}")
+    was_on = on and cycle_enable
     disabled_here = False
     reenable_skipped = False
     serial_off = None
@@ -1615,9 +1711,10 @@ def read_following_error(axis: str) -> Optional[float]:
     return None
 
 
-def _write_following_error(axis: str, value: float) -> None:
+def _write_following_error(axis: str, value: float, wait_idle_s: float = 0.0) -> None:
     result = apply_axis_params(
-        axis, _following_error_params(value), keys=["following_error"]
+        axis, _following_error_params(value), keys=["following_error"],
+        wait_idle_s=wait_idle_s,
     )
     if result["failed_keys"]:
         raise RuntimeError(f"6065 write failed: {result['failed_keys']}")
@@ -1645,8 +1742,10 @@ def restore_following_error_run(
         value = prior if prior is not None else FOLLOWING_ERROR_A_UNCONNECTED
     for attempt in range(1, attempts + 1):
         try:
-            _write_following_error(axis, value)  # FIX 2026-12-31: not silent
+            _write_following_error(axis, value, RESTORE_WAIT_S)  # FIX 2026-12-31
             return value
+        except MachineBusy:
+            raise  # already waited; the message says what to press
         except Exception as exc:
             LOG.warning("6065 restore attempt %d failed: %s", attempt, exc)
             if attempt == attempts:

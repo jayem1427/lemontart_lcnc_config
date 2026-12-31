@@ -13,8 +13,19 @@ LinuxCNC writes the results to the CSV itself through (LOG,...), because
 Probe Basic also reads the error channel and can grab the result messages
 first. --hint overrides #3028/#3029 (block width + ~2 mm) for this session only.
 """
-import argparse, os, time
+import argparse, os, signal, time
 import linuxcnc
+
+# FIX 2026-12-31: a closed terminal or kill must still reach the restore (finally).
+def _stop_signal(signum, frame):
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_IGN)      # nothing may cut the restore short
+    raise KeyboardInterrupt
+
+
+for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    if signal.getsignal(sig) != signal.SIG_IGN:
+        signal.signal(sig, _stop_signal)
 
 ap = argparse.ArgumentParser()
 ap.add_argument('axis', choices=['X', 'Y'])

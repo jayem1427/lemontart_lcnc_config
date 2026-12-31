@@ -74,7 +74,8 @@ fi
 # logs/ used to make the commit fail, and push.sh with it.
 ALL=("${FILES[@]}" "${GONE[@]}")
 [ ${#ALL[@]} -gt 0 ] || exit 0
-mapfile -t CHANGED < <(git diff --cached --name-only --no-renames -- "${ALL[@]}")
+# FIX 2026-12-31: -z, or git quotes a non-ASCII name and the commit finds nothing.
+mapfile -d '' CHANGED < <(git diff --cached --name-only --no-renames -z -- "${ALL[@]}")
 if [ ${#CHANGED[@]} -gt 0 ]; then
     git commit -q -m "Logs: upload $(date '+%Y-%m-%d %H:%M')" -- "${CHANGED[@]}" || exit 1
     echo "sync_logs: committed"

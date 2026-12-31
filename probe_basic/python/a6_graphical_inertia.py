@@ -58,6 +58,8 @@ from a6_servo_tune import (
     stroke_limits,
     wait_axis_settled,
     wait_leg_arrival,
+    GuardedCommand,
+    OperatorGuard,
     restore_following_error_run,
 )
 
@@ -1601,10 +1603,22 @@ class HardwareGraphicalInertiaIO:
                 "linuxcnc module unavailable — run inside LinuxCNC"
             )
         self._stat = linuxcnc.stat()
-        self._cmd = linuxcnc.command()
+        # FIX 2026-12-31: stop when anybody else acts (see OperatorGuard).
+        self._guard = OperatorGuard()
+        self._cmd = GuardedCommand(linuxcnc.command(), self._stat, self._guard)
         self._ferr_prior: Optional[float] = None
 
+    def _watch(self) -> OperatorGuard:
+        guard = getattr(self, "_guard", None)
+        if guard is None:
+            guard = self._guard = OperatorGuard()
+        return guard
+
+    def operator_acted(self, check_position: bool = True) -> str:
+        return self._watch().acted(self._stat, check_position)
+
     def relax_ferr_window(self, axis: str) -> float:
+        self._watch().arm(self._stat)
         self._ferr_prior = read_following_error(axis)
         was_on = machine_is_on()
         prior = relax_following_error_for_tuning(axis)
@@ -1650,7 +1664,11 @@ class HardwareGraphicalInertiaIO:
             raise GraphicalInertiaError("C00.06 unread")
         return float(params.values["inertia_ratio_pct"])
 
-    def write_inertia_ratio(self, axis: str, pct: float) -> None:
+    def write_inertia_ratio(self, axis: str, pct: float) -> str:
+        """'' or a note for the result."""
+        acted = self.operator_acted()  # FIX 2026-12-31
+        if acted:
+            raise GraphicalInertiaError(f"{acted}; C00.06 not written")
         clamped = max(0.0, min(12000.0, float(pct)))
         params = AxisTuneParams(values={"inertia_ratio_pct": clamped})
         result = apply_axis_params(
@@ -1660,6 +1678,12 @@ class HardwareGraphicalInertiaIO:
             raise GraphicalInertiaError(
                 f"C00.06 write failed: {result.get('failed_keys')}"
             )
+        if result.get("reenable_skipped"):
+            return (
+                "the machine was left OFF: something else was pressed during "
+                "the write. Turn it on again."
+            )
+        return ""
 
     def apply_torque_limit(
         self, axis: str, pct: float
@@ -1705,6 +1729,7 @@ class HardwareGraphicalInertiaIO:
                 "realtime capture (sampler.0) not loaded — see the REALTIME "
                 "CAPTURE block in custom.hal"
             )
+        self._watch().arm(self._stat)
         self._ensure_mdi()
         self._stat.poll()
         was_inch = getattr(self._stat, "program_units", 2) == 1
@@ -1731,6 +1756,8 @@ class HardwareGraphicalInertiaIO:
                     break
             if settle_s > 0 and not meta["aborted"]:
                 time.sleep(settle_s)
+            if not meta["aborted"] and self.operator_acted():
+                meta.update(aborted=True, abort_reason=self.operator_acted())
             result = cap.stop()  # raises on lost samples
         finally:
             if result is None:
@@ -1755,6 +1782,9 @@ class HardwareGraphicalInertiaIO:
         """One relative move, waited on until it really arrives."""
         idx = {"X": 0, "Y": 1, "Z": 2, "A": 3}[axis]
         delta = round(delta, 4)
+        acted = self.operator_acted()  # FIX 2026-12-31: between moves
+        if acted:
+            return False, acted
         self._stat.poll()
         target = float(self._stat.position[idx]) + delta
         if self._stat.interp_state != linuxcnc.INTERP_IDLE:
@@ -1777,6 +1807,10 @@ class HardwareGraphicalInertiaIO:
             timeout,
             lambda: "cancelled" if cancel.is_set() else "",
         )
+        if code == "ok":
+            self._watch().arrived(self._stat)
+        else:
+            self._watch().position = None
         return code == "ok", why
 
     def _ensure_mdi(self) -> None:
@@ -2329,9 +2363,10 @@ class GraphicalInertiaTuner:
                 )
 
             written = None
+            write_note = ""
             if settings.write_to_drive and estimate.quality == "good":
                 self._progress("write", f"writing C00.06={estimate.ratio_pct:.0f}%…")
-                self.io.write_inertia_ratio(axis, estimate.ratio_pct)
+                write_note = self.io.write_inertia_ratio(axis, estimate.ratio_pct) or ""
                 written = max(0.0, min(12000.0, estimate.ratio_pct))
                 journal.event(
                     "write", "ok", f"C00.06 ← {written:.0f}%", ratio_pct=written
@@ -2357,6 +2392,9 @@ class GraphicalInertiaTuner:
                 f"physics-fit inertia ratio "
                 f"{estimate.ratio_pct:.0f}% ({estimate.quality})"
             )
+            if write_note:  # FIX 2026-12-31
+                reason += f" - {write_note}"
+                journal.event("write", "warning", write_note)
             status = "ok" if estimate.quality == "good" else "marginal"
             journal.finalize(
                 status,
