@@ -1,7 +1,8 @@
 # Inception vise: seat depth below the jaw top, 2026-12-30
 
 **The seat (the face parts sit on) is 2.99 mm below the jaw top, not 3.4 mm.**
-Stock bottom in CAM is **G55 Z-2.99** when Z0 is the jaw top.
+**Use 3.00 mm in CAM** (Jon, 2026-12-31): it is the step in the Fusion vise model and the probe is
+within 0.01 of it. Stock bottom is **G55 Z-3.00** when Z0 is the jaw top.
 
 Jon probed; the numbers come from the probe log and `linuxcnc.stat`. T99 (length
 45.0422), Probe Basic's `probe_z_minus_wco`, all in one session on one homing.
@@ -91,28 +92,28 @@ below the seat probed today**. The other OP1 ops stop at Z0.5 or higher, and OP2
 - Hole centre: G55 X-60.0 Y30.4 = G53 X163.4 Y175.1 (G55 was X223.4138 Y144.7089 for that run,
   not the INCEPTION fixture values). That is 20.5 mm in from the fixed jaw face, so probably not
   over the seat ledge. Nobody has checked for a mark.
-- **Proposed: Z-3.49.** Raise the op's bottom height offset by 0.41 mm. Not changed in Fusion.
+- **Proposed: Z-3.50** (0.5 past the 3.00 seat). Raise the op's bottom height offset by 0.40 mm. Not changed in Fusion.
 
-### If the CAM is moved to 2.99
+### Moving the CAM to 3.00 (not done yet)
 
 Move **both** setup origins (heights in the Fusion model's Z):
 
-| Setup | Origin Z now | Origin Z for 2.99 | Effect |
+| Setup | Origin Z now | Origin Z for 3.00 | Effect |
 |---|---|---|---|
-| OP1 bottom side up | 15.025 | 15.535 | every OP1 Z goes up 0.51; underside face at Z15.535 |
-| OP2 top side up | 3.5 | 2.99 | every OP2 Z goes up 0.51; high tier Z15.01, low tier Z13.01 |
+| OP1 bottom side up | 15.025 | 15.525 | every OP1 Z goes up 0.50; underside face at Z15.525 |
+| OP2 top side up | 3.5 | 3.0 | every OP2 Z goes up 0.50; high tier Z15.00, low tier Z13.00 |
 
-- Moving OP2 alone would put its top face at Z15.01, level with OP1's Z15.025 face: nothing left
+- Moving OP2 alone would put its top face at Z15.00, level with OP1's Z15.025 face: nothing left
   to clean up.
-- Moving OP1 takes B1-7 to Z-3.39 by itself. Then lower its bottom offset by 0.10 for Z-3.49.
-  **Don't also apply the +0.41.**
+- Moving OP1 takes B1-7 to Z-3.40 by itself. Then lower its bottom offset by 0.10 for Z-3.50.
+  **Don't also apply the +0.40.**
 
 ## To do
 
 Cloud agent:
 
 - [x] Anything in this repo still built on 3.4: nothing left except history notes (2026-12-31).
-- [x] B1-7: Z-3.49 worked out and proposed, see above. Not reposted (2026-12-31).
+- [x] B1-7: Z-3.50 worked out and proposed, see above. Not reposted (2026-12-31).
 - [ ] Check the other Inception setups in the same Fusion doc (A6 OP2A, OP2B) for the raised
       origin. They are not in this repo.
 

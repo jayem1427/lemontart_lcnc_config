@@ -59,8 +59,8 @@ above the T3 touch-off of 12-23).
   is 37.74 mm in +X and 32.68 mm in +Y from the new centre.
 - **Z0 is the top of the Inception vise's jaw** (T3's tip, length 23.7223,
   touched on it; was −108.3711). **The part bottom (the seat) is 2.99 mm below the
-  jaw top**, at G55 Z−2.99 (G53 Z −111.3616), probed 2026-12-30 with T99. In CAM: stock
-  bottom at Z−2.99 in this WCS. Until then this page said 3.4 mm, which was 0.41 mm too deep.
+  jaw top**, at G55 Z−2.99 (G53 Z −111.3616), probed 2026-12-30 with T99. **In CAM use 3.00**
+  (the vise model's step; Jon, 2026-12-31): stock bottom at Z−3.00 in this WCS. Until then this page said 3.4 mm, which was 0.41 mm too deep.
   **The LT base CAM (run 12-27/28) used 3.5 mm**, and the plate came out 0.35 to 0.45 mm thin.
   One spot each on the seat and the jaw so far. Readings and what is left to do:
   [logs/metrology/20261230_inception_seat](../logs/metrology/20261230_inception_seat/README.md).
