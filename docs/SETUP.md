@@ -94,6 +94,9 @@ DEFAULT_LINEAR_JERK = 30000.0
 # ...and MAX_JERK in each [AXIS_*] / [JOINT_*]
 ```
 
+To run with jerk limiting on, use `launch-jerk.sh` with its own newer build. See
+[JERK_LIMITING.md](JERK_LIMITING.md).
+
 **On stock LinuxCNC 2.9, just start with `launch.sh`** (Desktop "Launch_Mill").
 Stock cannot load this config as it is:
 

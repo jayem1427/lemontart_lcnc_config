@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Build the newer jerk-limited planner next to the one the mill runs now, for launch-jerk.sh.
+#
+#   scripts/install-tpnext-jerk.sh             # fetch, build, install drive homing, test
+#
+# The old build (~/src/linuxcnc-tpnext) and stock LinuxCNC are not touched. To undo all of it:
+#   rm -rf ~/src/linuxcnc-tpnext-jerk
+#
+# What it builds:
+#   - tpnext at a fixed commit (grandixximo/linuxcnc 945d3c12b, 2026-12-11). It has the fix for
+#     straight-back moves turning short (7239fe60e) and the faster planning.
+#   - patches/tpnext-scurve-jog.patch: LinuxCNC's own fix for jogs that never end with jerk
+#     limiting on (1c3b3949d).
+#   - lcec, cia402 and the patched cia402_homecomp, through scripts/install-drive-homing.sh,
+#     then scripts/sim-test-drive-homing.sh. launch-jerk.sh refuses to start unless all passed.
+#
+# Run with LinuxCNC closed. No sudo; the last step it prints needs it.
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+COMMIT=945d3c12b8770dc5429c3f3f2fd582dfb7e3d6af
+URL="${LINUXCNC_JERK_URL:-https://github.com/grandixximo/linuxcnc}"
+NEW="${LINUXCNC_JERK_RIP:-$HOME/src/linuxcnc-tpnext-jerk}"
+OLD="${LINUXCNC_TPNEXT_RIP:-$HOME/src/linuxcnc-tpnext}"
+DEPS="${LINUXCNC_TPNEXT_DEPS:-$HOME/src/deps-prefix}"
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+if pgrep -x rtapi_app >/dev/null || pgrep -x milltask >/dev/null; then die "LinuxCNC is running. Close it first."; fi
+[[ "$(readlink -m "$NEW")" != "$(readlink -m "$OLD")" ]] || die "the new build would overwrite $OLD"
+
+echo "=== 1/5 source ==="
+if [[ ! -d "$NEW/.git" ]]; then
+  [[ ! -e "$NEW" ]] || die "$NEW exists and is not a git checkout"
+  git clone --filter=blob:none --no-checkout "$URL" "$NEW"
+fi
+rm -f "$NEW/MILL_READY"
+[[ -z "$(git -C "$NEW" status --porcelain --untracked-files=no 2>/dev/null)" || ! -e "$NEW/src" ]] \
+  || die "$NEW has local changes. Look at them (git -C $NEW status), then remove the folder and rerun."
+git -C "$NEW" cat-file -e "$COMMIT^{commit}" 2>/dev/null || git -C "$NEW" fetch origin "$COMMIT"
+git -C "$NEW" checkout -q --force "$COMMIT"
+git -C "$NEW" apply --index "$HERE/patches/tpnext-scurve-jog.patch"
+git -C "$NEW" -c user.name=mill -c user.email=mill@localhost commit -qm "S-curve jogs land on the target and always end (LinuxCNC 1c3b3949d)"
+
+echo "=== 2/5 configure ==="
+# Same options as the old build when it is there: it is known to work on this PC.
+OPTS=(--with-realtime=uspace --disable-build-documentation)
+if [[ -x "$OLD/src/config.status" ]]; then
+  eval "OPTS=($("$OLD/src/config.status" --config))"
+fi
+echo "options: ${OPTS[*]}"
+LOG="$NEW/mill-build.log"
+export PATH="$DEPS/usr/bin:$PATH"
+export LD_LIBRARY_PATH="$DEPS/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LIBRARY_PATH="$DEPS/usr/lib/x86_64-linux-gnu${LIBRARY_PATH:+:$LIBRARY_PATH}"
+export CPATH="$DEPS/usr/include${CPATH:+:$CPATH}"
+cd "$NEW/src"
+{ ./autogen.sh && ./configure "${OPTS[@]}"; } >"$LOG" 2>&1 \
+  || { tail -15 "$LOG"; die "configure failed. It usually names a missing package. Full log: $LOG"; }
+
+echo "=== 3/5 build (several minutes) ==="
+make -j"$(nproc)" >>"$LOG" 2>&1 || { grep -iE 'error' "$LOG" | tail -15 || true; die "build failed. Full log: $LOG"; }
+[[ -e "$NEW/rtlib/tpnextmod.so" && -x "$NEW/bin/milltask" ]] || die "the build finished without tpnextmod.so or milltask"
+
+echo "=== 4/5 drive homing modules ==="
+LINUXCNC_TPNEXT_RIP="$NEW" LINUXCNC_TPNEXT_DEPS="$DEPS" "$HERE/scripts/install-drive-homing.sh" tpnext
+
+echo "=== 5/5 homing simulation ==="
+LINUXCNC_TPNEXT_RIP="$NEW" LINUXCNC_TPNEXT_DEPS="$DEPS" "$HERE/scripts/sim-test-drive-homing.sh" \
+  || die "the homing simulation failed, so launch-jerk.sh will not start this build. Send the output above."
+git -C "$NEW" rev-parse HEAD > "$NEW/MILL_READY"
+
+echo
+echo "Built and tested: $NEW"
+echo "One step left, in your own terminal (realtime and EtherCAT access):"
+echo "  cd $NEW/src && sudo make setuid"
+echo "Then follow docs/JERK_LIMITING.md, \"First start on the machine\"."

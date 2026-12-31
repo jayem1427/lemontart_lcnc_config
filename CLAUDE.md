@@ -103,7 +103,10 @@ their own machine: plain language, short sections, real values from the config.
   2026-12-22** (`PLANNER_TYPE = 0`, trapezoidal; Jon's choice). The jerk values stay set,
   30 000 mm/s³ on all axes, for when it's switched back to 1. Keep X and Y jerk equal so arcs feed evenly. On the
   tpnext build these are live pins (`ini.traj_planner_type`,
-  `ini.traj_max_jerk`, `ini.N.max_jerk`); change them with `halcmd setp` and no relaunch.
+  `ini.<x|y|z>.max_jerk`); change them with `halcmd setp` and no relaunch. `ini.N.max_jerk` and
+  `ini.traj_max_jerk` don't change coordinated moves, and setting the latter to 0 switches jerk limiting off for good.
+  **`launch-jerk.sh`** (2026-12-31, simulation only so far) starts with jerk limiting on, 100 000 mm/s³ and
+  `G64 P0.01`, on a separate build in `~/src/linuxcnc-tpnext-jerk`. See `docs/JERK_LIMITING.md`.
   tpnext needs `initf lcec.activate servo-thread` in HAL.
 - **2.9.8 trajectory planner quirk:** with G64 blending, stop-to-stop moves only get **half** of
   `MAX_ACCELERATION` (LinuxCNC #4220), so a 100 mm move tops out around 23 m/min.

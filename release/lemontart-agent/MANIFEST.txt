@@ -9,6 +9,7 @@ docs/CURSOR_HISTORY.md
 docs/DRIVE_HOMING.md
 docs/HARDWARE.md
 docs/INERTIA_TUNING.md
+docs/JERK_LIMITING.md
 docs/LASER_TOOL_SETTER.md
 docs/MODBUS.md
 docs/ONE_CLICK_TUNING.md

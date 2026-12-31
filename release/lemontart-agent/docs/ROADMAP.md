@@ -19,6 +19,9 @@ None of these have run on the machine. Do them in this order: no motion first,
 then air moves, then cutting. Keep a hand on the E-stop from section B on. In the
 air means the tool is well above the table and part.
 
+Jerk limiting (`launch-jerk.sh`) has its own list in
+[JERK_LIMITING.md](JERK_LIMITING.md#first-start-on-the-machine). Do it after this one.
+
 ### A. No motion
 
 | What to do | What must happen | Issue |

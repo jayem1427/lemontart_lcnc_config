@@ -92,6 +92,8 @@ logs/laser_hits/**/*.csv
 /ethercat_mill_stock.hal
 /custom_stock.hal
 /stall_guard_stock.hal
+# Written by launch-jerk.sh on every start
+/ethercat_mill_jerk.ini
 # Remote load request/answer files (probe_basic/remote_load/)
 probe_basic/remote_load/.load_*
 # Analysis tables in job folders are kept
