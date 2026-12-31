@@ -328,6 +328,89 @@ first programs as air cuts with feed override turned down.
 - MQL coolant: [COOLANT.md](COOLANT.md)
 - Servo tuning: [SERVO_TUNING.md](SERVO_TUNING.md)
 - Signal logging: [SIGNAL_LOGGING.md](SIGNAL_LOGGING.md)
+- Fast boot, PIN login and Probe Basic at login: [below](#fast-boot-pin-login-autostart)
+
+---
+
+## Fast boot, PIN login, autostart
+
+Added 2026-12-27, **not yet run on the machine**. Optional. The mill PC boots
+like an appliance: no boot menu or scrolling text, the desktop wallpaper with a
+progress bar, a login screen that only wants a PIN, then Probe Basic opens by
+itself. When you switch the machine on, it asks whether to home
+([Home prompt](PROBE_BASIC_UI.md#home-prompt)). One script does all of it and
+one command undoes it.
+
+**Install:** close LinuxCNC, open a terminal on the mill's own desktop (not
+over ssh), then:
+
+```bash
+cd ~/linuxcnc/configs/ethercat_mill
+scripts/install-fast-boot.sh      # asks for a PIN, your login password, then sudo
+sudo reboot
+```
+
+| Command | What it does |
+|---------|--------------|
+| `scripts/install-fast-boot.sh` | Installs everything. Safe to run again |
+| `scripts/install-fast-boot.sh pin` | Changes the PIN |
+| `scripts/install-fast-boot.sh wallpaper` | After you change the desktop wallpaper: puts it on the boot splash too (the login screen follows by itself) |
+| `scripts/install-fast-boot.sh status` | What's on, and the boot time before vs now |
+| `scripts/install-fast-boot.sh menu` | Restarts into the boot menu, shown by itself for 30 s, no keys needed (pick the fallback entry, or wait and it starts as usual). The desktop shortcut **Restart to boot menu** runs it. Refuses while LinuxCNC runs |
+| `scripts/install-fast-boot.sh revert` | Puts everything back the way it was. Also works from the text console (Ctrl+Alt+F3) if the login screen ever fails |
+
+### What it changes
+
+| Part | Change | Why |
+|------|--------|-----|
+| Boot menu (GRUB) | Hidden with no wait instead of a 5 s menu. No Debian theme picture (`GRUB_BACKGROUND=""`) and its "Loading Linux ..." lines drawn black on black, so the screen stays black until the splash. `loglevel=3 noresume` on the kernel line: no kernel warnings over the splash, and no search for a hibernation image on swap (this PC never hibernates). Drop-in `/etc/default/grub.d/90-lemontart-fast-boot.cfg` | About 5 s saved. Hold **Esc** while it powers on for the menu. After a start that didn't finish (a failed boot, or a power cut while it was starting) the menu shows by itself for 30 s: GRUB marks every start and `grub-common.service` clears the mark once the start gets that far. Debian reads that mark but never sets it, so `42_lemontart_fallback` sets it |
+| Boot image (initramfs) | `MODULES=dep`: only this PC's drivers and CPU microcode instead of everything Debian ships (137 MB before). `e1000e` and `i915` are listed in `/etc/initramfs-tools/modules`. Every new image is checked for the disk, file system, EtherCAT and graphics drivers and the splash before it's kept; if one is missing, the previous image goes back | Less to load and unpack. `ethercatctl` swaps `e1000e` for `ec_e1000e` at boot, so `e1000e` must load early as before; `i915` makes the splash show straight away |
+| Fallback entry | GRUB entry **LemonTart: boot image from before fast boot** boots the old image, kept as `/boot/initrd.img-<kernel>.pre-fast-boot` | In case the slim image ever fails to boot |
+| Splash | Plymouth theme `lemontart`: the wallpaper fades in from black, with a thin yellow progress bar where the login box appears next, and a cheeky loading line over it that changes every 2 s ("CHASING TENTHS..."; the list is `QUIPS` in `scripts/fast_boot/plymouth/dev/make_assets.py`, its count is `QUIP_COUNT` in `lemontart.script`). Shutdown and restart show SHUTTING DOWN / RESTARTING in the same spot | One picture from power-on to login |
+| Login screen | LightDM shows the wallpaper with a dark box where the splash bar was: your user already picked, a PIN field with a yellow ring, and Log In. Theme `LemonTart-Login` (`scripts/fast_boot/greeter/theme/`), NumLock on (`numlockx`). A wrong PIN shows LightDM's own "Your password is incorrect" | The splash bar becomes the PIN field's bottom edge (same pixels at 1920x1080). Nothing to type but digits and Enter |
+| PIN | A checker (`pam_exec`) runs first in `/etc/pam.d/lightdm` only, then the normal password. Salted PBKDF2 hash in `/etc/lemontart/login-pin` (root only). Tested with `pamtester` before it is kept | The password still works on the login screen. `sudo`, ssh and the text console still take only the password |
+| Keyring | Re-locked with the PIN | The saved logins (Claude, Cursor, Antigravity) open at login without a popup |
+| Services | `NetworkManager-wait-online` and `ModemManager` off | Wait-online held the boot ~1.8 s for the network, and nothing on the mill needs it at boot. ModemManager probes serial ports, and the VFD and MQL adapters are USB serial |
+| Autostart | `~/.config/autostart/lemontart-mill.desktop` runs `scripts/fast_boot/autostart_mill.sh`: it waits for `ethercat.service`, then runs `launch-tpnext.sh`. `lemontart-login-wallpaper.desktop` copies the desktop wallpaper for the login screen at each login | Straight into Probe Basic |
+
+- **Stock LinuxCNC instead of tpnext:** `MILL_LAUNCHER=launch.sh scripts/install-fast-boot.sh`.
+- **Only the autostart off:** Settings > Session and Startup > Application
+  Autostart, untick **LemonTart mill**.
+- **Originals** are saved once in `/var/backups/lemontart-fast-boot/`, and
+  `revert` restores them. What the tools printed (update-initramfs, update-grub,
+  apt) goes to `~/.cache/lemontart-fast-boot.log`.
+- **Kernel updates:** a new kernel gets a slim boot image too (`MODULES=dep` applies
+  to every image, built by the kernel package, not checked by the script). The
+  fallback entry keeps starting the kernel the install ran on, with its original
+  image, for as long as that kernel stays installed.
+- **Kept on purpose:** the file system check at boot (a power cut can damage the
+  disk, and the check takes well under a second when it's clean), AppArmor, and
+  the realtime kernel arguments.
+- **What the PIN costs:** anyone with the PIN can log in at the keyboard, and the
+  keyring is only as strong as the PIN. `sudo` still needs your password.
+- **Code:** `scripts/install-fast-boot.sh`, `scripts/fast_boot/`. Tests:
+  `python3 scripts/fast_boot/test_fast_boot.py` (dry runs into a temp folder,
+  a private keyring; touches nothing on the system).
+- **Changing the splash or the login screen:** neither can be tried without rebooting
+  or logging out, so both have offline previews. `scripts/fast_boot/plymouth/dev/` has a
+  checker and previewer for `lemontart.script` (`python3 preview.py ../lemontart.script ..
+  OUT_DIR`; stricter than Plymouth, so a script that passes won't silently go blank) and
+  the generator for its images (`make_assets.py`). `scripts/fast_boot/greeter/dev/preview_greeter.py
+  OUT_DIR` draws the login screen from the installed greeter's own layout and CSS. The
+  splash bar and the PIN field share pixels: change `BAR_LEN` / `ANCHOR_*` in
+  `lemontart.script`, `position=` in `greeter/lightdm-gtk-greeter.conf` and the `ALIGN`
+  sizes in `greeter/theme/gtk-3.0/gtk.css` together. Then run the installer again (the
+  splash lives in the boot image).
+
+### Boot times
+
+| | Firmware | Boot loader | Kernel | Userspace | Total |
+|--|--|--|--|--|--|
+| Before (2026-12-27) | 6.8 s | 7.7 s | 6.2 s | 5.1 s | 25.9 s |
+| After | | | | | run `scripts/install-fast-boot.sh status` |
+
+The firmware's 6.8 s is the BIOS itself. In its setup: Fast Boot (or Quick
+Boot) on, network boot (PXE) off, the SSD first in the boot order, and NumLock on.
 
 ---
 

@@ -6,6 +6,18 @@ laser setter and one-click tuner have their own tables in
 [LASER_TOOL_SETTER.md](LASER_TOOL_SETTER.md#troubleshooting) and
 [ONE_CLICK_TUNING.md](ONE_CLICK_TUNING.md#the-journal).
 
+## 4th axis unplugged: symptoms
+
+Cause and fix for all of these: [CONFIG_TOUR.md](CONFIG_TOUR.md#running-without-the-4th-axis).
+
+| Symptom | Cause |
+|---|---|
+| Won't leave E-stop | `[FOURTH_AXIS]` doesn't match the cables (motor out + cable in: `ENABLED = 0`, `CABLE = 1`; both out: `ENABLED = 0`, `CABLE = 0`; both in: `ENABLED = 1`), or LinuxCNC was started without the launcher |
+| Software E-stop switch does nothing | `CABLE = 0`: the A drive is not on the bus. Plug its EtherCAT cable in and set `CABLE = 1` |
+| "would exceed A's positive limit" | `ENABLED = 0`: the program turns A, and there is no 4th axis |
+| Software E-stop switch does nothing | `ENABLED = 0`: the switch is wired to the A drive |
+| Launch does nothing, `no_4th_axis.py:` in the terminal | A config line it edits was renamed. The message names it |
+
 ## Commands you'll use a lot
 
 ```bash
@@ -124,6 +136,23 @@ errors.
 | Pendant won't jog Z | Homing gate. `xhc-whb04b-6.hal` ties the pendant's "is homed" inputs to machine-on |
 | Plots flat or NaN in a custom tab | `hal.get_value` only works on the thread that created the component, and returns NaN for some pins. Read raw `lcec` pins instead |
 | Clipboard copy empty on the tuning tab | X11/Wayland quirk. Retry, or screenshot |
+
+## Boot and login
+
+With the fast boot / PIN login setup ([SETUP.md](SETUP.md#fast-boot-pin-login-autostart)).
+
+| Symptom | Cause / fix |
+|---------|-------------|
+| PC doesn't boot after installing it | Switch it off and on: after a start that didn't finish, the boot menu shows by itself for 30 s (or hold **Esc** while it powers on; if it still starts, the desktop shortcut **Restart to boot menu** gets you there). Pick **LemonTart: boot image from before fast boot**, then run `scripts/install-fast-boot.sh revert` |
+| Login screen doesn't come up, or won't take the PIN or the password | Ctrl+Alt+F3, log in with your user name and password, then `~/linuxcnc/configs/ethercat_mill/scripts/install-fast-boot.sh revert` (it works from the text console). Ctrl+Alt+F7 goes back to the login screen |
+| Boot menu shows for 30 s at power-on | The start before didn't finish (power cut while it was starting, or a failed boot). It boots normally when the 30 s run out, or press Enter |
+| Forgot the PIN | Your normal password still works on the login screen. Then `scripts/install-fast-boot.sh pin` |
+| PIN refused, password works | `/etc/lemontart/login-pin` is missing or damaged. Set it again with `scripts/install-fast-boot.sh pin` |
+| Login screen asks for a user name | LightDM didn't read `/etc/lightdm/lightdm.conf.d/50-lemontart.conf`. `/usr/sbin/lightdm --show-config` must list `greeter-hide-users=false` |
+| "Unlock login keyring" popup after login | The keyring still has the old secret (that step was skipped or failed). Type the old password once, then run the installer again to move the keyring to the PIN |
+| Text or a black screen instead of the splash | The theme isn't in the boot image: `scripts/install-fast-boot.sh status` shows the splash theme, and running the installer again rebuilds the image. If the theme is there, boot once with `plymouth.debug` added to the kernel line (press `e` on the boot menu entry) and look for "Parser error" or "Execution error" in `/var/log/plymouth-debug.log` |
+| Probe Basic doesn't open at login | Read `~/.cache/lemontart-mill-autostart.log`. "ethercat.service is not active" means the EtherCAT master didn't load: `systemctl status ethercat` |
+| Boot splash still shows the old wallpaper | The splash is baked into the boot image: `scripts/install-fast-boot.sh wallpaper`. The login screen picks up a new wallpaper at the next login by itself |
 
 ## One-click tune refuses to start: "realtime capture (sampler.0) not loaded"
 

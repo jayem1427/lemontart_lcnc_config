@@ -92,6 +92,12 @@ their own machine: plain language, short sections, real values from the config.
 
 - **Joints:** 0=X, 1=Y, 2=Z, 3=A (A is mechanically unconnected, homes in place).
   EtherCAT slave N drives joint N.
+- **A motor unplugged since 2026-12-29:** `[FOURTH_AXIS] ENABLED = 0` in `ethercat_mill.ini`. The
+  launchers start generated `*_no4th` copies (`scripts/no_4th_axis.py`); edit the originals.
+  Since 2026-12-30 the A drive's EtherCAT cable is back in and `CABLE = 1`: the drive is on the bus
+  for its inputs only, so the software E-stop switch works (never enabled; its encoder alarm is
+  normal). With `CABLE = 0` (cable out) **the switch is dead.** Back to normal: `ENABLED = 1`.
+  [docs/CONFIG_TOUR.md](docs/CONFIG_TOUR.md#running-without-the-4th-axis)
 - **SCALE:** XYZ `13107.2` counts/mm (131072 counts/rev ÷ 10 mm ballscrew), A
   `364.0889` counts/°. 1 count ≈ 76 nm, and 0.1 mm = 1311 counts. Scaling is done
   in HAL (`mult2`/`div2`), not by lcec.
@@ -190,6 +196,12 @@ their own machine: plain language, short sections, real values from the config.
   `linuxcnc.stat`. Don't run a `halcmd` subprocess per sample.
 - **Startup noise you can ignore:** the Qt segfault in `QPlainTextEdit::focusOutEvent`
   on exit, "Failed to get reference clock time", and mb2hal transaction errors at shutdown.
+- **Any process that imports qtpyvcp empties `~/qtpyvcp.log`.** The first
+  `qtpyvcp.utilities.logger.getLogger()` call in a process runs `initBaseLogger`, which opens the
+  log with mode `'w'`, and most qtpyvcp modules call it at import. A test run while Probe Basic is up
+  wipes the live log (PB keeps appending, but everything before is gone; happened 2026-12-27
+  mid-job). Tests stub `qtpyvcp` in `sys.modules` before importing PB code: see
+  `probe_basic/home_prompt/test_home_prompt.py`.
 
 ## Open threads (as of 2026-11-28)
 
@@ -321,6 +333,20 @@ their own machine: plain language, short sections, real values from the config.
     `REVERT: STALL RETRACT`). Never seen trip on the machine yet.
   - Probe screen search feed `#3016` = 800 mm/min (slow measuring touch `#3015` = 50). MQL all-tools recipe
     `iwp023 mql` = 1.1 Hz / 10.2 %.
+- **Added 2026-12-27 (on `dev-main`, not yet run on the machine):**
+  - **Fast boot, PIN login, autostart** (`docs/SETUP.md#fast-boot-pin-login-autostart`): Jon runs
+    `scripts/install-fast-boot.sh` himself (it asks for a PIN, his password and sudo; `pin`, `wallpaper`,
+    `status`, `menu` (restart into the boot menu; desktop shortcut "Restart to boot menu"), `revert`). It hides the GRUB menu with no wait and no Debian picture (hold Esc for it; `noresume` on the kernel line), builds a `MODULES=dep` initramfs with
+    `e1000e` + `i915` forced (keep `e1000e`: `ethercatctl` rmmods it before loading `ec_e1000e`), and adds a
+    GRUB entry for the old `.pre-fast-boot` initrd. `42_lemontart_fallback` also sets GRUB's `recordfail`
+    mark on every start (Debian reads it but never sets it; `grub-common.service` clears it), which is
+    what makes the menu appear for 30 s after a failed start. Keep that pair together. Also: plymouth theme `lemontart`; LightDM PIN via
+    `pam_exec` in `/etc/pam.d/lightdm` only (the password still works there; sudo and ssh are unchanged);
+    keyring re-keyed to the PIN; NetworkManager-wait-online and ModemManager off; Probe Basic autostart
+    (`scripts/fast_boot/autostart_mill.sh`, tpnext, waits for `ethercat.service`). Tests:
+    `scripts/fast_boot/test_fast_boot.py` (dry runs only).
+  - **Home prompt** (`probe_basic/home_prompt/`, `[DISPLAY] HOME_PROMPT`, `REVERT: HOME PROMPT` in
+    `shop_hub.py`): YES/NO dialog when the machine is switched on unhomed; YES = Probe Basic's REF ALL.
 - **Session 2026-12-17 (state left on the machine):**
   - **A part is still clamped in the H67 vise.** `OP1 pocket side.ngc` was stopped at line 6187
     (OP1-2 Outside rough, T3, tip at G54 Z0.5) after chip welding: not enough MQL at

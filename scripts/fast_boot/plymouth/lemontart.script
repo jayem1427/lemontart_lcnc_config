@@ -1,0 +1,404 @@
+# LemonTart boot splash (scripts/install-fast-boot.sh, docs/SETUP.md#fast-boot-pin-login-autostart)
+#
+# One scene from power-on to the login screen. The desktop wallpaper fades in from black
+# and a slim lemon-yellow bar fills in the empty grey area where the login box appears
+# next (78 % across, 70 % down), so the login screen takes over the same picture.
+# Shutdown and restart show the picture with SHUTTING DOWN / RESTARTING in that spot.
+# Messages (disk checks and the like) and password prompts sit on a dark panel there.
+#
+# Images in this folder, sized for a 1080-line screen (scaled here for other screens):
+#   wallpaper.png                     the desktop wallpaper, screen-sized by the installer
+#   bar-track-l/-m/-r.png             bar background: left cap, 1x1 middle, right cap
+#   bar-fill-l/-m/-r.png              bar fill (#ffcc01), same parts
+#   panel-l/-m/-r.png                 dark panel (black at 38 %) behind text
+#   dot.png                           one password dot
+#   label-shutdown.png, label-reboot.png  BebasKai, pre-rendered (the font is not in the boot image)
+#
+# Plymouth script: numbers are floats, Math.Int truncates. Inside a function a bare name
+# reads local, then global, and assigning it writes the global if one exists, so the
+# functions always write global.x or local.x. Image.Text always gets a font ("Sans 12"):
+# without one Pango picks serif, which looks different at boot (initramfs) and at shutdown.
+
+BAR_LEN = 422;          # bar length, px on a 1080-line screen: the login screen's PIN field width
+ANCHOR_X = 0.78;        # centre of the bar and of the login box, fraction of the screen
+ANCHOR_Y = 0.70;
+GAP = 18;               # space between the bar (or label) and a message panel below it
+PAD = 15;               # text inset in a panel
+DOT_GAP = 6;            # space between password dots
+DOTS_MAX = 24;
+FONT_PT = 12;           # message / prompt text: "Sans 12" on a 1080-line screen
+WALL_FRAMES = 35;       # wallpaper fade-in, in frames (about 50 a second)
+UI_DELAY = 12;          # the bar or label starts fading in this many frames later
+UI_FRAMES = 25;
+FADE_END = Math.Max(WALL_FRAMES, UI_DELAY + UI_FRAMES);
+QUIP_COUNT = 14;        # loading lines over the bar at boot: quip-0.png ... (dev/make_assets.py QUIPS)
+QUIP_HOLD = 95;         # frames each line stays (about 1.9 s), fades included
+QUIP_FADE = 12;         # fade in / out, frames
+QUIP_GAP = 10;          # space between a line and the bar
+EASE = 0.12;            # per frame, the bar covers this share of the way to the real progress
+
+mode = Plymouth.GetMode();
+show_bar = 1;
+label_name = "";
+if (mode == "shutdown") label_name = "label-shutdown.png";
+if (mode == "reboot") label_name = "label-reboot.png";
+if (label_name != "") show_bar = 0;
+
+Window.SetBackgroundTopColor(0, 0, 0);          # black: the wallpaper fades in from it
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+# ---- state ----
+ui = 1;                 # screen height / 1080, set by layout()
+text_font = "Sans 12";  # set by layout() from FONT_PT
+ready = 0;              # 1 once layout() has seen a screen
+screen_left = 0;
+screen_w = 0;
+ax = 0;                 # anchor: centre of the bar
+ay = 0;
+bar_w = 1;
+bar_x = 0;
+bar_y = 0;
+below_y = 0;            # top of the message panel
+fill_min = 1;
+fill_w = -1;
+frame = 0;
+wall_alpha = 0;
+ui_alpha = 0;
+target = 0;             # boot progress from Plymouth, 0..1, never goes back
+shown = 0;              # what the bar shows: eases towards target
+msg_on = 0;
+msg_text = "";
+msg_img = 0;
+prompt_on = 0;
+prompt_img = 0;
+prompt_dots = 0;
+quip_index = Math.Int(Math.Random() * QUIP_COUNT);
+if (quip_index >= QUIP_COUNT) quip_index = 0;
+quip_t = 0;             # frames into the current line
+quip_alpha = 0;
+
+# ---- helpers ----
+fun fit(img) {                                  # scale a 1080-line image to this screen
+    if (global.ui == 1) return img;
+    local.w = Math.Max(1, Math.Int(img.GetWidth() * global.ui + 0.5));
+    local.h = Math.Max(1, Math.Int(img.GetHeight() * global.ui + 0.5));
+    return img.Scale(w, h);
+}
+
+fun smooth(t) {                                 # 0..1, gentle start and landing
+    local.c = Math.Clamp(t, 0, 1);
+    return c * c * (3 - 2 * c);
+}
+
+fun pill_opacity(p, a) {
+    p.l.SetOpacity(a);
+    p.m.SetOpacity(a);
+    p.r.SetOpacity(a);
+}
+
+# A rounded bar of any length: left cap, stretched 1x1 middle, right cap.
+fun pill_new(l_src, m_src, r_src, z) {
+    local.p.l_src = l_src;
+    local.p.m_src = m_src;
+    local.p.r_src = r_src;
+    local.p.z = z;
+    local.p.cw = 1;
+    local.p.h = 1;
+    local.p.mw = 0;
+    local.p.l = Sprite();
+    local.p.m = Sprite();
+    local.p.r = Sprite();
+    pill_opacity(local.p, 0);
+    return local.p;
+}
+
+fun pill_fit(p) {
+    local.l_img = fit(p.l_src);
+    p.l.SetImage(l_img);
+    p.r.SetImage(fit(p.r_src));
+    p.cw = l_img.GetWidth();
+    p.h = l_img.GetHeight();
+    p.mw = 0;                                   # remake the middle at the next pill_place
+}
+
+fun pill_place(p, x, y, w) {
+    local.mw = Math.Max(1, w - 2 * p.cw);
+    if (mw != p.mw) {
+        p.mw = mw;
+        p.m.SetImage(p.m_src.Scale(mw, p.h));
+    }
+    p.l.SetPosition(x, y, p.z);
+    p.m.SetPosition(x + p.cw, y, p.z);
+    p.r.SetPosition(x + p.cw + mw, y, p.z);
+}
+
+fun keep_on_screen(x, w) {                      # x of a box of width w, kept inside the screen
+    local.margin = Math.Int(16 * global.ui);
+    local.right = global.screen_left + global.screen_w - margin;
+    if (x + w > right) x = right - w;
+    if (x < global.screen_left + margin) x = global.screen_left + margin;
+    return x;
+}
+
+# ---- images and sprites ----
+wall_src = Image("wallpaper.png");
+label_src = 0;
+if (label_name != "") label_src = Image(label_name);
+dot_src = Image("dot.png");
+dot_img = dot_src;
+
+wall_sprite = Sprite();
+wall_sprite.SetOpacity(0);
+track = pill_new(Image("bar-track-l.png"), Image("bar-track-m.png"), Image("bar-track-r.png"), 10);
+fill = pill_new(Image("bar-fill-l.png"), Image("bar-fill-m.png"), Image("bar-fill-r.png"), 11);
+label_sprite = Sprite();
+label_sprite.SetOpacity(0);
+panel = pill_new(Image("panel-l.png"), Image("panel-m.png"), Image("panel-r.png"), 20);
+msg_sprite = Sprite();
+msg_sprite.SetOpacity(0);
+prompt_panel = pill_new(Image("panel-l.png"), Image("panel-m.png"), Image("panel-r.png"), 30);
+prompt_sprite = Sprite();
+prompt_sprite.SetOpacity(0);
+quip_sprite = Sprite();
+quip_sprite.SetOpacity(0);
+for (quip_k = 0; quip_k < QUIP_COUNT; quip_k++) {
+    quip_src[quip_k] = Image("quip-" + quip_k + ".png");
+    quip_img[quip_k] = quip_src[quip_k];
+}
+for (dot_k = 0; dot_k < DOTS_MAX; dot_k++) {
+    dot_sprite[dot_k] = Sprite();
+    dot_sprite[dot_k].SetOpacity(0);
+}
+
+# ---- drawing ----
+fun place_fill() {
+    if (!global.ready) return;
+    local.w = global.fill_min + Math.Int((global.bar_w - global.fill_min) * global.shown + 0.5);
+    if (w != global.fill_w) {
+        global.fill_w = w;
+        pill_place(global.fill, global.bar_x, global.bar_y, w);
+    }
+}
+
+fun place_message() {                           # one line on a panel under the bar or label
+    if (!global.ready || !global.msg_on) return;
+    local.pad = Math.Int(PAD * global.ui + 0.5);
+    local.pw = global.msg_img.GetWidth() + 2 * pad;
+    local.x = keep_on_screen(global.ax - Math.Int(pw / 2), pw);
+    pill_place(global.panel, x, global.below_y, pw);
+    global.msg_sprite.SetImage(global.msg_img);
+    global.msg_sprite.SetPosition(x + pad, global.below_y + Math.Int((global.panel.h - global.msg_img.GetHeight()) / 2), 21);
+}
+
+fun place_prompt() {                            # prompt text and dots on a panel where the bar is
+    if (!global.ready || !global.prompt_on) return;
+    local.pad = Math.Int(PAD * global.ui + 0.5);
+    local.gap = Math.Int(DOT_GAP * global.ui + 0.5);
+    local.dd = global.dot_img.GetWidth();
+    local.tw = global.prompt_img.GetWidth();
+    local.n = global.prompt_dots;
+    local.dots_w = 0;
+    if (n > 0) dots_w = 2 * gap + n * dd + (n - 1) * gap;
+    local.pw = tw + dots_w + 2 * pad;
+    local.ph = global.prompt_panel.h;
+    local.x = keep_on_screen(global.ax - Math.Int(pw / 2), pw);
+    local.y = global.ay - Math.Int(ph / 2);
+    pill_place(global.prompt_panel, x, y, pw);
+    global.prompt_sprite.SetImage(global.prompt_img);
+    global.prompt_sprite.SetPosition(x + pad, y + Math.Int((ph - global.prompt_img.GetHeight()) / 2), 31);
+    for (local.i = 0; i < n; i++)
+        global.dot_sprite[i].SetPosition(x + pad + tw + 2 * gap + i * (dd + gap), y + Math.Int((ph - dd) / 2), 31);
+}
+
+fun place_quip() {                              # the current loading line, centred just above the bar
+    if (!global.ready || !show_bar) return;
+    local.img = global.quip_img[global.quip_index];
+    if (!img) return;
+    global.quip_sprite.SetImage(img);
+    global.quip_sprite.SetPosition(global.ax - Math.Int(img.GetWidth() / 2), global.bar_y - Math.Int(QUIP_GAP * global.ui + 0.5) - img.GetHeight(), 12);
+}
+
+fun apply_opacity() {
+    local.main = global.ui_alpha;
+    if (global.prompt_on) main = 0;             # a prompt takes the bar's (or label's) place
+    global.wall_sprite.SetOpacity(global.wall_alpha);
+    pill_opacity(global.track, main * show_bar);
+    pill_opacity(global.fill, main * show_bar);
+    global.label_sprite.SetOpacity(main);
+    global.quip_sprite.SetOpacity(main * show_bar * global.quip_alpha);
+    pill_opacity(global.panel, global.ui_alpha * global.msg_on);
+    global.msg_sprite.SetOpacity(global.ui_alpha * global.msg_on);
+    pill_opacity(global.prompt_panel, global.prompt_on);
+    global.prompt_sprite.SetOpacity(global.prompt_on);
+    for (local.i = 0; i < DOTS_MAX; i++) {
+        local.a = 0;
+        if (global.prompt_on && i < global.prompt_dots) a = 1;
+        global.dot_sprite[i].SetOpacity(a);
+    }
+}
+
+# Everything that depends on the screen size. Runs at start and again if a screen is
+# plugged in later (no screen yet at start: it simply waits for that call).
+fun layout() {
+    local.sw = Window.GetWidth();
+    local.sh = Window.GetHeight();
+    if (sw < 1 || sh < 1) return;
+    local.sx = Window.GetX();
+    local.sy = Window.GetY();
+    global.ui = sh / 1080;
+    global.text_font = "Sans " + Math.Int(FONT_PT * global.ui + 0.5);
+    global.screen_left = sx;
+    global.screen_w = sw;
+    global.ax = sx + Math.Int(sw * ANCHOR_X);
+    global.ay = sy + Math.Int(sh * ANCHOR_Y);
+
+    # wallpaper: cover the screen, keep the aspect ratio, centre the overflow. The
+    # installer already made it screen-sized, so normally it is used as it is.
+    if (wall_src) {
+        local.iw = wall_src.GetWidth();
+        local.ih = wall_src.GetHeight();
+        local.k = Math.Max(sw / iw, sh / ih);
+        local.ww = Math.Int(iw * k + 0.5);
+        local.wh = Math.Int(ih * k + 0.5);
+        if (ww == iw && wh == ih) global.wall_sprite.SetImage(wall_src);
+        else global.wall_sprite.SetImage(wall_src.Scale(ww, wh));
+        global.wall_sprite.SetPosition(sx + Math.Int((sw - ww) / 2), sy + Math.Int((sh - wh) / 2), -100);
+    }
+
+    pill_fit(global.track);
+    pill_fit(global.fill);
+    pill_fit(global.panel);
+    pill_fit(global.prompt_panel);
+    global.dot_img = fit(dot_src);
+    for (local.i = 0; i < DOTS_MAX; i++)
+        global.dot_sprite[i].SetImage(global.dot_img);
+
+    # The bar's top edge sits on the anchor: the login screen's PIN field has its yellow
+    # bottom edge on these same pixels (x 1286-1707, y 756-760 at 1920x1080), so the bar
+    # turns into the field (greeter/lightdm-gtk-greeter.conf, ALIGN in greeter/theme).
+    global.bar_w = Math.Int(BAR_LEN * global.ui + 0.5);
+    global.bar_x = global.ax - Math.Int(global.bar_w / 2);
+    global.bar_y = global.ay;
+    pill_place(global.track, global.bar_x, global.bar_y, global.bar_w);
+    global.fill_min = 2 * global.fill.cw + 1;
+    global.fill_w = -1;
+
+    local.content_bottom = global.bar_y + global.track.h;
+    if (label_src) {
+        local.label_img = fit(label_src);
+        local.label_top = global.ay - Math.Int(label_img.GetHeight() / 2);
+        global.label_sprite.SetImage(label_img);
+        global.label_sprite.SetPosition(global.ax - Math.Int(label_img.GetWidth() / 2), label_top, 12);
+        content_bottom = label_top + label_img.GetHeight();
+    }
+    global.below_y = content_bottom + Math.Int(GAP * global.ui + 0.5);
+
+    for (local.q = 0; q < QUIP_COUNT; q++)
+        if (global.quip_src[q]) global.quip_img[q] = fit(global.quip_src[q]);
+
+    global.ready = 1;
+    place_quip();
+    place_fill();
+    place_message();
+    place_prompt();
+    apply_opacity();
+}
+
+# ---- callbacks ----
+fun refresh_callback() {                        # about 50 times a second
+    if (global.frame < FADE_END) {
+        global.frame++;
+        global.wall_alpha = smooth(global.frame / WALL_FRAMES);
+        global.ui_alpha = smooth((global.frame - UI_DELAY) / UI_FRAMES);
+        apply_opacity();
+    }
+    if (show_bar && global.ready) {                 # loading lines: fade in, hold, fade out, next
+        global.quip_t++;
+        if (global.quip_t >= QUIP_HOLD) {
+            global.quip_t = 0;
+            global.quip_index++;
+            if (global.quip_index >= QUIP_COUNT) global.quip_index = 0;
+            place_quip();
+        }
+        global.quip_alpha = smooth(Math.Min(global.quip_t, QUIP_HOLD - global.quip_t) / QUIP_FADE);
+        apply_opacity();
+    }
+    if (show_bar && global.shown < global.target) {
+        global.shown = global.shown + (global.target - global.shown) * EASE;
+        if (global.target - global.shown < 0.002) global.shown = global.target;
+        place_fill();
+    }
+}
+
+fun progress_callback(duration, progress) {
+    if (progress > global.target) global.target = Math.Min(progress, 1);
+}
+
+fun quit_callback() {                           # final frame (the login screen may keep it up)
+    global.frame = FADE_END;
+    global.wall_alpha = 1;
+    global.ui_alpha = 1;
+    if (show_bar) {
+        global.shown = 1;
+        place_fill();
+    }
+    apply_opacity();
+}
+
+fun message_callback(text) {
+    if (!text) return;
+    local.img = Image.Text(text, 1, 1, 1, 1, global.text_font);
+    if (!img) return;
+    global.msg_text = text;
+    global.msg_img = img;
+    global.msg_on = 1;
+    place_message();
+    apply_opacity();
+}
+
+fun hide_message_callback(text) {
+    if (text == global.msg_text) {
+        global.msg_on = 0;
+        apply_opacity();
+    }
+}
+
+fun show_prompt(text, dots) {
+    local.img = Image.Text(text, 1, 1, 1, 1, global.text_font);
+    if (!img) return;
+    global.prompt_img = img;
+    global.prompt_dots = Math.Clamp(dots, 0, DOTS_MAX);
+    global.prompt_on = 1;
+    place_prompt();
+    apply_opacity();
+}
+
+fun password_callback(prompt, bullets) {
+    local.text = prompt;
+    if (!text) text = "Password";
+    show_prompt(text, bullets);
+}
+
+fun question_callback(prompt, entry) {
+    local.text = "";
+    if (prompt) text = prompt + "  ";
+    if (entry) text = text + entry;
+    if (!text) text = "?";
+    show_prompt(text, 0);
+}
+
+fun normal_callback() {
+    global.prompt_on = 0;
+    apply_opacity();
+}
+
+Plymouth.SetRefreshFunction(refresh_callback);
+Plymouth.SetBootProgressFunction(progress_callback);
+Plymouth.SetDisplayMessageFunction(message_callback);
+Plymouth.SetHideMessageFunction(hide_message_callback);
+Plymouth.SetDisplayPasswordFunction(password_callback);
+Plymouth.SetDisplayQuestionFunction(question_callback);
+Plymouth.SetDisplayNormalFunction(normal_callback);
+Plymouth.SetQuitFunction(quit_callback);
+Plymouth.SetDisplayHotplugFunction(layout);
+layout();

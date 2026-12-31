@@ -30,4 +30,9 @@ if grep -q '^[[:space:]]*TPMOD' "$INI" || ! grep -q '^HALFILE = ethercat_mill_st
 fi
 # STOCK-COPY END
 
+# START REVERT: NO 4TH AXIS (2026-12-29). With [FOURTH_AXIS] ENABLED = 0 this swaps in copies of
+# the config without the A drive; with 1 it returns the same INI. docs/CONFIG_TOUR.md.
+INI="$("$HERE/scripts/no_4th_axis.py" "$INI")"
+# END REVERT: NO 4TH AXIS
+
 exec env QT_QUICK_BACKEND=software linuxcnc "$INI"

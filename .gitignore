@@ -90,6 +90,8 @@ logs/laser_hits/**/*.csv
 # launch.sh builds these stock-LinuxCNC copies on every start (issue #68)
 /ethercat_mill_stock.ini
 /ethercat_mill_stock.hal
+# scripts/no_4th_axis.py builds these when [FOURTH_AXIS] ENABLED = 0
+/*_no4th.*
 # Remote load request/answer files (probe_basic/remote_load/)
 probe_basic/remote_load/.load_*
 # Analysis tables in job folders are kept

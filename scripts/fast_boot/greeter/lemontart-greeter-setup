@@ -1,0 +1,7 @@
+#!/bin/sh
+# Runs as root when the login screen starts (greeter-setup-script in
+# /etc/lightdm/lightdm.conf.d/50-lemontart.conf, scripts/install-fast-boot.sh).
+# NumLock on, so the keypad types PIN digits. Always exits 0: a failing setup
+# script would stop the login screen from starting.
+[ -x /usr/bin/numlockx ] && /usr/bin/numlockx on
+exit 0

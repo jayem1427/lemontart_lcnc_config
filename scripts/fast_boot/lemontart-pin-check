@@ -1,0 +1,128 @@
+#!/usr/bin/python3 -I
+"""
+LemonTart login PIN check (scripts/install-fast-boot.sh, docs/SETUP.md#fast-boot-pin-login-autostart).
+
+Installed as /usr/local/libexec/lemontart-pin-check (root:root 0755). pam_exec runs it
+from /etc/pam.d/lightdm only, so the PIN works on the login screen and nowhere else:
+sudo, ssh and the text console keep the real password.
+
+  (no arguments)   pam_exec expose_authtok mode: the typed text arrives on stdin, the
+                   user in PAM_USER. Exit 0 = the right PIN for that user, 1 = anything else.
+  --set USER       read a new PIN on stdin and store its hash (root only).
+  --pin-file PATH  use PATH instead of /etc/lemontart/login-pin (tests and dry runs).
+
+The PIN file (root:root 0600) holds one line per user:
+    USER pbkdf2_sha256 ITERATIONS SALT_HEX HASH_HEX
+"""
+
+import hashlib
+import hmac
+import os
+import sys
+
+PIN_FILE = "/etc/lemontart/login-pin"
+ITERATIONS = 200000
+MIN_LEN, MAX_LEN = 4, 12
+
+
+def valid_pin(pin):
+    """A PIN is 4 to 12 ASCII digits."""
+    return pin.isascii() and pin.isdigit() and MIN_LEN <= len(pin) <= MAX_LEN
+
+
+def hash_pin(pin, salt, iterations=ITERATIONS):
+    return hashlib.pbkdf2_hmac("sha256", pin.encode("ascii"), salt, iterations)
+
+
+def make_record(user, pin):
+    salt = os.urandom(16)
+    return "%s pbkdf2_sha256 %d %s %s\n" % (user, ITERATIONS, salt.hex(), hash_pin(pin, salt).hex())
+
+
+def check(text, user, pin):
+    """True if `pin` matches the record for `user` in the PIN file text."""
+    if not valid_pin(pin):
+        return False
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) != 5 or parts[0] != user or parts[1] != "pbkdf2_sha256":
+            continue
+        try:
+            iterations = int(parts[2])
+            salt = bytes.fromhex(parts[3])
+            want = bytes.fromhex(parts[4])
+        except ValueError:
+            return False
+        if iterations < 1000:
+            return False
+        return hmac.compare_digest(hash_pin(pin, salt, iterations), want)
+    return False
+
+
+def parse_authtok(data):
+    """pam_exec writes the token NUL-terminated; a hand-typed test may end in a newline."""
+    data = data.split(b"\0", 1)[0]
+    return data.decode("utf-8", "replace").rstrip("\r\n")
+
+
+def set_pin(user, pin, path):
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, mode=0o700, exist_ok=True)
+    keep = []
+    try:
+        with open(path, "r", encoding="ascii") as fh:
+            keep = [ln for ln in fh.read().splitlines() if ln.split()[:1] != [user]]
+    except OSError:
+        pass
+    tmp = path + ".new"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as fh:
+        for ln in keep:
+            fh.write(ln + "\n")
+        fh.write(make_record(user, pin))
+    os.replace(tmp, path)
+
+
+def main(argv):
+    args = list(argv[1:])
+    path = PIN_FILE
+    if "--pin-file" in args:
+        i = args.index("--pin-file")
+        if i + 1 >= len(args):
+            print("usage: lemontart-pin-check [--pin-file PATH] [--set USER]", file=sys.stderr)
+            return 2
+        path = args[i + 1]
+        del args[i:i + 2]
+
+    if args[:1] == ["--set"]:
+        if len(args) != 2:
+            print("usage: lemontart-pin-check --set USER < pin", file=sys.stderr)
+            return 2
+        pin = parse_authtok(sys.stdin.buffer.read(4096))
+        if not valid_pin(pin):
+            print("The PIN must be 4 to 12 digits.", file=sys.stderr)
+            return 2
+        if path == PIN_FILE and os.geteuid() != 0:
+            print("Setting the PIN needs root.", file=sys.stderr)
+            return 2
+        set_pin(args[1], pin, path)
+        return 0
+
+    # pam_exec: read stdin first, always, so pam_exec never writes into a closed pipe.
+    pin = parse_authtok(sys.stdin.buffer.read(4096))
+    if os.environ.get("PAM_TYPE", "auth") != "auth":
+        return 1
+    user = os.environ.get("PAM_USER", "")
+    if not user or not valid_pin(pin):
+        return 1
+    try:
+        with open(path, "r", encoding="ascii") as fh:
+            text = fh.read()
+    except OSError:
+        return 1
+    return 0 if check(text, user, pin) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

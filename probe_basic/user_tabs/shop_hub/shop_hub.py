@@ -93,6 +93,22 @@ class UserTab(QWidget):
         # START REVERT: REMOTE LOAD (2026-12-24) - scripts/pb_load.py, probe_basic/remote_load/
         QTimer.singleShot(0, self._start_remote_load)
         # END REVERT: REMOTE LOAD
+        # START REVERT: HOME PROMPT (2026-12-27) - YES/NO "home the machine?" at machine on, probe_basic/home_prompt/
+        QTimer.singleShot(0, self._start_home_prompt)
+        # END REVERT: HOME PROMPT
+
+    # START REVERT: HOME PROMPT (2026-12-27)
+    def _start_home_prompt(self):
+        """Load probe_basic/home_prompt/home_prompt.py: asks to home when the machine comes on unhomed."""
+        try:
+            path = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir, "home_prompt", "home_prompt.py"))
+            spec = importlib.util.spec_from_file_location("home_prompt", path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            self._home_prompt = mod.install(self)
+        except Exception as exc:
+            LOG.warning("HOME PROMPT: not started: %s", exc)
+    # END REVERT: HOME PROMPT
 
     # START REVERT: REMOTE LOAD (2026-12-24)
     def _start_remote_load(self):

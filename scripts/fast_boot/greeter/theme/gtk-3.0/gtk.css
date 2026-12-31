@@ -1,0 +1,231 @@
+/* LemonTart login screen: GTK 3 theme for lightdm-gtk-greeter 2.0.9.
+ * Installed as /usr/share/themes/LemonTart-Login/ by scripts/install-fast-boot.sh and picked by
+ * theme-name=LemonTart-Login in /etc/lightdm/lightdm-gtk-greeter.conf. Only the login screen uses
+ * it. Undo: scripts/install-fast-boot.sh revert.
+ *
+ * Safe by construction: it starts from GTK's own Adwaita dark (compiled into GTK, can't go
+ * missing) and only restyles. If the folder is missing, the greeter shows plain Adwaita; a rule
+ * GTK can't parse is skipped and logged. Logging in works the same either way.
+ *
+ * Fonts: only fonts GTK can draw that are always installed. Text: Nimbus Sans Narrow
+ * (fonts-urw-base35, needed by Ghostscript). PIN dots: Lato Heavy (fonts-lato), else DejaVu Sans.
+ * Probe Basic's BebasKai is a Type 1 font, which GTK can't draw (it silently turns into DejaVu
+ * Sans), so it isn't used. The word PIN in the field is a picture: assets/pin-label.png.
+ * Heights marked ALIGN are fixed, so a missing font can't move the PIN field.
+ *
+ * The greeter's own CSS (built in) only touches the panel separators and the keycap font size,
+ * so nothing here is overridden by it.
+ */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+
+@define-color lt_yellow #ffcc01;          /* the yellow of the lemontart logo */
+/* GTK draws the field's hint text ("Enter your password") only while the field is NOT focused,
+   which here is only for a moment (the greeter focuses the field). Kept faint: the word PIN is
+   the hint. */
+@define-color placeholder_text_color #555555;
+
+/* ---------------------------------------------------------------- login box and power dialog */
+#login_window,
+#power_window, #shutdown_dialog, #restart_dialog {
+    color: white;
+    background-color: rgba(0, 0, 0, 0.45);
+    background-image: none;
+    border: 2px solid rgba(0, 0, 0, 0.65);
+    border-radius: 6px;
+    box-shadow: none;                     /* drop Adwaita's keycap look */
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+    min-height: 0;
+}
+
+#content_frame, #buttonbox_frame,
+#content_frame > border, #buttonbox_frame > border {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+}
+
+/* ---------------------------------------------------------------- user name: a heading, not a drop-down
+   (still clickable: it lists the user and "Other...") */
+#user_combobox button.combo,
+#user_combobox button.combo:hover,
+#user_combobox button.combo:active,
+#user_combobox button.combo:checked,
+#user_combobox button.combo:disabled,
+#user_combobox button.combo:backdrop {
+    min-height: 58px;                     /* ALIGN: name row 58 px tall, even in DejaVu Sans */
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+    text-shadow: none;
+    color: white;
+}
+/* ALIGN: pulls the name row up over the greeter's built-in 12 px gap, so the PIN field lands on
+   the splash bar */
+#user_combobox { margin-top: -19px; }
+/* The weight comes from the greeter: bold only while that user is already logged in. */
+#user_combobox cellview {
+    font-family: "Nimbus Sans Narrow", sans-serif;
+    font-size: 46px;
+    color: white;
+}
+#user_combobox arrow {
+    -gtk-icon-source: none;
+    min-width: 0;
+    min-height: 0;
+}
+
+/* ---------------------------------------------------------------- PIN field */
+#prompt_entry {
+    /* ALIGN: 326 + 80 + 12 + 2 + 2 = 422 px wide, the splash progress bar's width;
+       53 + 4 + 4 + 2 + 2 = 65 px tall whatever the font */
+    min-width: 326px;
+    min-height: 53px;
+    padding: 4px 12px 4px 80px;
+    border: 2px solid rgba(255, 255, 255, 0.22);
+    border-radius: 5px;
+    background-color: rgba(0, 0, 0, 0.50);
+    background-image: none;
+    box-shadow: none;
+    color: white;
+    caret-color: @lt_yellow;
+    font-family: Lato, "DejaVu Sans", sans-serif;   /* big round dots, easy to count */
+    font-weight: 900;
+    font-size: 40px;
+    transition: none;
+}
+/* The word PIN inside the field (assets/pin-label.png: Nimbus Sans Narrow Bold 28 px, white at
+   60 %). 12 dots, the longest PIN, fit in Lato. The user name field (shown only after picking
+   "Other...") shares the name prompt_entry; the password field is the last one in its grid, so
+   only it gets the word. */
+#prompt_entry:last-child {
+    background-image: url("assets/pin-label.png");
+    background-repeat: no-repeat;
+    background-position: 18px center;
+    letter-spacing: 4px;
+}
+/* a typed user name stays in a plain font, so its case is visible */
+#prompt_entry:not(:last-child) {
+    padding-left: 16px;
+    font-family: Sans;
+    font-weight: normal;
+    font-size: 24px;
+}
+/* Focused: yellow ring, 5 px at the bottom = the splash progress bar, same place and width */
+#prompt_entry:focus {
+    border-color: @lt_yellow;
+    box-shadow: inset 0 -3px @lt_yellow;
+}
+/* checking the PIN (about 2 s after a wrong one) */
+#prompt_entry:disabled {
+    color: rgba(255, 255, 255, 0.45);
+    border-color: rgba(255, 255, 255, 0.12);
+    background-color: rgba(0, 0, 0, 0.35);
+    box-shadow: none;
+}
+#prompt_entry selection {
+    background-color: @lt_yellow;
+    color: black;
+}
+
+/* ---------------------------------------------------------------- buttons: Probe Basic's */
+#login_button, #login_window #cancel_button,
+#power_window button, #shutdown_dialog button, #restart_dialog button {
+    min-height: 40px;
+    padding: 4px 14px;
+    border: 2px solid black;
+    border-radius: 5px;
+    color: white;
+    font-family: "Nimbus Sans Narrow", sans-serif;
+    font-weight: bold;
+    font-size: 30px;
+    text-shadow: none;
+    -gtk-icon-shadow: none;
+    box-shadow: none;
+    background-color: rgb(82, 82, 83);
+    background-image: linear-gradient(to top, rgb(46, 52, 54) 0%, rgb(82, 82, 83) 50%,
+                                      rgb(82, 82, 83) 86%, rgb(213, 218, 216) 100%);
+    outline-color: alpha(@lt_yellow, 0.8);
+    transition: none;
+}
+/* ALIGN: 390 + 14 + 14 + 2 + 2 = 422 px, as wide as the PIN field */
+#login_button { min-width: 390px; }
+#login_button:hover, #login_window #cancel_button:hover,
+#power_window button:hover, #shutdown_dialog button:hover, #restart_dialog button:hover {
+    background-image: linear-gradient(to top, rgb(56, 62, 64) 0%, rgb(98, 98, 99) 50%,
+                                      rgb(98, 98, 99) 86%, rgb(225, 229, 227) 100%);
+}
+#login_button:active, #login_window #cancel_button:active,
+#power_window button:active, #shutdown_dialog button:active, #restart_dialog button:active {
+    background-image: linear-gradient(to bottom, #3a3f41, #2e3436);
+}
+#login_button:disabled { color: rgba(255, 255, 255, 0.4); }
+
+/* ---------------------------------------------------------------- messages: wrong PIN (red), PAM notes (dark)
+   Fits the field's width: "Your password is incorrect. Please try again." is 383 px at 22 px. */
+#greeter_infobar {
+    margin: 0 24px 12px 24px;
+    border: none;
+    background-color: transparent;
+}
+#greeter_infobar > revealer > box {
+    padding: 6px 4px;
+    border: none;
+    border-radius: 5px;
+    background-color: rgba(0, 0, 0, 0.55);
+}
+#greeter_infobar.error > revealer > box { background-color: #cc0000; }
+#greeter_infobar label {
+    color: white;
+    font-family: "Nimbus Sans Narrow", sans-serif;
+    font-weight: bold;
+    font-size: 22px;
+}
+
+/* ---------------------------------------------------------------- top panel: clock and power, straight on the wallpaper */
+#panel_window, #panel_window:backdrop {
+    background-color: transparent;
+    background-image: none;
+    color: white;
+}
+#panel_window menubar, #panel_window menubar:backdrop {
+    background-color: transparent;
+    box-shadow: none;
+    padding: 0 6px;
+}
+#panel_window menubar > menuitem {
+    padding: 8px 12px;
+    color: white;
+    -gtk-icon-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+#power_menuitem image { -gtk-icon-transform: scale(1.5); min-width: 24px; min-height: 24px; }
+#panel_window menubar > menuitem:hover {
+    box-shadow: inset 0 -3px @lt_yellow;
+    color: white;
+}
+#clock_menuitem {
+    padding: 6px 12px;
+    color: white;
+    font-family: "Nimbus Sans Narrow", sans-serif;
+    font-weight: bold;
+    font-size: 26px;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+/* power menu (Suspend, Restart..., Shut Down...) */
+menu menuitem:hover { background-color: @lt_yellow; color: black; }
+
+/* ---------------------------------------------------------------- power dialog: centred over the busy part of the wallpaper */
+#power_window, #shutdown_dialog, #restart_dialog { background-color: rgba(0, 0, 0, 0.75); }
+#power_window #content_frame label,
+#shutdown_dialog #content_frame label,
+#restart_dialog #content_frame label {
+    color: white;
+    font-family: "Nimbus Sans Narrow", sans-serif;
+    font-size: 20px;
+}

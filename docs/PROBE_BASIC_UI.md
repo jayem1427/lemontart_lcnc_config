@@ -3,7 +3,8 @@
 [Probe Basic](https://github.com/kcjengr/probe_basic) 0.6.6 is the UI. This
 page covers what's different from a stock install: INI display settings, a
 custom DRO with a **SET Z** shortcut, a tool-change dialog with an **ABORT**
-button, five custom tabs, a work offset warning, and a few fixes to Probe Basic's own macros.
+button, five custom tabs, a work offset warning, a homing prompt at machine-on, and a few fixes
+to Probe Basic's own macros.
 
 ---
 
@@ -19,6 +20,7 @@ button, five custom tabs, a work offset warning, and a few fixes to Probe Basic'
 | `USER_TABS_PATH` | `probe_basic/user_tabs/` | Custom tabs |
 | `HIDE_TABS` | `SETTINGS, STATUS, LASER SETTER, USER` | Not a Probe Basic setting: the TEACH POINTS tab (`user_tabs/shop_hub/`) reads it and hides those main tabs to make room on the tab bar. Hidden, not deleted (the tab is still built). Use the tab's text as shown; delete a name and restart to get it back |
 | `WCS_GUARD` | `1` | Not a Probe Basic setting: turns the [WCS guard](#wcs-guard) banner on (`1`) or off (`0`). Restart Probe Basic after changing it |
+| `HOME_PROMPT` | `1` | Not a Probe Basic setting: turns the [home prompt](#home-prompt) at machine-on on (`1`) or off (`0`). Restart Probe Basic after changing it |
 | `CONFIG_FILE` | `probe_basic/custom_config.yml` | Swaps in the custom tool-change dialog |
 
 `[TRAJ] AXES = 4` is required too. Probe Basic's go-to-zero / go-to-home
@@ -246,6 +248,43 @@ was loaded in the task while the screen still showed the old program.
   (`nc_files/`). It never starts a program: Cycle Start stays manual.
 - **Off:** `[DISPLAY] REMOTE_LOAD = 0` (restart Probe Basic), or delete the
   `REVERT: REMOTE LOAD` blocks. Needs a Probe Basic restart after it's added.
+
+## Home prompt
+
+**Not yet run on the machine.**
+
+When the machine is switched on and not every joint is homed, Probe Basic asks
+**HOME THE MACHINE?** with **YES, HOME ALL AXES** (green) and **NO, NOT NOW**.
+
+- **YES** runs Probe Basic's own REF ALL (`machine.home.all`): every joint in
+  `HOME_SEQUENCE` order, Z, then X, then Y (A homes in place). Joints that are
+  already homed are homed again, so Z always goes up first.
+- **NO**, Esc or Alt+F4 close it. It asks again at the next machine-on.
+- **When it asks:** once per machine-on, 0.5 s after the machine comes on (drives
+  enabled), and only when nothing else is going on: no program, MDI or pause, no
+  axis moving (jog, pendant), no homing, Probe Basic's window up and no other
+  dialog open. If Probe Basic starts with the machine already on, it asks once
+  the window is up.
+- **After an aborted homing** it names what is left: "X, Y and A are not homed.
+  Homing moves Z, then X, then Y." YES still homes everything, Z first.
+- **It closes by itself** on machine off or E-stop, when homing starts some other
+  way (REF ALL, pendant), when everything is homed, and when a program or MDI
+  starts. It doesn't come back until the next machine-on.
+- **Hard to hit by accident:** Enter and Space do nothing (no default button, no
+  keyboard focus). Both buttons ignore clicks for their first 0.6 s on screen, so
+  a click meant for the screen behind can't land on YES. After a click it stays
+  0.4 s with that button held down, so the second click of a double-click can't
+  hit a button behind it. YES checks again (machine on, idle, nothing moving, not
+  homing) before it homes.
+- **Look:** the house panel (flat `#636666`, 2 px black border, BebasKai), YES in
+  the tool-change RESUME green, NO the house grey button. Centred over the main
+  window. The shadow under it comes from xfwm4's compositor.
+- **Code:** `probe_basic/home_prompt/home_prompt.py`, started by the TEACH POINTS
+  tab (`user_tabs/shop_hub/shop_hub.py`, `REVERT: HOME PROMPT`).
+- **Off:** `[DISPLAY] HOME_PROMPT = 0` (restart Probe Basic), or delete the
+  `REVERT: HOME PROMPT` blocks in `shop_hub.py`.
+- **Tests:** `python3 probe_basic/home_prompt/test_home_prompt.py` (no LinuxCNC
+  needed, Qt offscreen; `--preview PATH` draws it).
 
 ---
 

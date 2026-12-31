@@ -125,6 +125,74 @@ and final velocity and `HOME_OFFSET` all to 0. **Don't** use
 
 ---
 
+## Running without the 4th axis
+
+**Since 2026-12-30 the mill runs like this:** the A drive's motor is unplugged, its EtherCAT
+cable is plugged back in, and `ethercat_mill.ini` has:
+
+```ini
+[FOURTH_AXIS]
+ENABLED = 0
+CABLE = 1
+```
+
+| Cable | Motor | Settings | Software E-stop switch |
+|---|---|---|---|
+| in | in | `ENABLED = 1` | works (normal) |
+| in | out | `ENABLED = 0`, `CABLE = 1` | **works** |
+| out | out | `ENABLED = 0`, `CABLE = 0` (2026-12-29) | **does nothing** |
+
+The switch is wired to the A drive (DI1), so it only works while that drive is on the bus. The mains
+E-stop and the on-screen E-stop always work.
+
+**`CABLE = 1`:** the A drive is on the bus for its inputs only. It is never enabled and its fault is
+not looked at: with no motor it sits in an encoder alarm (status word 0x1608, error 0x7305), which is
+normal. Pulling its cable out now E-stops the machine, like any other drive.
+
+### Getting the 4th axis back
+
+1. Turn the A drive's power off and plug the motor back in (power and encoder).
+2. Plug the EtherCAT cable from the Z drive back into the A drive. Power on.
+3. `ethercat slaves` lists four drives, 0 to 3.
+4. Set `[FOURTH_AXIS] ENABLED = 1` in `ethercat_mill.ini` (`CABLE` is then ignored; leave it).
+5. Start LinuxCNC and **test the software E-stop switch**: pressing it must drop the machine to E-stop.
+
+That one number is the whole revert.
+
+### What it does
+
+Both launchers run `scripts/no_4th_axis.py`. With `ENABLED = 1` it changes nothing. With `0` it
+builds `*_no4th` copies of the config at every launch and starts those. The original HAL and
+EtherCAT files are never touched. The copies are gitignored: edit the originals.
+
+| Copy | Difference |
+|---|---|
+| `ethercat-conf_no4th.xml` | slave 3 left out. Not made with `CABLE = 1`: the original is used |
+| `ethercat_mill_no4th.hal` (or `ethercat_mill_stock_no4th.hal`) | A drive lines commented out; joint 3 follows its own command; the two E-stop chain inputs from the A drive (`and2.2.in1` switch, `estop-chain.in-05` drive online) held TRUE. The other bus-loss checks stay. With `CABLE = 1` those two lines stay live instead |
+| `custom_no4th.hal` | A torque, velocity and following-error readings commented out (they read 0) |
+| `ethercat_loadusr_no4th.hal` | loads the XML copy. Not made with `CABLE = 1` |
+| `ethercat_mill_no4th.ini` | uses those files; A limited to ±1° |
+
+- **A still shows on the screen and homes in place.** Keeping the joint means the pendant, macros,
+  offsets and tool table need no changes. Nothing turns.
+- **4-axis programs are refused:** "would exceed A's positive limit". Without the ±1° limit LinuxCNC
+  would cut as if the table had turned. (Not 0: the stored G30 position has A at 0.03°.)
+- **Start with the launchers or desktop icons.** `linuxcnc ethercat_mill.ini` skips the switch and
+  stays in E-stop.
+- **The settings have to match the cable.** Cable in with `CABLE = 0`, or cable out with `CABLE = 1`
+  or `ENABLED = 1`, keeps the machine in E-stop.
+- If one of the lines it edits is ever renamed, the script stops the launch and says which one.
+
+**Tested 2026-12-29:** every HAL file loads (`iocontrol` and `halui` lines left out, no task running);
+on the real bus the three drives reach OP and the E-stop chain goes TRUE (drives never enabled); in a
+LinuxCNC simulation XYZ moves, homing works and A moves over 1° are refused. **Not tested:** a full
+launch with Probe Basic, homing and motion on the machine.
+
+**`CABLE = 1` tested 2026-12-30:** every HAL file loads; on the real bus all four drives reach OP,
+the switch input reads TRUE (closed), the A drive's control word stays 0 and the E-stop chain follows
+the on-screen E-stop. **Not tested: pressing the switch.** Do that first after the next launch: it
+must drop the machine to E-stop.
+
 ## Jog unstick
 
 **Symptom it fixes:** after a job (or sometimes an MDI command) the pendant

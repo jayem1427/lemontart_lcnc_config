@@ -141,6 +141,11 @@ building fresh.
 
 ## E-stop
 
+> **Needs the A drive's EtherCAT cable:** with the cable out (`[FOURTH_AXIS] ENABLED = 0`,
+> `CABLE = 0`) the software E-stop switch does nothing; use the mains E-stop. With the cable in and
+> the motor out (`CABLE = 1`, since 2026-12-30) it works. See
+> [CONFIG_TOUR.md](CONFIG_TOUR.md#running-without-the-4th-axis).
+
 Two layers:
 
 1. **Master E-stop** cuts mains power to the drives and VFD.

@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=LemonTart
+Description=The desktop wallpaper fading in, with a slim lemon-yellow progress bar where the login box appears next (scripts/install-fast-boot.sh)
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/lemontart
+ScriptFile=/usr/share/plymouth/themes/lemontart/lemontart.script
