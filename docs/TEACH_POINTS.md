@@ -61,6 +61,7 @@ above the T3 touch-off of 12-23).
   touched on it; was −108.3711). **The part bottom (the seat) is 2.99 mm below the
   jaw top**, at G55 Z−2.99 (G53 Z −111.3616), probed 2026-12-30 with T99. In CAM: stock
   bottom at Z−2.99 in this WCS. Until then this page said 3.4 mm, which was 0.41 mm too deep.
+  **The LT base CAM (run 12-27/28) used 3.5 mm**, and the plate came out 0.35 to 0.45 mm thin.
   One spot each on the seat and the jaw so far. Readings and what is left to do:
   [logs/metrology/20261230_inception_seat](../logs/metrology/20261230_inception_seat/README.md).
 - **Live G55 on 2026-12-30:** Z −108.3690 (jaw top re-probed), X 163.8694 Y 117.1315 (bore
