@@ -54,6 +54,13 @@ o<vise_stop_go> sub
     (ABORT, Vise stop: pin sticks out too little - the spindle nose would come below the nose clearance over the vise Z0. Use a longer pin)
   o111 endif
 
+  (FIX 2026-12-31: homed and G21 before anything moves)
+  o<require_homed_mm> call
+  (FIX 2026-12-31: an active G92 X or Y would put the pin that far off, maybe onto a jaw)
+  o112 if [[#5210 EQ 1] AND [[ABS[#5211] GT 0.0001] OR [ABS[#5212] GT 0.0001]]]
+    (ABORT, Vise stop: a G92 X or Y offset is active - clear it with G92.1 first)
+  o112 endif
+
   #<base> = [5201 + 20 * #<wcs>]
   o107 if [[ABS[#[#<base>]] LT 0.0001] OR [ABS[#[#<base> + 1]] LT 0.0001]]
     (ABORT, Vise stop: vise WCS X or Y is zero - probe the vise center into it once)

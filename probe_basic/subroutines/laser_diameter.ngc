@@ -21,7 +21,10 @@
 o<laser_diameter> sub
     o<400> if [#<_task> EQ 1]
 
-    G21 G90
+    (FIX 2026-12-31: refuse unless wired and homed; G94 so the probe feeds apply)
+    o<laser_require_connected> call
+    G21 G90 G94
+    o<require_homed_mm> call
     M5
     M63 P0
 
@@ -107,7 +110,8 @@ o<laser_diameter> sub
     #<x_stop> = [#<start_x> - #<max_travel>]
     #<max_ok_diam> = [#<max_travel> - #<min_remain>]
 
-    o<z_lim_known> if [#<beam_z> GT 0]
+    (FIX 2026-12-31, issue 72: a taught BEAM Z is a machine Z below zero)
+    o<z_lim_known> if [#<beam_z> LT 0]
       #<z_limit> = [#<beam_z> - #<max_z_travel>]
       o<z_lim_floor> if [#<z_limit> LT #<z_floor>]
         #<z_limit> = #<z_floor>
@@ -119,17 +123,9 @@ o<laser_diameter> sub
     G0 G53 Z#<z_safe>
     G0 G53 X#<tip_x> Y#<tip_y>
 
-    (--- tip-find Z: approach with G1, probe only with G38 ---)
-    o<tip_known> if [#<beam_z> GT 0]
-      M66 P3 L0
-      o<tip_k_clear> if [#5399 EQ 0]
-        #<z_coarse_target> = [#<beam_z> + 2.0]
-        o<tip_k_down> if [#<_abs_z> GT #<z_coarse_target>]
-          G1 G53 Z#<z_coarse_target> F#<tip_coarse_fr>
-        o<tip_k_down> endif
-      o<tip_k_clear> endif
-    o<tip_known> endif
-
+    (--- tip-find Z: probe the whole way down ---)
+    (FIX 2026-12-31, issue 72: no open-loop G1 toward BEAM Z. The G38 runs at the same)
+    (feed and stops on the beam even if BEAM Z was taught wrong.)
     M62 P0
     G91
     G38.3 Z[#<z_limit> - #<_abs_z>] F#<tip_coarse_fr>

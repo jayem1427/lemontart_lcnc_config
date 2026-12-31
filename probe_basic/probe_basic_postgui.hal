@@ -31,3 +31,17 @@ addf mult2.7 servo-thread
 setp mult2.7.in1 23.81
 net spindle-current => mult2.7.in0
 net spindle-load-percent mult2.7.out => qtpyvcp.spindle-load-indicator.in-f
+
+# ---- START REVERT: Z TOP LIMIT ONCE HOMED (issue #69, 2026-12-31) ----
+# The INI Z MAX_LIMIT is 400 so an unhomed Z, which can read +300, can still be jogged. Once Z is
+# homed that let a program send Z 400 mm above the top. This swaps in 1 mm above machine
+# zero while Z is homed and 400 again when it is not. The ini.* pins only exist after the
+# LinuxCNC task has started, so it lives here and not in ethercat_mill.hal.
+# To remove: delete this block. (The INI limits then apply as before.)
+loadrt mux2 names=z-top-limit
+addf z-top-limit servo-thread
+setp z-top-limit.in0 [JOINT_2]MAX_LIMIT
+setp z-top-limit.in1 1.0
+net z-is-homed joint.2.homed => z-top-limit.sel
+net z-top-limit-mm z-top-limit.out => ini.2.max_limit ini.z.max_limit
+# ---- END REVERT: Z TOP LIMIT ONCE HOMED ----

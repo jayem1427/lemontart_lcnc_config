@@ -15,6 +15,8 @@ o<park_after_job> sub
   M5
   M9
   G90
+  (FIX 2026-12-31: no G53 move unhomed or in inches)
+  o<require_homed_mm> call
   G53 G0 Z0
   o110 if [#5595 EQ 0]
     o<park_after_job> return

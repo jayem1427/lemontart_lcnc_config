@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.abspath(os.path.dirname(__file__))
 if HERE not in sys.path:
@@ -32,20 +33,48 @@ SHIPPED = os.path.join(HERE, "..", "coolant_tools.ini")
 
 
 class CoolantProfileTests(unittest.TestCase):
-    def test_shipped_ini_parses(self):
-        default, tools = load_profiles(SHIPPED)
-        self.assertGreater(default.freq, 0)      # every tool uses MQL...
-        self.assertGreater(default.duty, 0)
-        self.assertEqual(list(tools), [99])      # ...and the probe is the only exception
-        self.assertEqual(tools[99].freq, 0)
-        self.assertEqual(tools[99].duty, 0)
+    # The owner adds and removes presets: check invariants of the shipped file only.
+    def test_shipped_ini_invariants(self):
+        lib = load_library(SHIPPED)
+        self.assertFalse(lib.default_missing)    # [DEFAULT] PRESET exists
+        self.assertFalse(any(e.missing_preset for e in lib.tools.values()))
+        recipes = [lib.default] + list(lib.presets.values())
+        recipes += [e.recipe for e in lib.tools.values()]
+        for rec in recipes:
+            self.assertTrue(0 <= rec.duty <= 100, rec)
+        self.assertEqual((lib.tools[99].recipe.freq, lib.tools[99].recipe.duty), (0, 0))
 
     def test_inherit_unspecified_keys(self):
-        lib = load_library(SHIPPED)
-        self.assertEqual(lib.presets["Heavy"].pressure, 0)     # Heavy leaves PRESSURE out
-        default, tools = load_profiles(SHIPPED)
-        for tool in (1, 3, 9, 12, 500):                        # any cutting tool
+        path = self._tmp_ini("[DEFAULT]\nFREQ = 10\nDUTY = 1\nPRESSURE = 4\n\n"
+                             "[PRESET Heavy]\nDUTY = 2\n")
+        lib = load_library(path)
+        self.assertEqual(lib.presets["Heavy"].pressure, 4)     # Heavy leaves PRESSURE out
+        self.assertEqual(lib.presets["Heavy"].freq, 10)
+        default, tools = load_profiles(path)
+        for tool in (1, 3, 500):                               # any tool without a section
             self.assertEqual(recipe_for_tool(default, tools, tool), default)
+
+    def test_truncated_file_raises(self):
+        for text in ("", "# only a comment\n", "[PRESET Heavy]\nDUTY = 2\n"):
+            with self.assertRaises(ValueError):
+                load_profiles(self._tmp_ini(text))
+
+    def test_save_is_atomic_and_keeps_mode(self):
+        path = self._tmp_ini("[DEFAULT]\nFREQ = 10\nDUTY = 1\n")
+        os.chmod(path, 0o664)
+        inode = os.stat(path).st_ino
+        save_preset(path, "Finish", {"FREQ": 5, "DUTY": 0.5})
+        self.assertNotEqual(os.stat(path).st_ino, inode)       # replaced, not rewritten
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o664)
+        with open(path) as fh:
+            before = fh.read()
+        with mock.patch("os.replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                save_preset(path, "Finish", {"FREQ": 9, "DUTY": 9})
+        with open(path) as fh:
+            self.assertEqual(fh.read(), before)
+        folder = os.path.dirname(path)
+        self.assertEqual([n for n in os.listdir(folder) if n.startswith(".coolant_")], [])
 
     def test_unknown_tool_uses_default(self):
         default, tools = load_profiles(SHIPPED)
@@ -130,14 +159,6 @@ class PresetTests(unittest.TestCase):
         fh.close()
         self.addCleanup(os.unlink, fh.name)
         return fh.name
-
-    def test_shipped_presets(self):
-        lib = load_library(SHIPPED)
-        self.assertEqual(list(lib.presets), ["Heavy", "Light pulse", "Dry"])
-        self.assertEqual(lib.tools[99].preset, "Dry")
-        self.assertEqual(lib.tools[99].recipe, recipe_for_tool(lib.default, {}, 0))
-        self.assertFalse(any(e.missing_preset for e in lib.tools.values()))
-        self.assertFalse(lib.default_missing)
 
     def test_tool_resolves_through_preset(self):
         default, tools = load_profiles(self._tmp())

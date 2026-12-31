@@ -16,6 +16,8 @@ G90
 ; lines under OLD below.
 M5
 M9
+; FIX 2026-12-31: no G53 move unhomed or in inches
+o<require_homed_mm> call
 G53 G0 Z0
 #<x> = #5593
 #<y> = #5594
@@ -34,7 +36,7 @@ o120 endif
 G53 G0 X#<x> Y#<y>
 ; ---- END REVERT: GO TO G30 = PARK ----
 
-; OLD (until 2026-12-23): tool-load / collet-change position, same as M600's park
+; OLD (until 2026-12-23, keep the require_homed_mm call above it): tool-load / collet-change position, same as M600's park
 ; (moved to X289.5 Y29.1388 on 2026-12-23).
 ; G53 G0 Z0
 ; G53 G0 X289.5 Y29.1388

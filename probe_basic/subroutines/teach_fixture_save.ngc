@@ -7,6 +7,10 @@ o<teach_fixture_save> sub
   o110 if [[#1 LT 5590] OR [#1 GT 5597]]
     (ABORT, Teach Points: fixture param out of range)
   o110 endif
+  (FIX 2026-12-31: the fixture params hold mm)
+  o130 if [#<_metric> EQ 0]
+    (ABORT, Teach Points: fixtures need G21)
+  o130 endif
   #<base> = [5201 + 20 * #5220]
   #[#1] = #[#<base>]
   #[#1 + 1] = #[#<base> + 1]

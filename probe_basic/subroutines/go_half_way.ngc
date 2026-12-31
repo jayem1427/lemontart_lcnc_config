@@ -1,0 +1,14 @@
+o<go_half_way> sub
+(Pendant Macro-5 and Macro-6: Z to the top, then half way to work zero.)
+(#1 = 1 for X, 2 for Y. Touch off one side, zero, go to the other side,)
+(then this finds the middle.)
+  o<require_homed_mm> call
+  G90
+  G53 G0 Z0
+  o100 if [#1 EQ 1]
+    G0 X[#<_x> / 2]
+  o100 elseif [#1 EQ 2]
+    G0 Y[#<_y> / 2]
+  o100 endif
+o<go_half_way> endsub
+M2

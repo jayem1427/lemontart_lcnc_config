@@ -93,6 +93,22 @@ class UserTab(QWidget):
         # START REVERT: REMOTE LOAD (2026-12-24) - scripts/pb_load.py, probe_basic/remote_load/
         QTimer.singleShot(0, self._start_remote_load)
         # END REVERT: REMOTE LOAD
+        # START REVERT: PARK AFTER HOME (issue #83) - probe_basic/park_after_home/
+        QTimer.singleShot(0, self._start_park_after_home)
+        # END REVERT: PARK AFTER HOME
+
+    # START REVERT: PARK AFTER HOME (issue #83)
+    def _start_park_after_home(self):
+        """Load probe_basic/park_after_home/park_after_home.py. Off unless [DISPLAY]PARK_AFTER_HOME = 1."""
+        try:
+            path = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir, "park_after_home", "park_after_home.py"))
+            spec = importlib.util.spec_from_file_location("park_after_home", path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            self._park_after_home = mod.install(self)
+        except Exception as exc:
+            LOG.warning("PARK AFTER HOME: not started: %s", exc)
+    # END REVERT: PARK AFTER HOME
 
     # START REVERT: REMOTE LOAD (2026-12-24)
     def _start_remote_load(self):

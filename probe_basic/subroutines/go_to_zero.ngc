@@ -2,6 +2,8 @@ o<go_to_zero> sub
 
 M73
 G90
+(FIX 2026-12-31: no G53 move unhomed or in inches)
+o<require_homed_mm> call
 G53 G0 Z0
 G0 X0 Y0
 

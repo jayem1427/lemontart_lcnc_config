@@ -16,6 +16,8 @@ o<tool_touch_off> sub
 ;Ensures that the routine is not run when checking the CNC program. 
 ;This can sometimes lead to unjustified errors.
 o<400> if [#<_task> EQ 1]
+; FIX 2026-12-31: every path below makes G53 moves, so homed and G21 first.
+o<require_homed_mm> call
 
 ;-1- Fixed parameters
 ;-MAIN-
@@ -228,14 +230,19 @@ o<validate_tool> endif
 ; CAM M600: same tool already loaded and measured — keep G43, do not remesure.
 ; Bare G43 is not enough after a prior G49; always re-apply H for this tool.
 ; Length #5403 LE 0 means table entry was never measured — fall through to probe.
+; FIX 2026-12-31: #4906 is the tool number of a measurement that was started and never
+; finished, saved in linuxcnc.var. While it is set the table length may be another cutter's.
 o<90> if [#<mode> EQ 1 AND #<tool_selected> GT 0 AND #<tool_in_spindle> EQ #<tool_selected>]
-  o<91> if [#5403 GT 0]
+  o<91> if [#5403 GT 0 AND #4906 EQ 0]
     G43 H#<tool_selected>
+    ; FIX 2026-12-31: the next posted line is an XY rapid at whatever Z this is. Up only.
+    G90
+    G53 G0 Z0
     (LOG, END same tool already in spindle — length kept, no remesure)
     (LOGCLOSE)
     o<tool_touch_off> return
   o<91> endif
-  (LOG, Same tool in spindle but length unset — measuring)
+  (LOG, Same tool in spindle but length unset or unfinished - measuring)
 o<90> endif
 
 
@@ -262,6 +269,9 @@ o<100> endif
 #<fastprobefailed> = 0
 #<manual_at_setter> = 0
 #<addreps> = [#<addreps> + 1]
+; FIX 2026-12-31: set before the operator can touch the tool; cleared only after G10 L1.
+; Parameter writes take effect at once and survive an abort.
+#4906 = #<tool_selected>
 o<200> do
   #<tool_changed_at_g30> = 0
 
@@ -471,23 +481,30 @@ o<120> if [#<slow_probe_fr> GT 0]
 o<120> endif
 
 
-;-170- Define new tool length (Probe Basic formula — result is always positive)
+;-170- Define new tool length (Probe Basic formula - positive for any real stickout)
 (define new tool length offset parameters)
 o<131> if [#<tool_selected> EQ #<finder_number>]
-  #<new_tool_length_offset> = [[ABS[#<spindle_zero_height> + #5063 - #<offset_z>]] - #<finder_diff_z>]
+  #<new_tool_length_offset> = [[#<spindle_zero_height> + #5063 - #<offset_z>] - #<finder_diff_z>]
 o<131> else
-  #<new_tool_length_offset> = [ABS[#<spindle_zero_height> + #5063 - #<offset_z>]]
+  ; FIX 2026-12-31: no ABS. A trip below spindle zero is negative and must be rejected.
+  #<new_tool_length_offset> = [#<spindle_zero_height> + #5063 - #<offset_z>]
 o<131>endif
 (LOG, New tool length: #<new_tool_length_offset>)
 (LOG, spindle_zero: #<spindle_zero_height> probe: #5063 offset_z: #<offset_z>)
 
-o<length_check> if [#<new_tool_length_offset> LE 0]
-  (ABORT, Tool length offset invalid - zero or negative. Check spindle zero and re-teach setter position.)
+; FIX 2026-12-31: under 2 mm is an empty collet, a bare nose on the plate, or a spindle
+; zero that was taken with a cutter loaded.
+o<length_check> if [#<new_tool_length_offset> LT 2.0]
+  (ABORT, Tool length under 2 mm - empty collet, or redo PROBE SPINDLE NOSE ZERO with an empty collet)
 o<length_check> endif
 
 
 ;-180- Save new tool length
 G10 L1 P #5400 Z [#<new_tool_length_offset>]  (5400 = tool number)
+; FIX 2026-12-31: M66 makes read-ahead wait until the G10 above has really run, so a
+; Stop during the retract cannot clear #4906 while the new length is still queued.
+M66 P0 L0
+#4906 = 0
 
 
 ;-190- Activate new tool and calculate offset

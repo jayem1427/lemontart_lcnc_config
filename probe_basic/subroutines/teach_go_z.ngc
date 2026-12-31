@@ -17,7 +17,9 @@ o<teach_go_z> sub
   o120 if [#<_metric> EQ 0]
     (ABORT, Teach Points: GO TO Z needs G21)
   o120 endif
-  G94
+  (FIX 2026-12-31: homed; G53 is an error in G91)
+  o<require_homed_mm> call
+  G90 G94
   G53 G1 Z#1 F1000
 o<teach_go_z> endsub
 M2

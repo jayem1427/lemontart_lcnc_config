@@ -1,0 +1,14 @@
+o<require_homed_mm> sub
+(FIX 2026-12-31: called before any G53 or probing move. NO_FORCE_HOMING=1 lets MDI)
+(run unhomed, where G53 Z0 can be a move DOWN. In G20 the mm numbers read as inches.)
+(The ABORT stops the calling macro too.)
+  o100 if [#<_task> EQ 1]
+    o110 if [[#<_hal[joint.0.homed]> EQ 0] OR [#<_hal[joint.1.homed]> EQ 0] OR [#<_hal[joint.2.homed]> EQ 0]]
+      (ABORT, Home X Y Z first - REF ALL - nothing moved)
+    o110 endif
+    o120 if [#<_metric> EQ 0]
+      (ABORT, Needs G21 mm units - nothing moved)
+    o120 endif
+  o100 endif
+o<require_homed_mm> endsub
+M2

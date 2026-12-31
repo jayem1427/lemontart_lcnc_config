@@ -10,6 +10,7 @@ M9 (Coolant Off)
 M63 P0 (Restore contact probe mux — laser M62 must not block homing/jog)
 M50 P1
 G90 (Absolute Positioning)
+G94 (FIX 2026-12-31: leftover G93 makes later probe macros ignore their F)
 G40 (Cancel Cutter Radius Compensation)
 ; Do not G49 — that cancelled tool length and made G54 Z look like it moved.
 ; Restore G43 when a measured tool is still loaded. Mid-M600 dialog abort

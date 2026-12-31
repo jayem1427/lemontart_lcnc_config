@@ -2,6 +2,8 @@ o<go_to_home> sub
 
 M73
 G90
+(FIX 2026-12-31: no G53 move unhomed or in inches)
+o<require_homed_mm> call
 G53 G0 Z0
 (REVERT: was G53 G0 X0 Y0. Since 2026-11-28 the Y home switch is closed below Y3.6, so Y0)
 (would park Y on it and hold the shared Y/Z home bus closed. Y10 is the Y park position, HOME.)
