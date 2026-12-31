@@ -1,11 +1,14 @@
 # =========================================================
 # Stall guard: warn, or stop the feed, when a cutter is loading up (2026-12-21)
 # =========================================================
-# Two checks, only while a program is cutting (G1/G2/G3, spindle on, moving):
-#   1. Z PUSH  Z servo pushing down harder than 30 % for 50 ms
-#   2. LOAD    spindle over 4.2 A for 0.3 s while Z is feeding down (ramp/plunge)
-# There is no rpm check: the VFD reports the frequency it outputs, not the speed
-# the spindle turns at, so it reads 6 rpm under the command whatever the load.
+# Four checks, only while a program is cutting (G1/G2/G3, spindle on, moving):
+#   1. Z PUSH   Z servo pushing down harder than 30 % for 50 ms
+#   2. LOAD     spindle over 4.2 A for 0.3 s while Z is feeding down (ramp/plunge)
+#   3. SPINDLE  VFD output under 70 % of the commanded rpm for 1.5 s, or the PC cannot
+#               reach the VFD (issue #67). Holds the feed, never lifts Z.
+#   4. X / Y    X or Y servo torque over 33 % for 50 ms (issue #79). WARN ONLY, always.
+# Check 3 sees a VFD that stopped or slowed down. It cannot see a stalled cutter: the VFD
+# reports the frequency it outputs, not the speed the spindle turns at.
 #
 # STOP MODE IS ON (Jon, 2026-12-22). For warn only (message + log row, the feed
 # carries on), set stall-hold.in-3 to 0 at the bottom of this file.
@@ -28,9 +31,10 @@
 # Must load AFTER xhc-whb04b-6.hal and custom.hal (it reads their signals).
 
 loadrt conv_sint_real count=1
-loadrt wcomp names=stall-is-feed,stall-is-moving,stall-is-down,stall-z-cmp,stall-amps-cmp
-loadrt lut5 names=stall-cutting,stall-ramp,stall-load,stall-z,stall-latch-z,stall-latch-load,stall-hold
-loadrt timedelay names=stall-ramp-delay,stall-z-delay,stall-load-delay
+loadrt wcomp names=stall-is-feed,stall-is-moving,stall-is-down,stall-z-cmp,stall-amps-cmp,stall-slip-cmp,stall-x-cmp,stall-y-cmp
+loadrt lut5 names=stall-cutting,stall-ramp,stall-load,stall-z,stall-latch-z,stall-latch-load,stall-hold,stall-slow,stall-latch-spin,stall-x,stall-y,stall-latch-x,stall-latch-y
+loadrt sum2 names=stall-slip
+loadrt timedelay names=stall-ramp-delay,stall-z-delay,stall-load-delay,stall-slow-delay,stall-x-delay,stall-y-delay
 
 addf conv-sint-real.16 servo-thread
 addf stall-is-feed servo-thread
@@ -47,7 +51,20 @@ addf stall-z-delay servo-thread
 addf stall-load-delay servo-thread
 addf stall-latch-z servo-thread
 addf stall-latch-load servo-thread
+addf stall-slip servo-thread
+addf stall-slip-cmp servo-thread
+addf stall-slow servo-thread
+addf stall-slow-delay servo-thread
+addf stall-latch-spin servo-thread
 addf stall-hold servo-thread
+addf stall-x-cmp servo-thread
+addf stall-y-cmp servo-thread
+addf stall-x servo-thread
+addf stall-y servo-thread
+addf stall-x-delay servo-thread
+addf stall-y-delay servo-thread
+addf stall-latch-x servo-thread
+addf stall-latch-y servo-thread
 
 # ---- LIMITS (the numbers to tune) ----
 # Z torque is negative when Z pushes down. Normal ramps sit near -15 %.
@@ -57,6 +74,17 @@ setp stall-z-delay.on-delay 0.05
 # The VFD sends a new current reading about every 0.3 s, so 0.3 s is one or two readings.
 setp stall-amps-cmp.max 4.2
 setp stall-load-delay.on-delay 0.3
+
+# Spindle: percent of the commanded rpm, as a negative fraction
+setp stall-slip.gain1 -0.7
+setp stall-slow-delay.on-delay 1.5
+# X and Y: healthy jobs peaked at 26 %, the 12-21 run that snapped T3 at 41 %
+setp stall-x-cmp.min -33.0
+setp stall-x-cmp.max 33.0
+setp stall-y-cmp.min -33.0
+setp stall-y-cmp.max 33.0
+setp stall-x-delay.on-delay 0.05
+setp stall-y-delay.on-delay 0.05
 
 # ---- Is it cutting? motion-type 2 = G1, 3 = G2/G3 (1 = rapid, 5 = probing) ----
 setp stall-is-feed.min 1.5
@@ -73,7 +101,7 @@ net stall-feed-move stall-is-feed.out => stall-cutting.in-0
 net stall-moving stall-is-moving.out => stall-cutting.in-1
 net pdnt.program-is-running => stall-cutting.in-2
 net pdnt.spindle.is-on => stall-cutting.in-3
-net stall-cutting-now stall-cutting.out => stall-ramp.in-0 stall-z.in-0
+net stall-cutting-now stall-cutting.out => stall-ramp.in-0 stall-z.in-0 stall-slow.in-0 stall-x.in-0 stall-y.in-0
 
 # ---- 1. Z push ----
 setp stall-z-cmp.max 1000000
@@ -103,6 +131,52 @@ net stall-load-raw stall-load.out => stall-load-delay.in
 setp stall-load-delay.off-delay 0
 net stall-load-trip stall-load-delay.out => stall-latch-load.in-0
 
+# ---- START REVERT: SPINDLE CHECK (issue #67, 2026-12-31) ----
+# Off: delete this block and its names above, and the stall-latch-spin / trip-spindle lines below.
+# stall-slip = rpm out of the VFD minus 70 % of the command: 0 or less = too slow
+setp stall-slip.gain0 1.0
+setp stall-slip-cmp.min 0
+setp stall-slip-cmp.max 1000000
+net spindle-speed-in => stall-slip.in0
+net pdnt.spindle-speed-abs => stall-slip.in1
+net stall-slip-rpm stall-slip.out => stall-slip-cmp.in
+setp stall-slow.function 0x8
+net stall-spindle-low stall-slip-cmp.under => stall-slow.in-1
+net stall-slow-raw stall-slow.out => stall-slow-delay.in
+setp stall-slow-delay.off-delay 0
+net stall-slow-trip stall-slow-delay.out => stall-latch-spin.in-0
+# Set by the slow trip, or at once while cutting with the VFD link lost (vfd-link-lost, custom.hal).
+# lut5 0xf0e0e0e0 = in-2 AND (in-0 OR in-1 OR (in-3 AND in-4))
+setp stall-latch-spin.function 0xf0e0e0e0
+net pdnt.program-is-running => stall-latch-spin.in-2
+net stall-cutting-now => stall-latch-spin.in-3
+net vfd-link-lost => stall-latch-spin.in-4
+net stall-tripped-spin stall-latch-spin.out => stall-latch-spin.in-1 stall-hold.in-2
+# ---- END REVERT: SPINDLE CHECK ----
+
+# ---- START REVERT: X/Y TORQUE WARNING (issue #79, 2026-12-31) ----
+# Warn only: not wired to stall-hold. lut5 0xA8 = in-0 AND (in-1 OR in-2)
+setp stall-x.function 0xA8
+setp stall-y.function 0xA8
+net x-torque-pct => stall-x-cmp.in
+net y-torque-pct => stall-y-cmp.in
+net stall-x-neg stall-x-cmp.under => stall-x.in-1
+net stall-x-pos stall-x-cmp.over => stall-x.in-2
+net stall-y-neg stall-y-cmp.under => stall-y.in-1
+net stall-y-pos stall-y-cmp.over => stall-y.in-2
+net stall-x-raw stall-x.out => stall-x-delay.in
+net stall-y-raw stall-y.out => stall-y-delay.in
+setp stall-x-delay.off-delay 0
+setp stall-y-delay.off-delay 0
+net stall-x-trip stall-x-delay.out => stall-latch-x.in-0
+net stall-y-trip stall-y-delay.out => stall-latch-y.in-0
+setp stall-latch-x.function 0xE0
+setp stall-latch-y.function 0xE0
+net pdnt.program-is-running => stall-latch-x.in-2 stall-latch-y.in-2
+net stall-tripped-x stall-latch-x.out => stall-latch-x.in-1
+net stall-tripped-y stall-latch-y.out => stall-latch-y.in-1
+# ---- END REVERT: X/Y TORQUE WARNING ----
+
 # ---- Latches: set by the trip, held while the program is running (0xE0) ----
 setp stall-latch-z.function 0xE0
 setp stall-latch-load.function 0xE0
@@ -124,9 +198,17 @@ net stall-tripped-load => stall-guard.trip-load
 net stall-feed-hold => stall-guard.holding
 net z-torque-pct => stall-guard.z-torque
 net spindle-current => stall-guard.amps
+net stall-tripped-spin => stall-guard.trip-spindle
+net vfd-link-lost => stall-guard.link-lost
+net spindle-speed-in => stall-guard.rpm-fb
+net pdnt.spindle-speed-abs => stall-guard.rpm-cmd
+net stall-tripped-x => stall-guard.trip-x
+net stall-tripped-y => stall-guard.trip-y
+net x-torque-pct => stall-guard.x-torque
+net y-torque-pct => stall-guard.y-torque
 
 # ---- START REVERT: STALL RETRACT (2026-12-22) ----
-# In STOP mode, after the feed stops: abort the job and lift Z only to G53 Z0
+# In STOP mode, after a Z or LOAD trip stops the feed: abort the job and lift Z only to G53 Z0
 # (5 mm at F500, then rapid). Done by scripts/stall_guard.py, not by HAL.
 # 0 = feed hold only (spindle keeps turning, you STOP and jog up by hand).
 setp stall-guard.retract-enable 1

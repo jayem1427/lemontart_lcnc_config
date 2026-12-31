@@ -47,7 +47,28 @@ addf spindle-at-speed-delay servo-thread
 # Was 5.0. In the 12-27 and 12-28 logs rpm and current are steady within 0.3 s of near.0.
 setp spindle-at-speed-delay.on-delay 0.5
 setp spindle-at-speed-delay.off-delay 0.0
-net spindle-at-speed-raw near.0.out => spindle-at-speed-delay.in
+# START REVERT: VFD LINK LOST (issue #67, 2026-12-31). mb2hal keeps the last good reading when
+# the RS485 link drops, so at-speed stayed TRUE on a stale number. num_errors counts failed
+# reads in a row and goes back to 0 on the first good one. 3 or more = link lost: at-speed goes
+# FALSE (a program waits instead of cutting) and stall_guard.hal stops the feed if it is cutting.
+# REVERT: delete this block and put back
+#   net spindle-at-speed-raw near.0.out => spindle-at-speed-delay.in
+loadrt conv_uint_real count=1
+loadrt wcomp names=vfd-link-cmp
+loadrt lut5 names=vfd-speed-valid
+addf conv-uint-real.1 servo-thread
+addf vfd-link-cmp servo-thread
+addf vfd-speed-valid servo-thread
+setp vfd-link-cmp.min -1
+setp vfd-link-cmp.max 3
+net vfd-read-errors mb2hal.freq_fb.num_errors => conv-uint-real.1.in
+net vfd-read-errors-f conv-uint-real.1.out => vfd-link-cmp.in
+net vfd-link-lost vfd-link-cmp.over => vfd-speed-valid.in-1
+# lut5 0x2 = in-0 AND NOT in-1
+setp vfd-speed-valid.function 0x2
+net spindle-speed-matches near.0.out => vfd-speed-valid.in-0
+net spindle-at-speed-raw vfd-speed-valid.out => spindle-at-speed-delay.in
+# END REVERT: VFD LINK LOST
 net spindle-at-speed spindle-at-speed-delay.out => spindle.0.at-speed
 
 # 5. Output Current Monitoring
@@ -288,7 +309,7 @@ net jog-unstick         jog-unstick-delay.out    => motion.jog-stop
 
 # ---- START REVERT: PROBE LOG (2026-12-27) ----
 # Logs every probe touch and every work-offset change to logs/probe/<date>_probe.csv
-# (scripts/probe_log.py, docs/SIGNAL_LOGGING.md (Probe log)). Read-only, no HAL pins; exits with LinuxCNC.
+# (scripts/probe_log.py, docs/SIGNAL_LOGGING.md (Probe log)). Read-only; exits with LinuxCNC.
 # To remove: delete this block.
-loadusr python3 scripts/probe_log.py
+loadusr -Wn probe-log python3 scripts/probe_log.py
 # ---- END REVERT: PROBE LOG ----
