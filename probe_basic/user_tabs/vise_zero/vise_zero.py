@@ -24,7 +24,9 @@ steps through the four touches (block_<side>_a/b). A missing picture just
 shows its name.
 """
 
+import json
 import os
+import sys
 
 import linuxcnc
 
@@ -35,6 +37,12 @@ from qtpy.QtWidgets import (QDoubleSpinBox, QAbstractSpinBox, QFrame, QGridLayou
                             QLabel, QMessageBox, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 from qtpyvcp.utilities import logger
+
+_PY_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                       os.pardir, os.pardir, "python"))
+if _PY_DIR not in sys.path:
+    sys.path.insert(0, _PY_DIR)
+import mdi_mode  # noqa: E402
 
 LOG = logger.getLogger(__name__)
 
@@ -53,6 +61,10 @@ WARN_OFFSET = 0.5                   # mm: block further off-center than this get
 PROBE_TOOL = 99
 SIDES = ("Xneg", "Xpos", "Yneg", "Ypos")     # touch order of probe_ridge_x then probe_ridge_y
 PIC_MS, PROBE_PIC_MS = 3000, 1500
+# FIX 2026-12-31: probe parameters still to put back after a block probe, kept
+# outside the repo so an E-stop followed by a GUI restart does not lose them.
+RESTORE_FILE = os.path.expanduser("~/.cache/lemontart_vise_zero_restore.json")
+RESTORE_MS = 1000
 
 # (key, title, picture, what to do)
 STEPS = (
@@ -85,6 +97,30 @@ def read_var():
     return out
 
 
+def load_restore():
+    try:
+        with open(RESTORE_FILE, "r", encoding="utf-8") as fh:
+            return {int(n): float(val) for n, val in json.load(fh).items()} or None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def store_restore(values):
+    """Write the marker, or remove it when values is None."""
+    try:
+        if values is None:
+            if os.path.exists(RESTORE_FILE):
+                os.remove(RESTORE_FILE)
+            return
+        os.makedirs(os.path.dirname(RESTORE_FILE), exist_ok=True)
+        tmp = RESTORE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(values, fh)
+        os.replace(tmp, RESTORE_FILE)
+    except OSError as exc:
+        LOG.warning("vise_zero: %s: %s", RESTORE_FILE, exc)
+
+
 def result(v):
     """Zero and block offsets from the wizard values, or None while incomplete."""
     if not all(abs(v.get(n, 0.0)) > 1e-6 for n in (P_JAW_Z, P_X1, P_Y1, P_X2, P_Y2)):
@@ -113,7 +149,9 @@ class UserTab(QWidget):
             self._stat = None
         self._cmd = None
         self._vars = read_var()
-        self._pending = None        # (step key, params to restore) while a probe runs
+        self._pending = None        # step key while a probe runs
+        self._restore = load_restore()      # probe params still to put back
+        self._still = None          # position at the last restore tick
         self._msg = ""
         self._pics = {}             # file name -> QPixmap (or None when missing)
         self._frame = 0
@@ -122,6 +160,11 @@ class UserTab(QWidget):
         self._timer.timeout.connect(self._watch)
         self._pic_timer = QTimer(self)
         self._pic_timer.timeout.connect(self._next_frame)
+        self._restore_timer = QTimer(self)
+        self._restore_timer.setInterval(RESTORE_MS)
+        self._restore_timer.timeout.connect(self._restore_tick)
+        if self._restore:
+            self._restore_timer.start()
         self._build_ui()
         self._show()
 
@@ -280,8 +323,8 @@ class UserTab(QWidget):
         self._draw_pic()
 
     def _frame_list(self, step):
-        if self._pending and self._pending[0] in ("a", "b"):
-            return ["block_{}_{}".format(side, self._pending[0]) for side in SIDES]
+        if self._pending in ("a", "b"):
+            return ["block_{}_{}".format(side, self._pending) for side in SIDES]
         return list(STEPS[step][2])
 
     def _next_frame(self):
@@ -342,24 +385,67 @@ class UserTab(QWidget):
     def _mdi(self, *lines):
         if self._cmd is None:
             self._cmd = linuxcnc.command()
-        self._cmd.mode(linuxcnc.MODE_MDI)
-        self._cmd.wait_complete(1.0)
-        for line in lines[:-1]:
-            self._cmd.mdi(line)
-            self._cmd.wait_complete(2.0)
-        self._cmd.mdi(lines[-1])
+        with mdi_mode.restoring(self._stat, self._cmd):
+            self._cmd.mode(linuxcnc.MODE_MDI)
+            self._cmd.wait_complete(1.0)
+            for line in lines[:-1]:
+                self._cmd.mdi(line)
+                self._cmd.wait_complete(2.0)
+            self._cmd.mdi(lines[-1])
+
+    def _apply_restore(self):
+        """FIX 2026-12-31: put #3028-#3030 back. Kept and retried until it worked,
+        so an E-stop cannot leave Probe Basic in measure-only mode (#3030 = 1)."""
+        if not self._restore:
+            return
+        try:
+            self._stat.poll()
+            if (self._stat.estop or not self._stat.enabled
+                    or self._stat.interp_state != linuxcnc.INTERP_IDLE):
+                return
+            if not self._sync():
+                return              # a stale file could read 0 and lose the restore
+            # not 1 any more: the macro never set it, or the operator has since
+            if int(round(self._vars.get(P_MODE, 0.0))) == 1:
+                self._mdi(*["#{}={:.6f}".format(n, val) for n, val in sorted(self._restore.items())])
+                self._cmd.wait_complete(2.0)
+                self._sync()
+                if any(abs(self._vars.get(n, 0.0) - val) > 1e-4 for n, val in self._restore.items()):
+                    return
+        except Exception as exc:
+            LOG.warning("vise_zero: could not restore probe params: %s", exc)
+            return
+        self._restore = None
+        store_restore(None)
+        self._restore_timer.stop()
+
+    def _restore_tick(self):
+        """Deferred restore. Only when nothing moves: entering MDI aborts a jog."""
+        if self._pending:
+            return
+        try:
+            self._stat.poll()
+            now = tuple(round(float(v), 2) for v in self._stat.actual_position[:3])
+            still, self._still = now == self._still and bool(self._stat.inpos), now
+        except Exception:
+            return
+        if still:
+            self._apply_restore()
 
     def _sync(self):
+        """Re-read the var file, after asking LinuxCNC to write it. True when it did."""
+        written = False
         try:
             if self._cmd is None:
                 self._cmd = linuxcnc.command()
             self._stat.poll()
             if self._stat.interp_state == linuxcnc.INTERP_IDLE and not self._stat.estop:
                 self._cmd.task_plan_synch()
-                self._cmd.wait_complete(1.0)
+                written = self._cmd.wait_complete(1.0) == linuxcnc.RCS_DONE
         except Exception as exc:
             LOG.warning("vise_zero: sync failed: %s", exc)
         self._vars = read_var()
+        return written
 
     def _ask(self, title, text):
         box = QMessageBox(QMessageBox.Question, title, text,
@@ -376,13 +462,17 @@ class UserTab(QWidget):
         try:
             if step == 0:
                 self._mdi("o<vise_zero_jaw_z> call")
-                self._pending = ("jaw", {})
+                self._pending = "jaw"
             elif step in (1, 2):
                 self._sync()        # so the values put back afterwards are the current ones
-                restore = {n: self._vars.get(n, 0.0) for n in (P_HINT_X, P_HINT_Y, P_MODE)}
+                # a restore still waiting holds the operator's values: keep those
+                if not (self._restore and int(round(self._vars.get(P_MODE, 0.0))) == 1):
+                    self._restore = {n: self._vars.get(n, 0.0) for n in (P_HINT_X, P_HINT_Y, P_MODE)}
+                store_restore(self._restore)
+                self._restore_timer.start()
                 self._mdi("o<vise_zero_block> call [{}] [{:.3f}] [{:.3f}]".format(
                     step, self.spnX.value() + HINT_MARGIN, self.spnY.value() + HINT_MARGIN))
-                self._pending = ("a" if step == 1 else "b", restore)
+                self._pending = "a" if step == 1 else "b"
             else:
                 self._save()
                 return
@@ -402,16 +492,11 @@ class UserTab(QWidget):
         if self._stat.interp_state != linuxcnc.INTERP_IDLE:
             return
         self._timer.stop()
-        key, restore = self._pending
+        key = self._pending
         self._pending = None
         self._frame = 0
         before = self._step()
-        try:
-            if restore and not self._stat.estop and self._stat.enabled:
-                self._mdi(*["#{}={:.6f}".format(n, val) for n, val in sorted(restore.items())])
-                self._cmd.wait_complete(2.0)
-        except Exception as exc:
-            LOG.warning("vise_zero: could not restore probe params: %s", exc)
+        self._apply_restore()
         self._sync()
         if self._step() == before:
             self._say("PROBE DID NOT FINISH - SEE THE LINUXCNC MESSAGE, THEN TRY AGAIN")
@@ -426,6 +511,13 @@ class UserTab(QWidget):
         if not self._ask("SAVE VISE ZERO", "Save X {:.3f}  Y {:.3f}  Z {:.3f} (machine mm) as\n{}?\n\n"
                          "This replaces the saved point. No work offset is changed.".format(
                              res["x"], res["y"], res["z"], FIXTURE_NAME)):
+            return
+        # FIX 2026-12-31: re-check after the dialog
+        why = self._ready(probe=False)
+        if not why and result(self._vars) != res:
+            why = "THE PROBED VALUES CHANGED - PRESS IT AGAIN"
+        if why:
+            self._say("BLOCKED: " + why)
             return
         try:
             self._mdi("#{}={:.6f}".format(FIXTURE, res["x"]), "#{}={:.6f}".format(FIXTURE + 1, res["y"]),
@@ -445,6 +537,10 @@ class UserTab(QWidget):
             return
         if self._step() > 0 and not self._ask("START OVER", "Clear the probed values and start at step 1?\n\n"
                                               "The saved fixture is not touched."):
+            return
+        why = self._ready(probe=False)      # FIX 2026-12-31: re-check after the dialog
+        if why:
+            self._say("BLOCKED: " + why)
             return
         try:
             self._mdi(*["#{}=0".format(n) for n in (P_JAW_Z, P_X1, P_Y1, P_X2, P_Y2)])

@@ -71,12 +71,13 @@ CONFIG_DIR = os.path.abspath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, os.pardir)
 )
 PYTHON_DIR = os.path.join(CONFIG_DIR, "probe_basic", "python")
-# REVERT: MQL OFF IN TOOL CHANGE - #5599 = 1: m600.ngc turns MQL off while it measures
-TC_OFF_PARAM = 5599
+# REVERT: MQL OFF IN TOOL CHANGE - #4907 = 1: m600.ngc turns MQL off while it measures
+TC_OFF_PARAM = 4907
 VAR_FILE = os.path.join(CONFIG_DIR, "linuxcnc.var")
 if PYTHON_DIR not in sys.path:
     sys.path.insert(0, PYTHON_DIR)
 
+import mdi_mode  # noqa: E402
 from coolant_profiles import (  # noqa: E402
     check_preset_name,
     delete_preset,
@@ -643,7 +644,7 @@ class UserTab(QWidget):
         self.btn_tc_off.setCheckable(True)
         self.btn_tc_off.setChecked(_read_var(TC_OFF_PARAM) == 1)
         self.btn_tc_off.setToolTip(
-            "On: M600 turns MQL off while it parks and measures (#5599 = 1).\n"
+            "On: M600 turns MQL off while it parks and measures (#4907 = 1).\n"
             "Off: MQL keeps spraying through the tool change, so you can check the nozzle.\n"
             "The program's own M8 after the change turns it back on either way.")
         # END REVERT: MQL OFF IN TOOL CHANGE
@@ -848,11 +849,12 @@ class UserTab(QWidget):
             self._message("BLOCKED: " + blocked, "error")
             return False
         try:
-            self._cmd.mode(linuxcnc.MODE_MDI)
-            self._cmd.wait_complete(MDI_WAIT_S)
-            for line in lines:
-                self._cmd.mdi(line)
+            with mdi_mode.restoring(self._stat, self._cmd):
+                self._cmd.mode(linuxcnc.MODE_MDI)
                 self._cmd.wait_complete(MDI_WAIT_S)
+                for line in lines:
+                    self._cmd.mdi(line)
+                    self._cmd.wait_complete(MDI_WAIT_S)
         except Exception as exc:
             LOG.error("mql: MDI %s failed: %s", lines, exc)
             self._message("ERROR: {}".format(exc), "error")

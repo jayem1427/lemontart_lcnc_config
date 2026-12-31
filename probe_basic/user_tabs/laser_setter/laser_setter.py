@@ -23,6 +23,7 @@ MDI dispatch uses linuxcnc.command() directly (not qtpyvcp.actions).
 
 import os
 import subprocess
+import sys
 import time
 
 import linuxcnc
@@ -40,6 +41,12 @@ from qtpy.QtWidgets import (
 
 from qtpyvcp.utilities import logger
 
+_PY_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                       os.pardir, os.pardir, "python"))
+if _PY_DIR not in sys.path:
+    sys.path.insert(0, _PY_DIR)
+import mdi_mode  # noqa: E402
+
 LOG = logger.getLogger(__name__)
 MM_PER_INCH = 25.4
 IMAGE_DISPLAY_SCALE = 0.92  # display scale inside the doubled image slot
@@ -47,6 +54,7 @@ PB_FONT = "BebasKai"
 PB_FONT_PATH = "/usr/share/fonts/truetype/BebasKai.ttf"
 HAL_LASER_BROKEN = "laser-beam-broken"
 HAL_LASER_DIO = "motion.digital-in-03"  # live M66 source
+MAX_BEAM_WIDTH_MM = 2.0
 BEAM_DIN_INDEX = 3  # laser-beam-broken is netted to motion.digital-in-03 (linuxcnc.stat().din[3])
 LED_CLEAR = "#c01c28"      # beam clear (nothing in slot)
 LED_BROKEN = "#f5c211"     # tool breaking beam
@@ -151,6 +159,7 @@ SETUP_SYNC_BUTTONS = {
 class UserTab(QWidget):
     def __init__(self, parent=None):
         super(UserTab, self).__init__(parent)
+        self._running = False   # a macro of ours is running
 
         here = os.path.dirname(os.path.abspath(__file__))
         uic.loadUi(os.path.join(here, "laser_setter.ui"), self)
@@ -348,10 +357,26 @@ class UserTab(QWidget):
         """True if tool is blocking beam (signal or digital-in-03)."""
         return self._read_beam_broken() is True
 
+    def _refuse_busy(self):
+        """FIX 2026-12-31: _wait_complete_pump keeps the GUI alive, so buttons still
+        fire during a macro, and mode(MDI) then would abort it mid-measurement."""
+        busy = self._running
+        if not busy and self._stat is not None:
+            try:
+                self._stat.poll()
+                busy = self._stat.interp_state != linuxcnc.INTERP_IDLE
+            except Exception:
+                busy = True
+        if busy:
+            self._set_status("BLOCKED: machine busy")
+        return busy
+
     def _mdi_set_numbered_params(self, assignments):
         """Write #N=value via MDI (reliable; does not use oword call args)."""
         if self._cmd is None or self._stat is None:
             self._set_status("ERROR: linuxcnc unavailable")
+            return False
+        if self._refuse_busy():
             return False
         try:
             self._stat.poll()
@@ -361,12 +386,13 @@ class UserTab(QWidget):
             if not self._stat.enabled:
                 self._set_status("BLOCKED: machine off")
                 return False
-            self._cmd.mode(linuxcnc.MODE_MDI)
-            self._cmd.wait_complete()
-            # One statement per param keeps the interpreter happy
-            for num, value in assignments:
-                self._cmd.mdi("#{0}={1:.6f}".format(num, float(value)))
+            with mdi_mode.restoring(self._stat, self._cmd):
+                self._cmd.mode(linuxcnc.MODE_MDI)
                 self._cmd.wait_complete()
+                # One statement per param keeps the interpreter happy
+                for num, value in assignments:
+                    self._cmd.mdi("#{0}={1:.6f}".format(num, float(value)))
+                    self._cmd.wait_complete()
             return True
         except Exception as exc:
             LOG.error("laser_setter: MDI param write failed: %s", exc)
@@ -531,6 +557,8 @@ class UserTab(QWidget):
         if self._cmd is None or self._stat is None:
             self._set_status("ERROR: linuxcnc unavailable")
             return
+        if self._refuse_busy():
+            return
         try:
             self._stat.poll()
             if self._stat.estop:
@@ -558,6 +586,12 @@ class UserTab(QWidget):
             # Offset applied as: corrected = raw + beam_width
             # With beam_width = master − raw_master → master pin reads back as master.
             beam_width = master_mm - float(raw_mm)
+            # FIX 2026-12-31: the shadow offset is about -1 mm; a large one is a wrong reading
+            if abs(beam_width) > MAX_BEAM_WIDTH_MM:
+                self._set_status(
+                    "ERROR: beam width {:.3f} mm is over {:g} mm. Measure the master pin again".format(
+                        beam_width, MAX_BEAM_WIDTH_MM))
+                return
             self._beam_width_mm = beam_width
             self._last_raw_diam_mm = float(raw_mm)
             self.leBeamWidth.setText("{:.4f}".format(self._mm_to_ui(beam_width)))
@@ -775,6 +809,8 @@ class UserTab(QWidget):
 
     def _make_handler(self, mdi_cmd):
         def handler(checked=False):
+            if self._refuse_busy():
+                return
             btn = self.sender()
             btn_name = btn.objectName() if btn is not None else None
             if btn_name in SETUP_SYNC_BUTTONS and not self._sync_setup_params():
@@ -827,6 +863,9 @@ class UserTab(QWidget):
             self.leBeamWidth.setText("{:.4f}".format(self._mm_to_ui(self._beam_width_mm)))
             return
         if abs(beam_width - self._beam_width_mm) < 1e-9:
+            return
+        if self._refuse_busy():
+            self.leBeamWidth.setText("{:.4f}".format(self._mm_to_ui(self._beam_width_mm)))
             return
         if not self._persist_beam_width(beam_width):
             return
@@ -1026,6 +1065,16 @@ class UserTab(QWidget):
                 return rc
 
     def _issue_mdi(self, mdi_cmd, btn_name=None):
+        if self._refuse_busy():
+            return
+        self._running = True
+        try:
+            with mdi_mode.restoring(self._stat, self._cmd):
+                self._run_mdi(mdi_cmd, btn_name)
+        finally:
+            self._running = False
+
+    def _run_mdi(self, mdi_cmd, btn_name):
         if self._cmd is None or self._stat is None:
             LOG.error("laser_setter: linuxcnc unavailable, cannot issue: %s", mdi_cmd)
             self._set_status("ERROR: linuxcnc unavailable")
@@ -1142,6 +1191,8 @@ class UserTab(QWidget):
         """Capture BEAM X/Y (G53) and persist to #5501/#5502 + linuxcnc.var."""
         if self._cmd is None or self._stat is None:
             self._set_status("ERROR: linuxcnc unavailable")
+            return
+        if self._refuse_busy():
             return
         try:
             self._stat.poll()
