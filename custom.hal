@@ -43,7 +43,9 @@ net spindle-speed-in => near.0.in2
 # Laser Setter SCOPE "FILT" only (G38 diameter uses RAW beam).
 loadrt timedelay names=spindle-at-speed-delay,laser-flute-hold
 addf spindle-at-speed-delay servo-thread
-setp spindle-at-speed-delay.on-delay 5.0
+# REVERT (SPINDLE SETTLE, issue #84, 2026-12-30): put back  on-delay 5.0
+# Was 5.0. In the 12-27 and 12-28 logs rpm and current are steady within 0.3 s of near.0.
+setp spindle-at-speed-delay.on-delay 0.5
 setp spindle-at-speed-delay.off-delay 0.0
 net spindle-at-speed-raw near.0.out => spindle-at-speed-delay.in
 net spindle-at-speed spindle-at-speed-delay.out => spindle.0.at-speed
