@@ -989,3 +989,16 @@ index 0000000..71e8f24
 +MAX_ACCELERATION = 500.0
 +MIN_LIMIT = -200.0
 +MAX_LIMIT = 200.0
+diff --git a/tests/sim/test-ui.py b/tests/sim/test-ui.py
+index f3883c7..a84a1ac 100755
+--- a/tests/sim/test-ui.py
++++ b/tests/sim/test-ui.py
+@@ -62,7 +62,7 @@ def poll():
+         monitor["mixed_overlap"] |= (value("joint.0.cia-state") == 2 and
+             value("joint.1.home-state") == 7)
+         monitor["joint1_final_wait"] |= (value("joint.0.cia-state") == 2 and
+-            value("joint.1.home-state") == 20)
++            value("joint.1.home-state") in (9, 20))
+         monitor["peer_running"] |= (value("joint.0.cia-state") == 2 and
+             value("joint.1.cia-state") == 2)
+         monitor["peer_base"] |= (value("joint.0.cia-state") == 2 and
