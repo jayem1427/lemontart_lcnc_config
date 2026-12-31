@@ -34,7 +34,6 @@ loadrt flipflop count=2
 loadrt or2 count=8
 loadrt near count=3
 loadrt comp count=2
-loadrt constant names=probe-tool-num
 # Laser timedelay (laser-flute-hold) is loaded with spindle-at-speed-delay in
 # custom.hal for SCOPE FILT only — G38 diameter uses RAW beam (see laser block).
 
@@ -64,7 +63,6 @@ addf or2.0 servo-thread
 addf or2.3 servo-thread
 addf conv-uint-real.0 servo-thread
 addf comp.0 servo-thread
-addf probe-tool-num servo-thread
 # not.0 is reserved by probe_basic_postgui.hal.
 addf not.1 servo-thread
 addf not.2 servo-thread
@@ -399,11 +397,12 @@ net a-lims-gagged and2.0.out => joint.2.neg-lim-sw-in joint.2.pos-lim-sw-in join
 # Laser DS-5V-M on Slave 2 DI5: raw laser-beam-broken → LED/M66; debounced → G38.
 # Laser G38: M62 P0 enables motion.digital-out-00 -> routes laser to probe-input;
 # M63 P0 restores contact mux only. Contact path is disabled while laser mode is on.
-setp probe-tool-num.value 99
+# Probe tool number (T99), set on the compare input itself: newer LinuxCNC builds have no
+# `constant` component (2026-12-31).
+setp comp.0.in1 99
 setp comp.0.hyst 0.1
 net spindle-tool halui.tool.number => conv-uint-real.0.in
 net spindle-tool-float conv-uint-real.0.out => comp.0.in0
-net probe-tool-num-val probe-tool-num.out => comp.0.in1
 net probe-tool-loaded comp.0.equal => and2.3.in0
 net touch-probe-in   lcec.0.1.di-2 => and2.3.in1
 net touch-probe-active and2.3.out => or2.0.in0

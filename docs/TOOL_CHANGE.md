@@ -132,7 +132,7 @@ The probe tool number lives in **three** places, and they must match:
 |-------|---------|
 | `probe_basic/tool.tbl` | The row for the probe, e.g. `T99 P5 D+2.000000 ; touch probe` (D = stylus ball diameter) |
 | `linuxcnc.var` `#3014` | Probe Basic's probe tool number. Set it on the Probe screen and press **UPDATE PROBE PARAMS** |
-| `ethercat_mill.hal` | `setp probe-tool-num.value 99` |
+| `ethercat_mill.hal` | `setp comp.0.in1 99` |
 
 HAL does **not** follow `#3014`. If you only change it in the UI, HAL keeps
 routing to the wrong sensor. Restart LinuxCNC after editing the HAL. Symptoms
