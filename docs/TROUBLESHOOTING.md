@@ -121,7 +121,7 @@ errors.
 | VFD or injector doesn't answer at all | A/B swapped, a wire on GND instead of A/B, or the wrong adapter. See [MODBUS.md](MODBUS.md#bench-testing) |
 | Spindle and coolant swapped after a reboot | `SERIAL_PORT` uses `/dev/ttyUSBn`. Use `/dev/serial/by-id/` |
 | Spindle runs backwards | M3/M4 swap in `custom.hal` (look for `REVERT:`) |
-| Program waits too long after M3 | The 5 s at-speed delay in `custom.hal` |
+| Program waits too long after M3 | The VFD ramp (about 3 to 5.5 s) plus the 0.5 s at-speed delay in `custom.hal` |
 | RPM gauge in Probe Basic blank | `probe_basic_postgui.hal` must net `spindle-speed-in` |
 | MQL tab FLOW OVERRIDE shows "HAL OFFLINE", buttons greyed | The tab couldn't read `mult2.16.in1` with `halcmd` (LinuxCNC not running, or `coolant.hal` not loaded). It re-reads each time the tab is shown |
 | More or less oil than the program asks for | FLOW OVERRIDE on the MQL tab isn't 100 % (the header pill shows `× N %`). It stays through tool changes until reset or a LinuxCNC restart |

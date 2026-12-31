@@ -39,17 +39,19 @@ spindle speed (RPM) → × 0.166666 → freq_set           (RPM → VFD 0.1 Hz u
 M3 / M4 / M5 → mux4 → vfd_ctrl                        (3 = run fwd, 5 = run rev, 8 = stop)
 freq_fb.00 → × 6 → spindle.0.speed-in                 (back to RPM)
 freq_fb.02 → × 0.01 → spindle-current                 (amps)
-|command − feedback| ≤ 50 RPM → wait 5 s → spindle.0.at-speed
+|command − feedback| ≤ 50 RPM → wait 0.5 s → spindle.0.at-speed
 any fault code ≠ 0 → halui.estop.activate
 ```
 
 - **M3 and M4 are swapped.** The VFD's forward/reverse is backwards relative
   to LinuxCNC on this machine, so **`M3` runs the VFD in reverse**. The swap is
   two lines in `custom.hal` marked `REVERT:`.
-- **The 5 s at-speed delay.** The VFD reports "at speed" a little before the
-  spindle really is. After the feedback matches the command (±50 RPM), HAL
-  waits another 5 s before releasing the program. Change
-  `spindle-at-speed-delay.on-delay` to tune it.
+- **The 0.5 s at-speed delay.** After the feedback matches the command
+  (±50 RPM), HAL waits another 0.5 s before releasing the program. It was 5 s
+  until 2026-12-30 (issue #84). In 32 logged speed changes (12-27 and 12-28) the
+  RPM was within 6 of the command 0.5 s after that point, so the rest of the wait
+  did nothing: about 4.5 s lost per change. Change
+  `spindle-at-speed-delay.on-delay` to tune it (`SPINDLE SETTLE` in `custom.hal`).
 - **Any VFD fault stops the machine.** Every non-zero fault code triggers a
   software E-stop (`comp.1`, marked `ANY-VFD-FAULT` in `custom.hal`). Until
   2026-12-03 only 64 (E.OCS, overcurrent) and 92 (E.oHS, inverter overheat)
@@ -145,7 +147,7 @@ halcmd getp mb2hal.vfd_fault.00.float  # 0 = no fault
 ```
 
 Then `M3 S6000`. `spindle.0.speed-in` should read about 6000, and
-`spindle.0.at-speed` should go true about 5 s later. `M5` stops it.
+`spindle.0.at-speed` should go true about 0.5 s after that. `M5` stops it.
 
 To test the wiring without LinuxCNC, see [MODBUS.md](MODBUS.md#bench-testing).
 
