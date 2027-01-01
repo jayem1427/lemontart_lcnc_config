@@ -31,7 +31,7 @@ way. The gaps, by what they would do for a part (2027-01-01):
 |---|---|---|---|
 | 1 | **It is set up from measurements of the machine.** Frame frequency first, then jerk and filters | Nothing measured. 40 Hz is a guess | Mill test 6, a ruler is enough. An accelerometer (about $10) on the table and the spindle would be better |
 | 2 | **A filter after the planner** that keeps the frame from ringing (Heidenhain, Siemens, Fanuc, [Beckhoff](https://infosys.beckhoff.com/content/1033/tf5200_axis_filter/224262539.html)) | Built, roughing and finishing versions: [Vibration filter](#vibration-filter) | Mill tests 6b and 8b |
-| 3 | **Short CAM lines run as one curve** ([Cycle 32](https://www.heidenhain.us/addl-materials/enews-pro/pdf/KLARTEXT_61_Cycle_32.pdf), CYCLE832) | Built: [Short-line smoothing](#short-line-smoothing). That recess 102 to 81 s | Mill test 7b |
+| 3 | **Short CAM lines run as one curve** ([Cycle 32](https://www.heidenhain.us/addl-materials/enews-pro/pdf/KLARTEXT_61_Cycle_32.pdf), CYCLE832) | Built: [Short-line smoothing](#short-line-smoothing). The OP1-4 recess goes from 109 to 84 s | Mill test 7b |
 | 4 | **Tolerance per operation** | Built: `M203` and `G64 P… Q0` from the post | Mill test 8 |
 | 5 | **Friction and reversal correction** in the drive, for round circles | Not looked at on the machine. Our drives may have it | `scripts/read_drive_filters.sh`, then a cut D20 circle. Lumps at the four axis reversals mean it is worth doing |
 | 6 | **Positions arrive on time, every millisecond** | Jumps of 14 to 55 µm in dense code, cause unknown | Mill tests 1, 2 and 5 |
@@ -202,6 +202,8 @@ operations, every line, without tool changes, 2027-01-01) is closer together:
 | On, 0.15 g / 100 000, P0.01 | 580 s |
 | On, 0.25 g / 100 000, P0.01 | 579 s |
 
+The last two rows are from before `Q0`. With it, jerk limiting takes 589 s.
+
 No limit was broken and nothing stalled in any of the 36 runs.
 
 Acceleration hardly changes cutting time, because the short moves never reach
@@ -305,8 +307,8 @@ column is the worst case with the frequency guessed up to 25 % wrong):
 | Filter + jerk 100 000, P0.01 | 24.2 / 20.7 s | 12 / 8 | 5 / 4 |
 | **The same + `CHAIN=30`** | **24.1 / 13.3 s** | **12 / 8** | **4 / 3** |
 
-The whole OP1 pocket side file moves for 532 s with the filter at P0.003 (514 s at P0.005), 580 s with
-jerk limiting and 596 s today.
+The whole OP1 pocket side file moves for 532 s with the filter at P0.003 (514 s at P0.005), 589 s with
+jerk limiting (558 s with `CHAIN=30`) and 596 s today.
 
 **What it costs**
 
@@ -371,14 +373,14 @@ CHAIN=30 ./launch-jerk.sh
 
 It is off without `CHAIN`. The planner had this already, but it also slowed moves next to a slow one.
 Our fix (`patches/tpnext-short-lines.patch`) uses the curve only where it is faster. Simulated at
-100 000 mm/s³ and `P0.01`:
+100 000 mm/s³ and `P0.01 Q0` (the middle column without `Q0`):
 
 | | Off | Before the fix | `CHAIN=30` |
 |---|---|---|---|
-| OP1-4 recess | 102 s | 81 s | 81 s |
+| OP1-4 recess | 109 s | 81 s | 84 s |
 | OP1-3 face finish | 106 s | 142 s | 106 s |
-| OP1-1 adaptive | 113 s | 109 s | 111 s |
-| Whole OP1 pocket side file | 580 s | | **553 s** |
+| OP1-1 adaptive | 113 s | 109 s | 110 s |
+| Whole OP1 pocket side file | 589 s | | **558 s** |
 
 - The path stayed within `P` with `Q0`, also at 150 % feed override, with override changes, feed holds
   and single step.
@@ -457,7 +459,7 @@ install the new build while the machine is idle ([Install](#install)).
 | 6b | **Vibration filter.** Start with `launch-smooth.sh` and the frequency from test 6, its [seven steps](#vibration-filter), then the same square | Ripples gone and a real part is good: you may not need jerk limiting at all, and you keep the build you have |
 | 7 | **Can you see the difference?** Same square with `JERK=100000` and `JERK=60000` | No difference: keep 100 000. Ripples only at 100 000: use 60 000 |
 | 7b | **Short lines.** The OP1-4 recess in the air, `./launch-jerk.sh` and then `CHAIN=30 ./launch-jerk.sh`. Time both, press feed hold a few times | About 20 % faster and no rougher: use `CHAIN=30` from here on. Same time: leave it off |
-| 8 | **A real part** on the values found, next to one cut the old way | Time, corners, walls. Expected from simulation: all 12 operations of the OP1 pocket side file move for 9 min 56 s today and 9 min 40 s with jerk limiting (tool changes not counted). So judge it by the surface |
+| 8 | **A real part** on the values found, next to one cut the old way | Time, corners, walls. Expected from simulation: all 12 operations of the OP1 pocket side file move for 9 min 56 s today 9 min 49 s with jerk limiting and 9 min 18 s with `CHAIN=30` too (tool changes not counted). So judge it by the surface |
 | 8b | **Does it cut to size?** A D6 bore and a 20 mm square, finish pass at F1000 and at F3000, four times: `launch-tpnext.sh`, `TOL=0.001 ./launch-jerk.sh`, `SMOOTH_ALWAYS=1 ./launch-smooth.sh`, and the last one again with `SMOOTH_KEEP=1` in front. Same tool and stock. Measure bore, square and corners | Expected: jerk limiting matches today. The filter makes the F3000 bore 0.044 mm smaller, and with `SMOOTH_KEEP=1` not. If that one also has the smallest ripples, finishing can use the filter too. If jerk limiting is off too, something else than the path is the cause |
 | 9 | **Stops.** In the air at F5000: pause, feed hold, spindle stop, program stop, E-stop, and jogging right after | Jogs work at once, no message you don't know |
 | 10 | **0.25 g, only if you have time left.** `ACC_XY=2450 ./launch-jerk.sh`, 200 mm rapids in X, then Y, with `jump_capture.py` running | Saves 1 second on that whole file, only long rapids get shorter. Highest torque should be near 35 % in X and 50 % in Y. Over 65 %, or a knock: stay at 0.15 g |
