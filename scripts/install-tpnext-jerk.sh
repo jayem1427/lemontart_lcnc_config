@@ -66,10 +66,30 @@ export CPATH="$DEPS/usr/include:$DEPS/usr/include/tcl8.6${CPATH:+:$CPATH}"
 cd "$NEW/src"
 { ./autogen.sh && ./configure "${OPTS[@]}"; } >"$LOG" 2>&1 \
   || { tail -15 "$LOG"; die "configure failed. It usually names a missing package. Full log: $LOG"; }
+# Two more things the old build has fixed by hand, which configure does not redo (2027-01-01):
+#  - rpc/rpc.h is found through CPPFLAGS, so configure never asks pkg-config for libtirpc and
+#    leaves LIBTIRPC_LIBS empty. libnml then links without it (undefined reference to xdr_*).
+#  - AXIS' _togl links -lXmu. This PC has libXmu.so.6 but no libXmu.so ($DEPS has a dangling link).
+if [[ -f "$DEPS/usr/include/tirpc/rpc/rpc.h" ]] && grep -q '^LIBTIRPC_LIBS=[[:space:]]*$' Makefile.inc; then
+  sed -i -e 's|^LIBTIRPC_LIBS=.*|LIBTIRPC_LIBS=-ltirpc|' \
+         -e "s|^LIBTIRPC_CFLAGS=.*|LIBTIRPC_CFLAGS=-I$DEPS/usr/include/tirpc|" Makefile.inc
+fi
+if ! echo 'int main(void){return 0;}' | gcc -x c - -o /dev/null -lXmu 2>/dev/null; then
+  XMU=/usr/lib/x86_64-linux-gnu/libXmu.so.6
+  [[ -e "$XMU" ]] || die "libXmu.so.6 not found (package libxmu6)"
+  mkdir -p "$NEW/mill-devlibs"
+  ln -sfn "$XMU" "$NEW/mill-devlibs/libXmu.so"
+  export LIBRARY_PATH="$NEW/mill-devlibs:$LIBRARY_PATH"
+fi
 
 echo "=== 3/5 build (several minutes) ==="
 make -j"$(nproc)" >>"$LOG" 2>&1 || { grep -iE 'error' "$LOG" | tail -15 || true; die "build failed. Full log: $LOG"; }
 [[ -e "$NEW/rtlib/tpnextmod.so" && -x "$NEW/bin/milltask" ]] || die "the build finished without tpnextmod.so or milltask"
+# After "sudo make setuid" rtapi_app ignores LD_LIBRARY_PATH: every library must be found without it.
+if env -u LD_LIBRARY_PATH ldd "$NEW/bin/rtapi_app" | grep -q 'not found'; then
+  env -u LD_LIBRARY_PATH ldd "$NEW/bin/rtapi_app" | grep 'not found' >&2
+  die "rtapi_app would not find these libraries once it is setuid"
+fi
 
 echo "=== 4/5 drive homing modules ==="
 LINUXCNC_TPNEXT_RIP="$NEW" LINUXCNC_TPNEXT_DEPS="$DEPS" "$HERE/scripts/install-drive-homing.sh" tpnext
