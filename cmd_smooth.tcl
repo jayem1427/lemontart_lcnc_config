@@ -9,7 +9,11 @@
 set hz $::SMOOTH(FREQUENCY)
 set hz2 [expr {[info exists ::SMOOTH(FREQUENCY_2)] ? $::SMOOTH(FREQUENCY_2) : 0}]
 
-loadrt cmdsmooth personality=4
+# With [FOURTH_AXIS] ENABLED = 0 (scripts/no_4th_axis.py) the A signals don't exist: filter X Y Z only.
+set axes {0 x 1 y 2 z 3 a}
+if {[info exists ::FOURTH_AXIS(ENABLED)] && [string trim $::FOURTH_AXIS(ENABLED)] eq "0"} { set axes {0 x 1 y 2 z} }
+
+loadrt cmdsmooth personality=[expr {[llength $axes] / 2}]
 loadrt lut5 names=smooth-latch,smooth-seen
 
 # TWOPASS reads every HAL file twice. The first time it only collects the loadrt lines.
@@ -24,7 +28,7 @@ foreach line [split [hal show thread servo-thread] \n] {
 if {$pos < 2} { error "cmd_smooth.tcl: cia402.0.write-all not found in servo-thread" }
 addf cmdsmooth.0 servo-thread $pos
 
-foreach {n ax} {0 x 1 y 2 z 3 a} {
+foreach {n ax} $axes {
     unlinkp cia402.$n.pos-cmd
     net $ax-pos-float-cmd   => cmdsmooth.0.in-$n
     net $ax-amp-enable      => cmdsmooth.0.enable-$n
@@ -33,7 +37,7 @@ foreach {n ax} {0 x 1 y 2 z 3 a} {
 net j0-homing => cmdsmooth.0.homing-0
 net j1-homing => cmdsmooth.0.homing-1
 net j2-homing => cmdsmooth.0.homing-2
-net j3-homing joint.3.homing => cmdsmooth.0.homing-3
+if {[llength $axes] == 8} { net j3-homing joint.3.homing => cmdsmooth.0.homing-3 }
 
 setp cmdsmooth.0.time1 [expr {1000.0 / $hz}]
 setp cmdsmooth.0.time2 [expr {$hz2 > 0 ? 1000.0 / $hz2 : 0}]

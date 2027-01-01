@@ -97,6 +97,23 @@ DEFAULT_LINEAR_JERK = 30000.0
 To run with jerk limiting on, use `launch-jerk.sh` with its own newer build. See
 [JERK_LIMITING.md](JERK_LIMITING.md).
 
+**What is in that folder on the mill** (read there on 2027-01-01): grandixximo/linuxcnc at
+`491ecb4e7b` (2026-10-12), no changed source files. Our fork keeps that commit as branch
+[`mill-2027-01-01`](https://github.com/jayem1427/linuxcnc/tree/mill-2027-01-01). To rebuild it you also need
+what was added by hand to `src/Makefile.inc` after `configure` (`DEPS` is `~/src/deps-prefix`):
+
+- `CPPFLAGS`: `-I$DEPS/usr/include/tcl8.6`
+- `LDFLAGS`: `-Wl,-rpath-link,$DEPS/usr/lib/x86_64-linux-gnu -Wl,-rpath,$DEPS/usr/lib/x86_64-linux-gnu
+  -Wl,-rpath,<build folder>/lib`. After `sudo make setuid` the program ignores `LD_LIBRARY_PATH`, so the
+  paths have to be built in
+- `LIBTIRPC_CFLAGS=-I$DEPS/usr/include/tirpc` and `LIBTIRPC_LIBS=-ltirpc`
+- its own copy of `libfmt.so.10` in `lib/`
+
+**Known bug in it:** a `G1` followed by a `G1` straight back along the same line turns too early. Simulated:
+1.9 mm short on a 10 mm plunge at F5000, 7.5 mm on an 80 mm X move at F3000. None of the OP1 programs in
+this repo do that. By hand, put `G61` in front or a `G4 P0` between the two. The new build
+([JERK_LIMITING.md](JERK_LIMITING.md)) has the fix.
+
 **On stock LinuxCNC 2.9, just start with `launch.sh`** (Desktop "Launch_Mill").
 Stock cannot load this config as it is:
 

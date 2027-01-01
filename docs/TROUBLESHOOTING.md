@@ -36,6 +36,7 @@ errors.
 | `vibration filter: the filter in ... is an older one` | Close LinuxCNC, run `scripts/install-smoothing.sh` again |
 | `CHAIN needs the short-lines patch` from `launch-jerk.sh` | Run `scripts/install-tpnext-jerk.sh` again, then `sudo make setuid` as it says |
 | The path is off by more than `G64 P` allows | LinuxCNC joined short lines first, which can double it. Write `G64 P0.01 Q0` |
+| The vibration filter never switches on (`cmdsmooth.0.active` stays `FALSE` after `M203 P1`) with the 4th axis off | `cmd_smooth.tcl` from before 2027-01-01 waits for axis 3 for ever. Pull. It now leaves that axis out with `[FOURTH_AXIS] ENABLED = 0` |
 | Bores come out small after `launch-smooth.sh` (D6 at F3000: about 0.04 mm) | The vibration filter was on in a finish pass. Put `M203 P0 Q0.001` before it, and don't cut parts with `SMOOTH_ALWAYS=1`. See [JERK_LIMITING.md](JERK_LIMITING.md#vibration-filter) |
 | `launch-jerk.sh` says "may not run in realtime yet" | `cd ~/src/linuxcnc-tpnext-jerk/src && sudo make setuid`, once after every build |
 | The 3D preview is empty and the log says `get_tool: expected a tool table entry with named fields` | The newer LinuxCNC build asks the preview for tools in another way. `shop_hub/preview_tools.py` handles it; look for "preview tool patch failed" in `~/qtpyvcp.log`. Only the picture is affected |
