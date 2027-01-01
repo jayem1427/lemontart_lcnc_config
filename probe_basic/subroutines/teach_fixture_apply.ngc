@@ -10,6 +10,11 @@ o<teach_fixture_apply> sub
   o120 if [[#[#1] EQ 0] AND [#[#1 + 1] EQ 0] AND [#[#1 + 2] EQ 0]]
     (ABORT, Teach Points: this fixture has not been saved yet)
   o120 endif
-  G10 L2 P0 X#[#1] Y#[#1 + 1] Z#[#1 + 2]
+  (FIX 2026-12-31: the fixture params hold mm)
+  o130 if [#<_metric> EQ 0]
+    (ABORT, Teach Points: fixtures need G21)
+  o130 endif
+  (FIX 2026-12-31: R0 - a rotation left by edge-angle probing would turn the job)
+  G10 L2 P0 X#[#1] Y#[#1 + 1] Z#[#1 + 2] R0
 o<teach_fixture_apply> endsub
 M2

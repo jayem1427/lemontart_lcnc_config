@@ -3,7 +3,7 @@
 [Probe Basic](https://github.com/kcjengr/probe_basic) 0.6.6 is the UI. This
 page covers what's different from a stock install: INI display settings, a
 custom DRO with a **SET Z** shortcut, a tool-change dialog with an **ABORT**
-button, four custom tabs, and a few fixes to Probe Basic's own macros.
+button, five custom tabs, a work offset warning, and a few fixes to Probe Basic's own macros.
 
 ---
 
@@ -17,6 +17,9 @@ button, four custom tabs, and a few fixes to Probe Basic's own macros.
 | `ATC_TAB_DISPLAY` | `0` | Hides the ATC tab. `[ATC] POCKETS = 1` is still set because Probe Basic's macros read it |
 | `MAX_FEED_OVERRIDE` | `2.5` | 250 % instead of 200 % |
 | `USER_TABS_PATH` | `probe_basic/user_tabs/` | Custom tabs |
+| `HIDE_TABS` | `SETTINGS, STATUS, LASER SETTER, USER` | Not a Probe Basic setting: the TEACH POINTS tab (`user_tabs/shop_hub/`) reads it and hides those main tabs to make room on the tab bar. Hidden, not deleted (the tab is still built). Use the tab's text as shown; delete a name and restart to get it back |
+| `PARK_AFTER_HOME` | `0` | Not a Probe Basic setting: [park after REF ALL](#park-after-home) (`1` = on). Ships off |
+| `WCS_GUARD` | `1` | Not a Probe Basic setting: turns the [WCS guard](#wcs-guard) banner on (`1`) or off (`0`). Restart Probe Basic after changing it |
 | `CONFIG_FILE` | `probe_basic/custom_config.yml` | Swaps in the custom tool-change dialog |
 
 `[TRAJ] AXES = 4` is required too. Probe Basic's go-to-zero / go-to-home
@@ -98,13 +101,19 @@ changes in postgui HAL. Behaviour around it: [TOOL_CHANGE.md](TOOL_CHANGE.md).
 | Logging | `probe_basic/user_tabs/signal_monitor/` | [SIGNAL_LOGGING.md](SIGNAL_LOGGING.md) |
 | Laser Setter | `probe_basic/user_tabs/laser_setter/` | [LASER_TOOL_SETTER.md](LASER_TOOL_SETTER.md) |
 | MQL | `probe_basic/user_tabs/mql_control/` | [COOLANT.md](COOLANT.md#the-mql-tab) |
+| Vise Stop | `probe_basic/user_tabs/vise_stop/` | [VISE_STOP.md](VISE_STOP.md) |
+| More (hub) | `probe_basic/user_tabs/shop_hub/` | [below](#more-tabs-the-more-hub) |
+| Teach Points (inside More) | `probe_basic/hub_tabs/teach_points/` | [TEACH_POINTS.md](TEACH_POINTS.md) |
 
 `template_main/` and `template_sidebar/` are Probe Basic's empty templates.
 
 **Probe Basic loads every folder in `user_tabs/`**, and crashes at startup if
 a folder doesn't contain `<name>/<name>.py`. That happens after switching git
 branches: a tab that exists on one branch leaves a folder with only
-`__pycache__` behind. Delete those folders.
+`__pycache__` behind. Both launchers now run `scripts/clean_stale_tabs.sh`
+first, which deletes such folders (only when nothing but `__pycache__` is in
+them) and warns about any other folder that is missing its `.py`. If you start
+LinuxCNC some other way, run the script by hand or delete those folders.
 
 ```bash
 ls probe_basic/user_tabs/*/   # every folder should have its matching .py
@@ -112,6 +121,201 @@ ls probe_basic/user_tabs/*/   # every folder should have its matching .py
 
 To add a tab to another machine, copy its folder into your `USER_TABS_PATH`
 and restart. Each tab's page lists the HAL and files it depends on.
+
+### More tabs: the MORE hub
+
+Probe Basic's tab bar is full: tabs past the right edge just aren't shown (that's
+how the MQL tab "vanished" on 2026-11-29; `HIDE_TABS` above makes room). The hub
+tab (`user_tabs/shop_hub/`, shown as **TEACH POINTS** since 2026-11-29, called MORE below) holds
+any number of extra tabs behind a row of buttons along its top. A tab goes
+into MORE by living in `probe_basic/hub_tabs/` instead of `user_tabs/`. The
+folder layout is the same (`<name>/<name>.py`, `class UserTab`), so moving one
+is a single command and no code change:
+
+```bash
+git mv probe_basic/user_tabs/<name> probe_basic/hub_tabs/<name>    # into MORE
+git mv probe_basic/hub_tabs/<name> probe_basic/user_tabs/<name>    # back out
+```
+
+| | Top-level tab (`user_tabs/`) | Inside MORE (`hub_tabs/`) |
+|---|---|---|
+| Reach | One press | Two presses (MORE remembers the last page) |
+| Room | 1645 x 619 | About 40 px less height (the button row) |
+| Built | At startup | The first time it is shown |
+| If it fails to load | **Probe Basic does not start** | Its page shows the error, everything else works |
+| Leftover `__pycache__` folder after a branch switch | Crashes Probe Basic | Ignored |
+
+Keep the tabs you use while cutting (MQL, Vise Stop) at the top level. Setup
+and reference pages (Teach Points, Camera Probe calibration, Logging) suit
+MORE. Tabs with a fixed-size layout tuned to 619 px (the MQL tab) will clip
+inside MORE unless their layout is loosened first.
+
+Button order: `probe_basic/hub_tabs/order.txt`, one folder name per line.
+Anything not listed follows alphabetically.
+
+To remove the hub: move the hosted folders back to `user_tabs/` and delete
+`user_tabs/shop_hub/` and `hub_tabs/`.
+
+### Regenerating the README screenshots
+
+The tab screenshots in `docs/assets/readme/` are rendered offscreen from the
+real `UserTab` classes, on any PC (no LinuxCNC needed):
+
+```bash
+pip install PyQt5 pyqtgraph numpy qtpy
+QT_QPA_PLATFORM=offscreen python3 scripts/render_readme_screens.py   # --only tab_mql ... for some
+```
+
+`scripts/_render_stubs.py` stands in for `linuxcnc`, `hal`, `qtpyvcp` and the
+drives: machine on, homed, idle, T3 loaded; SDO reads answered from the X/Y
+presets in `config/tuning/presets/`; plots fed from `logs/tuning/one_click/20261127_233356_X/`
+and a `logs/signals/` Reducer run. Every subprocess (`ethercat`, `halcmd setp`,
+`sudo`) is refused and every write into the repo goes to a temp folder, so
+`linuxcnc.var`, `coolant_tools.ini` and the presets are never touched. The font
+is `scripts/fonts/BebasKai.ttf` (SIL OFL, from dharmatype/Bebas-Kai; it registers
+as "Bebas Kai", so the script maps the QSS's `BebasKai` to it). On the FFT
+shot the script puts the header chip and resonance text back to their
+pre-ANALYZE state after ANALYZE, so the verdict isn't shown. Re-run after
+changing a tab; never edit the PNGs by hand.
+
+---
+
+## WCS guard
+
+**Checked on the machine 2026-12-24:** loading a program with the wrong work
+offset active raised the banner as intended.
+
+A big banner over the main screen when the loaded program's work offset
+(G54-G59.3) needs a second look (issue #81). A program that contains `G54`
+switches the machine to G54 by itself, so what actually cuts in the wrong place
+is an offset with the wrong **values**, or a program with no offset at all. The
+banner therefore always lists the offsets the program uses with their X Y Z.
+
+| Banner | When |
+|--------|------|
+| **Red, flashing**: NO WORK OFFSET IN PROGRAM | No G54-G59 in the file: it runs in whatever is active (shown with its values) |
+| **Red, flashing**: G56 NOT SET | An offset the program uses is all zeros |
+| **Red, steady**: PROGRAM SWITCHES TO G54, "You are in G55. Did you probe / set the right one?" | The program starts in another offset than the active one |
+| Amber: PROGRAM USES 2 WORK OFFSETS | Several offsets in the file and the first one is active |
+
+- **Values:** the active offset is read live from `linuxcnc.stat`; the others
+  from `linuxcnc.var` every 2 s. LinuxCNC only writes that file on an interpreter
+  sync (mode change, abort, exit), so a value set a moment ago can lag until then.
+  An offset missing from the file shows "values unknown" and is not treated as unset.
+- **When it checks:** when a file is loaded or reloaded (a re-posted file is
+  picked up by its new timestamp), and four times a second against the active
+  offset, so MDI `G55`, probing or Teach Points SET clear or raise it at once.
+- **Hidden while a program or MDI runs** (or is paused).
+- **Quiet after the program ends.** M2/M30 always put LinuxCNC back in G54
+  (standard LinuxCNC), which used to raise "PROGRAM SWITCHES TO G55" after every
+  G55 job. Once the loaded program has run in Auto, that G54 no longer counts as
+  a mismatch; loading another file or a re-post re-arms it, and so does any
+  other offset (`REVERT: IGNORE M30 G54` in `wcs_guard.py`, 2026-12-27).
+- **Tap the banner to hide it.** It comes back when the file, the active offset
+  or the warning itself changes (e.g. an offset re-probed).
+- **What counts:** G54-G59, G59.1, G59.2, G59.3 words. Comments `( )` and `;`,
+  `o<name>` / `#<name>` names, G54.1 and values like `X54` don't. Offsets set
+  inside a called subroutine file aren't seen.
+- **Not done:** no Cycle Start confirmation; it only warns. If the file
+  changes on disk (Syncthing) without a reload, the banner describes the new
+  file while LinuxCNC still has the old one.
+- **Code:** `probe_basic/wcs_guard/` (`wcs_scan.py` does the scan, the
+  `linuxcnc.var` read and the verdict; `wcs_guard.py` the banner). The TEACH
+  POINTS tab (`user_tabs/shop_hub/shop_hub.py`, `REVERT: WCS GUARD`) starts it,
+  because every folder in `user_tabs/` becomes a tab.
+- **SCREEN SHOWS G55, G-CODE USES G54** (flashing red, 2026-12-31): after an
+  E-stop or drive fault near the end of a G55 job, LinuxCNC has already read the
+  `M30` that goes back to G54, but the DRO still shows G55. MDI moves, probing and
+  zeroing would then use G54. Type the offset you want in MDI and the banner goes.
+  STOP does not cause this. (`REVERT: STALE WCS`)
+- **Off:** `[DISPLAY] WCS_GUARD = 0`, or delete the `REVERT: WCS GUARD`
+  blocks in `shop_hub.py`.
+- **Tests:** `python3 probe_basic/wcs_guard/test_wcs_scan.py` (no LinuxCNC or
+  Qt needed).
+
+
+## Park after home
+
+With `[DISPLAY] PARK_AFTER_HOME = 1`, the machine parks by itself after REF ALL
+(issue #83): Z to the top, then X Y to JOB PARK, using `o<park_after_job>`. It
+**ships off**, because it moves the machine unasked. Try it once with a hand on
+the E-stop.
+
+- Only when X, Y and Z were all homed in one go. Homing one axis again never
+  parks.
+- Only from Manual, machine on, nothing running, within 3 s of the last axis
+  finishing. Miss that and nothing happens.
+- The macro's own guards apply: Y below 5, soft limits, `#5595 = 0`.
+- Code: `probe_basic/park_after_home/`, started by `user_tabs/shop_hub/`
+  (`REVERT: PARK AFTER HOME`). Off: set `0` and restart Probe Basic.
+
+---
+
+## Teach Points checks
+
+GO TO, SAVE, SET and TEACH read fresh values first, check again after the
+dialog, and refuse in G20. They report success only if the values changed. Full
+list in [TEACH_POINTS.md](TEACH_POINTS.md).
+
+## Manual mode comes back
+
+The MQL, Vise Stop, Vise Zero, Teach Points, Laser Setter and Servo Tuning tabs
+send commands through MDI. If the machine was in Manual before, it goes back to
+Manual when the move has really finished, so the jog buttons keep working
+(issue #78). `probe_basic/python/mdi_mode.py`; off with `RESTORE = False`
+there.
+
+- MQL refuses while an axis is moving (BLOCKED: MACHINE MOVING).
+- The ABORT button of the tool-change dialog is not covered. If jogging is dead
+  after it, press Manual.
+
+---
+
+## Probing: what the macros refuse
+
+All checks happen before anything moves.
+
+| Refused | Which macros | What to do |
+|---------|--------------|------------|
+| Machine in G20 | Every probe button | `G21` |
+| Active work offset rotated (R not 0), unless PROBE POSITION ONLY is on | Everything that writes X or Y: side, corner, boss, pocket, ridge, valley, calibration | `G10 L2 P0 R0` |
+| EDGE WIDTH 0 or less | The edge-angle macros | Set EDGE WIDTH |
+| Calibration diameter or width 0 or less | The calibration macros | Set it |
+
+- **The stored calibration (`#3032` = 0.0343) stays valid for a normal probe**,
+  one that triggers slightly late: the old and new formulas give the same number.
+  The old one only dropped a minus sign, which matters if the tip acts larger
+  than its diameter in the tool table. To check, probe a part you have miked with
+  PROBE POSITION ONLY on: with the wrong sign a boss reads about 0.14 mm too big
+  and a bore 0.14 mm too small. Centers, Z and the tool setter are not affected.
+- `#3032` can now be negative. `custom_config.yml` sets `min_value: -1000` for
+  that field, or Probe Basic would turn a negative value into 0.
+- `#3032` is written only when a calibration finishes. A failed or aborted run
+  keeps the old value.
+- Edge angle: the zero on the axis along the edge now lands on the start point
+  (the current offset is added). In PROBE POSITION ONLY mode the rotation is
+  left alone and the angle shown is relative to it.
+
+---
+
+## Remote load
+
+`scripts/pb_load.py "<file>.ngc"` loads a G-code file into the running Probe
+Basic **the same way its file browser does** (qtpyvcp `program_actions.load`),
+so the program name, text and backplot on screen show what will run. Added
+2026-12-24 after a file opened from a script with `linuxcnc.command().program_open()`
+was loaded in the task while the screen still showed the old program.
+
+- **How:** the script writes `probe_basic/remote_load/.load_request.json`; the
+  watcher inside Probe Basic (`probe_basic/remote_load/remote_load.py`, started by
+  the TEACH POINTS tab, `REVERT: REMOTE LOAD` in `user_tabs/shop_hub/shop_hub.py`)
+  checks it twice a second, loads the file and writes `.load_result.json`. The
+  script prints `LOADED:` / `REFUSED: <why>` / `NO ANSWER`.
+- **Refuses** while a program runs, is paused or MDI is busy; files that don't
+  exist, aren't `.ngc`/`.nc`/`.tap`, or are outside `[DISPLAY]PROGRAM_PREFIX`
+  (`nc_files/`). It never starts a program: Cycle Start stays manual.
+- **Off:** `[DISPLAY] REMOTE_LOAD = 0` (restart Probe Basic), or delete the
+  `REVERT: REMOTE LOAD` blocks. Needs a Probe Basic restart after it's added.
 
 ---
 
@@ -123,9 +327,11 @@ machine-specific fixes. Re-apply them if you merge in a newer Probe Basic:
 - **Pocket / valley / calibration probe feed.** Several `probe_*.ngc` files
   passed `[3017]` (a literal 3017 mm/min) instead of `[#3017]` (the traverse
   feed parameter). Fixed here.
-- **`probe_spindle_nose.ngc`** refuses to run with the touch probe loaded.
-  HAL routes the probe input to the touch probe in that state, so a setter
-  probe would never trip and Z would crash.
+- **`probe_spindle_nose.ngc`** refuses to run with any tool loaded (it needs
+  an empty collet, T0). With the touch probe loaded, HAL routes the probe input
+  to the probe, so a setter probe would never trip and Z would crash.
+- **Probe macros** refuse G20, a rotated work offset and zero widths. See
+  [Probing](#probing-what-the-macros-refuse).
 - **`tool_touch_off.ngc`** has many changes. See
   [TOOL_CHANGE.md](TOOL_CHANGE.md#how-the-length-is-calculated).
 
@@ -134,7 +340,7 @@ machine-specific fixes. Re-apply them if you merge in a newer Probe Basic:
 ## Upgrading Probe Basic
 
 1. Compare your INI with the new `pb_required_ini_settings.ini`.
-2. Keep: `SUBROUTINE_PATH`, `REMAP=M600/M201/M202`, `TOOL_CHANGE_*`,
+2. Keep: `SUBROUTINE_PATH`, `REMAP=M600/M201/M202/M203`, `TOOL_CHANGE_*`,
    `ON_ABORT_COMMAND`, `USER_DROS_PATH`, `USER_TABS_PATH`, `CONFIG_FILE`.
 3. Merge `probe_basic_postgui.hal` by hand. Keep the spindle and probe
    differences above.

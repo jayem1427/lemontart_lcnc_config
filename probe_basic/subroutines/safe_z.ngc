@@ -1,0 +1,7 @@
+o<safe_z> sub
+(Z to machine zero, the top. The pendant Safe-Z button calls this.)
+  o<require_homed_mm> call
+  G90
+  G53 G0 Z0
+o<safe_z> endsub
+M2

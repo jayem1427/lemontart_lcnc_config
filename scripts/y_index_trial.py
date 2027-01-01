@@ -6,10 +6,11 @@ which index it took by creeping back to the home switch.
 
 Guard (machine OFF at once): any axis' drive following error > GUARD counts,
 Y moving > 1.5 mm away from its switch before reaching it, or no finish in 60 s.
+A timeout, Ctrl+C, an error or no samples also turn the machine OFF.
 Prints one RESULT line. Used 2026-11-28 to find why Y took the index one screw
 turn late (docs/DRIVE_HOMING.md).
 """
-import os, subprocess, sys, threading, time
+import atexit, os, signal, subprocess, sys, threading, time
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "probe_basic", "python"))
 import linuxcnc, rt_capture
@@ -36,17 +37,24 @@ if any(hc("getp", "joint.%d.cia-peer-abort" % j) == "TRUE" for j in range(4)): s
 stream = rt_capture.RtStream(seconds=120.0)
 stream.start()
 stop = threading.Event()
-def guard():
-    while not stop.is_set():
-        try:
-            row = stream._rows[-1]
-            for k, name in ((0, "X"), (4, "Y"), (8, "Z")):
-                if abs(row[k]) > GUARD: off("%s drive following error %.0f counts" % (name, row[k]))
-        except IndexError:
-            pass
-        time.sleep(0.004)
-threading.Thread(target=guard, daemon=True).start()
+# FIX 2026-12-31: no samples = blind guard: don't start, and machine off if they stop.
 time.sleep(0.4)
+if not stream._rows:
+    sys.exit("no samples from sampler.0, the guard would be blind")
+def guard():
+    newest, seen_at = None, time.monotonic()
+    while not stop.is_set():
+        row = stream._rows[-1]
+        if row is not newest: newest, seen_at = row, time.monotonic()
+        elif time.monotonic() - seen_at > 0.2: off("no samples from sampler.0 for 0.2 s")
+        for k, name in ((0, "X"), (4, "Y"), (8, "Z")):
+            if abs(row[k]) > GUARD: off("%s drive following error %.0f counts" % (name, row[k]))
+        time.sleep(0.004)
+# FIX 2026-12-31: Ctrl+C, a closed terminal or an error must not leave it moving unguarded.
+# The normal end is os._exit, which skips this.
+for sig in (signal.SIGTERM, signal.SIGHUP): signal.signal(sig, signal.default_int_handler)
+atexit.register(off, "script stopped before it finished")
+threading.Thread(target=guard, daemon=True).start()
 
 def wait_idle(timeout=30):
     t = time.time()
@@ -91,9 +99,12 @@ if homed and not trip:
         if s.task_state != linuxcnc.STATE_ON or trip: break
         if sw(): edge = s.joint_actual_position[1]; c.abort(); break
         if s.inpos and s.interp_state == linuxcnc.INTERP_IDLE and time.time() - t > 0.5: break
+    else:
+        off("creep to the switch did not finish in 15 s")
     c.wait_complete(); time.sleep(0.3)
     if not trip:
-        c.mode(linuxcnc.MODE_MDI); c.wait_complete(); c.mdi("G53 G0 Y10"); c.wait_complete(20); wait_idle()
+        c.mode(linuxcnc.MODE_MDI); c.wait_complete(); c.mdi("G53 G0 Y10"); c.wait_complete(20)
+        if not wait_idle(): off("return to Y10 did not finish")
 stop.set(); ov = stream.overruns(); stream.stop()
 s.poll()
 turns = None if edge is None else round((edge - EDGE_OK) / 10.0)

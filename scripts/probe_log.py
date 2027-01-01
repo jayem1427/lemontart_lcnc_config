@@ -3,8 +3,8 @@
 
 Probe Basic writes its probing results straight into the work offset and keeps
 no history, so repeated runs can't be compared afterwards. This runs all the
-time: custom.hal starts it with LinuxCNC (REVERT: PROBE LOG) and it exits when
-LinuxCNC does. By hand:
+time: custom.hal starts it with LinuxCNC (REVERT: PROBE LOG) as the HAL component
+probe-log, so "halcmd unload all" at shutdown ends it. By hand:
 
     source ~/src/linuxcnc-tpnext/scripts/rip-environment
     python3 scripts/probe_log.py --show          # summarize today's log
@@ -26,6 +26,7 @@ import datetime
 import glob
 import os
 import re
+import signal
 import statistics
 import sys
 import time
@@ -77,6 +78,21 @@ def connect(timeout=60.0):
 
 
 def run():
+    # FIX 2026-12-31: poll() never fails once task has exited, so be a HAL component:
+    # LinuxCNC's "halcmd unload all" then sends SIGTERM. ready() first: HAL files load before task.
+    import hal
+    comp = hal.component("probe-log")
+    comp.ready()
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        log_loop()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        comp.exit()
+
+
+def log_loop():
     os.makedirs(OUT_DIR, exist_ok=True)
     path = os.path.join(OUT_DIR, datetime.date.today().isoformat() + "_probe.csv")
     s = connect()

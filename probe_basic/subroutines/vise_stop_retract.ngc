@@ -2,6 +2,9 @@
 (Z only - never move XY while the pin is beside the part.  See docs/VISE_STOP.md)
 
 o<vise_stop_retract> sub
+  (FIX 2026-12-31: unhomed, G53 Z0 can be a long rapid DOWN; G53 is an error in G91)
+  o<require_homed_mm> call
+  G90
   G53 G0 Z0
 o<vise_stop_retract> endsub
 

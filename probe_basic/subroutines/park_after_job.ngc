@@ -6,8 +6,8 @@ o<park_after_job> sub
 (  #5593 #5594 if taught - Teach Points: JOB PARK, TEACH HERE -)
 (  otherwise the INI park position [JOINT_0]HOME / [JOINT_1]HOME.)
 (  #5595 = 0 turns the XY move off: Z up only.)
-(Never parks Y below 5: below Y 4.7 the Y home switch holds the shared Y/Z)
-(home bus closed, and the next Z switch home would miss its switch.)
+(Never parks Y below 5: that sits on the Y home switch, and a Y drive home)
+(started there is aborted.)
 (Not called on Stop/abort: no motion in on_abort, see CLAUDE.md rule 5.)
   o100 if [#<_task> EQ 0]
     o<park_after_job> return
@@ -15,6 +15,8 @@ o<park_after_job> sub
   M5
   M9
   G90
+  (FIX 2026-12-31: no G53 move unhomed or in inches)
+  o<require_homed_mm> call
   G53 G0 Z0
   o110 if [#5595 EQ 0]
     o<park_after_job> return
@@ -26,7 +28,7 @@ o<park_after_job> sub
     #<y> = #<_ini[joint_1]home>
   o120 endif
   o130 if [#<y> LT 5]
-    (MSG, Park after job: Y park below 5 would hold the home bus closed - XY park skipped)
+    (MSG, Park after job: Y park below 5 would sit on the Y home switch - XY park skipped)
     o<park_after_job> return
   o130 endif
   o140 if [[#<x> LT #<_ini[axis_x]min_limit>] OR [#<x> GT #<_ini[axis_x]max_limit>] OR [#<y> LT #<_ini[axis_y]min_limit>] OR [#<y> GT #<_ini[axis_y]max_limit>]]

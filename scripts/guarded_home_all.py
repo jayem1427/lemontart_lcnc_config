@@ -13,9 +13,11 @@ sampler.0 (rt_capture.RtStream) and trips on either of:
   - size: |following error| above HARD_LIMIT counts.
 It reacts in tens of ms. It is NOT a safety function; it exists because the
 2026-11-28 vibration (docs/DRIVE_HOMING.md) gave no drive fault at all.
-Also refuses to start if any joint is in abort recovery.
+Also refuses to start if any joint is in abort recovery, or if the capture
+delivers no samples. A timeout, Ctrl+C or a stalled capture turns the machine OFF.
 """
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -31,6 +33,7 @@ OSC_AMP = 150          # counts (11 um on X/Y/Z)
 OSC_REVERSALS = 6      # alternating crossings in 100 ms = 30 Hz or faster
 HARD_LIMIT = 3000      # counts (0.23 mm on X/Y/Z); the drives fault at 6554 after 250 ms
 WINDOW = 100           # servo cycles
+NO_SAMPLE_S = 0.2      # no new row for this long = the guard is blind
 
 
 def hc(*a):
@@ -74,11 +77,28 @@ def main():
 
     stream = rt_capture.RtStream(seconds=180.0)
     stream.start()
+    # FIX 2026-12-31: a guard with no samples can never trip, so don't home without them.
+    wait = time.monotonic()
+    while len(stream._rows) < WINDOW and time.monotonic() - wait < 2.0:
+        time.sleep(0.05)
+    if len(stream._rows) < WINDOW:
+        stream.stop()
+        print("NOT RUNNING:\n  no samples from sampler.0, the guard would be blind")
+        return 2
+    for sig in (signal.SIGTERM, signal.SIGHUP):   # closed terminal: same as Ctrl+C
+        signal.signal(sig, signal.default_int_handler)
     stop, trip = threading.Event(), []
     peak = {a: 0.0 for a, _ in AXES}
 
     def guard():
+        newest, seen_at = None, time.monotonic()
         while not stop.is_set():
+            if stream._rows[-1] is not newest:
+                newest, seen_at = stream._rows[-1], time.monotonic()
+            elif time.monotonic() - seen_at > NO_SAMPLE_S and not trip:
+                trip.append("no samples from sampler.0 for %.1f s" % NO_SAMPLE_S)
+                c.state(linuxcnc.STATE_OFF)
+                print("GUARD -> MACHINE OFF: " + trip[0], flush=True)
             rows = list(stream._rows)[-WINDOW:]
             for name, k in AXES[:3]:          # A is a bare motor with a 10 deg window
                 vals = [r[k] for r in rows]
@@ -97,27 +117,36 @@ def main():
                     print("GUARD -> MACHINE OFF: " + why, flush=True)
             time.sleep(0.005)
 
-    threading.Thread(target=guard, daemon=True).start()
+    watcher = threading.Thread(target=guard, daemon=True)
+    watcher.start()
     time.sleep(0.5)
-    c.mode(linuxcnc.MODE_MANUAL)
-    c.wait_complete()
-    c.teleop_enable(0)
-    c.wait_complete()
-    t0 = time.monotonic()
-    c.home(-1)
     done = False
-    while time.monotonic() - t0 < 150:
-        s.poll()
-        if trip or s.task_state != linuxcnc.STATE_ON:
-            break
-        if all(s.homed[:4]) and not any(j["homing"] for j in s.joint[:4]) and time.monotonic() - t0 > 2:
-            done = True
-            break
-        time.sleep(0.05)
-    time.sleep(0.5)
+    t0 = time.monotonic()
+    try:
+        c.mode(linuxcnc.MODE_MANUAL)
+        c.wait_complete()
+        c.teleop_enable(0)
+        c.wait_complete()
+        t0 = time.monotonic()
+        c.home(-1)
+        while time.monotonic() - t0 < 150:
+            s.poll()
+            if trip or s.task_state != linuxcnc.STATE_ON or not watcher.is_alive():
+                break
+            if all(s.homed[:4]) and not any(j["homing"] for j in s.joint[:4]) and time.monotonic() - t0 > 2:
+                done = True
+                break
+            time.sleep(0.05)
+        time.sleep(0.5)
+    finally:
+        # FIX 2026-12-31: never leave homing running after the guard is gone.
+        if not done or trip:
+            c.state(linuxcnc.STATE_OFF)
+            print("MACHINE OFF: homing did not finish under the guard", flush=True)
     stop.set()
     ov = stream.overruns()
     stream.stop()
+    time.sleep(0.2)
     s.poll()
     print("RESULT: %s in %.1f s | homed %s | machine %s | peak drive following error (counts) %s | guard: %s | overruns %d" % (
         "ALL HOMED" if done else "NOT FINISHED", time.monotonic() - t0, [bool(x) for x in s.homed[:4]],

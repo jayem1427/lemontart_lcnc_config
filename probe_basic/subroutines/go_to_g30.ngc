@@ -4,7 +4,7 @@ o<go_to_g30> sub
 ; of a job parks at (park_after_job.ngc). Not taught (both 0): the INI park,
 ; [JOINT_0]HOME / [JOINT_1]HOME. Spindle and coolant off first (M5 M9). Unlike
 ; the end-of-job park it ignores #5595 (that switch is for jobs). GitHub issue #80.
-; Refuses Y below 5 (Y home switch holds the shared Y/Z home bus closed) and
+; Refuses Y below 5 (that sits on the Y home switch, and a Y drive home started there is aborted) and
 ; anything outside the soft limits: then it only lifts Z and says why.
 
 ; No M73 here: it would restore the spindle and coolant state at endsub and
@@ -16,6 +16,8 @@ G90
 ; lines under OLD below.
 M5
 M9
+; FIX 2026-12-31: no G53 move unhomed or in inches
+o<require_homed_mm> call
 G53 G0 Z0
 #<x> = #5593
 #<y> = #5594
@@ -24,7 +26,7 @@ o100 if [[#<x> EQ 0] AND [#<y> EQ 0]]
   #<y> = #<_ini[joint_1]home>
 o100 endif
 o110 if [#<y> LT 5]
-  (MSG, Park: Y park below 5 would hold the home bus closed - XY move skipped)
+  (MSG, Park: Y park below 5 would sit on the Y home switch - XY move skipped)
   o<go_to_g30> return
 o110 endif
 o120 if [[#<x> LT #<_ini[axis_x]min_limit>] OR [#<x> GT #<_ini[axis_x]max_limit>] OR [#<y> LT #<_ini[axis_y]min_limit>] OR [#<y> GT #<_ini[axis_y]max_limit>]]
@@ -34,7 +36,7 @@ o120 endif
 G53 G0 X#<x> Y#<y>
 ; ---- END REVERT: GO TO G30 = PARK ----
 
-; OLD (until 2026-12-23): tool-load / collet-change position, same as M600's park
+; OLD (until 2026-12-23, keep the require_homed_mm call above it): tool-load / collet-change position, same as M600's park
 ; (moved to X289.5 Y29.1388 on 2026-12-23).
 ; G53 G0 Z0
 ; G53 G0 X289.5 Y29.1388

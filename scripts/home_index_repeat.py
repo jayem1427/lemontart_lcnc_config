@@ -23,7 +23,9 @@ Run on the SWITCH-homing config with the machine on and homed:
 
 Motion it commands: the axis's normal home, then G53 G1 12 mm away from the
 switch at F300 and a G53 G0 back. Z moves DOWN 12 mm from its home at the top,
-never above G53 Z0. Nothing is written to the drive except 0x60B8, which is
+never above G53 Z0. X and Y refuse to start unless Z is at the top (above -1 mm)
+or the axis is already at its home, because that first move is a rapid. A timeout
+or Ctrl+C turns the machine OFF. Nothing is written to the drive except 0x60B8, which is
 set back to 0.
 """
 import argparse
@@ -84,7 +86,7 @@ class Axis:
             if cond(self.s):
                 return
             time.sleep(0.05)
-        raise RuntimeError("timeout waiting for " + what)
+        raise TimeoutError("timeout waiting for " + what)
 
     def settle(self):
         self.wait(lambda s: s.inpos and s.interp_state == linuxcnc.INTERP_IDLE, 60, "motion to finish")
@@ -146,6 +148,10 @@ def main():
         print("note: not every axis is homed; only %s moves, so that is fine" % a.axis)
     if s.spindle[0]["enabled"]:
         problems.append("spindle is on")
+    # FIX 2026-12-31: the run starts with a full-speed G53 G0 to home at the current Z.
+    z_top = s.homed[2] and s.joint_actual_position[2] > -1.0
+    if not (z_top or abs(s.joint_actual_position[ax.n] - home) <= 1.0):
+        problems.append("raise Z to the top (above G53 Z-1), or jog %s to its home %g, first" % (a.axis, home))
     if not lo <= far <= hi:
         problems.append("sweep end %.1f is outside the soft limits %g..%g" % (far, lo, hi))
     if a.axis == "Z" and max(home, far) > 0.001:
@@ -205,8 +211,12 @@ def main():
             print("%2d  clearance %.4f mm   index at G53 %.4f   residue %6d   raw@home %d" % (
                 i, row["clearance_mm"], take, row["residue_counts"], raw0), flush=True)
             ax.mdi("G53 G0 %s%.4f" % (a.axis, home))
-    except (RuntimeError, KeyboardInterrupt) as exc:
+    except RuntimeError as exc:
         print("STOPPED: %s" % exc)
+    except (TimeoutError, KeyboardInterrupt) as exc:
+        # FIX 2026-12-31: a move or a home may still be running: stop it.
+        ax.c.state(linuxcnc.STATE_OFF)
+        print("STOPPED, MACHINE OFF: %s" % (str(exc) or "Ctrl+C"))
     finally:
         try:
             ax.down(0x60B8, 0)

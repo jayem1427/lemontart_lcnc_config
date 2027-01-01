@@ -37,6 +37,18 @@ _spec = importlib.util.spec_from_file_location("shop_hub_loader", os.path.join(H
 hub_loader = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(hub_loader)
 
+# START REVERT: PREVIEW TOOLS (2027-01-01). 3D preview on the newer planner build.
+try:
+    _spec = importlib.util.spec_from_file_location("shop_hub_preview_tools",
+                                                   os.path.join(HERE, "preview_tools.py"))
+    _preview_tools = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_preview_tools)
+    if _preview_tools.install():
+        LOG.info("shop_hub: 3D preview tool lookup adapted to this LinuxCNC build")
+except Exception as exc:            # the preview must never stop Probe Basic from starting
+    LOG.warning("shop_hub: preview tool patch failed: %s", exc)
+# END REVERT: PREVIEW TOOLS
+
 
 class UserTab(QWidget):
     def __init__(self, parent=None):
@@ -96,6 +108,9 @@ class UserTab(QWidget):
         # START REVERT: HOME PROMPT (2026-12-27) - YES/NO "home the machine?" at machine on, probe_basic/home_prompt/
         QTimer.singleShot(0, self._start_home_prompt)
         # END REVERT: HOME PROMPT
+        # START REVERT: PARK AFTER HOME (issue #83) - probe_basic/park_after_home/
+        QTimer.singleShot(0, self._start_park_after_home)
+        # END REVERT: PARK AFTER HOME
 
     # START REVERT: HOME PROMPT (2026-12-27)
     def _start_home_prompt(self):
@@ -109,6 +124,19 @@ class UserTab(QWidget):
         except Exception as exc:
             LOG.warning("HOME PROMPT: not started: %s", exc)
     # END REVERT: HOME PROMPT
+
+    # START REVERT: PARK AFTER HOME (issue #83)
+    def _start_park_after_home(self):
+        """Load probe_basic/park_after_home/park_after_home.py. Off unless [DISPLAY]PARK_AFTER_HOME = 1."""
+        try:
+            path = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir, "park_after_home", "park_after_home.py"))
+            spec = importlib.util.spec_from_file_location("park_after_home", path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            self._park_after_home = mod.install(self)
+        except Exception as exc:
+            LOG.warning("PARK AFTER HOME: not started: %s", exc)
+    # END REVERT: PARK AFTER HOME
 
     # START REVERT: REMOTE LOAD (2026-12-24)
     def _start_remote_load(self):

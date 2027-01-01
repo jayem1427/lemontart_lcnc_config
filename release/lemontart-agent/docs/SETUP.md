@@ -21,7 +21,7 @@ This is what the mill runs today. Matching it closely saves a lot of grief.
 | Kernel | 6.12 PREEMPT_RT (`linux-image-rt-amd64`) | Debian |
 | LinuxCNC | 2.9.8, `linuxcnc-uspace` | LinuxCNC apt repo (`trixie base 2.9-uspace`) |
 | EtherCAT master | IgH 1.6.8 (`ethercat-master`, `ethercat-dkms`) | EtherLab repo on openSUSE Build Service |
-| LinuxCNC EtherCAT driver | linuxcnc-ethercat v1.41+ | Built from source ([GitHub](https://github.com/linuxcnc-ethercat/linuxcnc-ethercat)) |
+| LinuxCNC EtherCAT driver | linuxcnc-ethercat v1.41+ (**v1.49.0+ on branch `dev-drive-homing`**) | Built from source ([GitHub](https://github.com/linuxcnc-ethercat/linuxcnc-ethercat)) |
 | UI | Probe Basic 0.6.6, QtPyVCP 5.1.0 | QtPyVCP apt repo |
 | Extras | `python3-pyqtgraph`, `python3-numpy`, `mpg123` | Debian |
 
@@ -37,10 +37,18 @@ This is what the mill runs today. Matching it closely saves a lot of grief.
 
    ```bash
    MASTER0_DEVICE="aa:bb:cc:dd:ee:ff"   # MAC of the NIC the drives plug into (ip link)
-   DEVICE_MODULES="generic"
+   DEVICE_MODULES="generic"             # start here; see "Native driver" below
    ```
 
    Use a NIC dedicated to EtherCAT. Start it with `sudo systemctl enable --now ethercat`.
+   Get everything working on `generic` first, then switch to the native driver.
+   See [EtherCAT driver and timing](#ethercat-driver-and-timing).
+
+   **Note:** this mill runs the **tpnext** LinuxCNC build. Any script that talks
+   to the running machine (`halcmd`, `import linuxcnc`, `scripts/clunk_*.py`,
+   `rt_capture.py`) must run after
+   `source ~/src/linuxcnc-tpnext/scripts/rip-environment`. Without it you get
+   `HAL: ERROR: version code mismatch` and `linuxcnc.stat()` returns all zeros.
 4. **Let normal users talk to the master.** The servo tuning tab calls the
    `ethercat` command without sudo. Create `/etc/udev/rules.d/99-ethercat.rules`:
 
@@ -51,6 +59,10 @@ This is what the mill runs today. Matching it closely saves a lot of grief.
 5. **linuxcnc-ethercat.** Clone it and build it as its README describes
    (`make && sudo make install`). This mill runs v1.41 or newer, and the DC
    clock settings in `ethercat-conf.xml` were written against it.
+   Drive homing (branch `dev-drive-homing`) needs v1.49.0 and the
+   `cia402_homecomp` module. `scripts/install-drive-homing.sh` installs both,
+   for stock LinuxCNC and the tpnext build; see
+   [DRIVE_HOMING.md](DRIVE_HOMING.md) test H1.
 6. **Probe Basic.** Add the QtPyVCP apt repo and `sudo apt install python3-probe-basic`.
    The [Probe Basic docs](https://github.com/kcjengr/probe_basic) cover this.
 7. **Extras.** `sudo apt install python3-pyqtgraph python3-numpy mpg123`.
@@ -69,26 +81,148 @@ the apt version causes hard-to-trace import errors. If you did that already:
 
 ### Stock LinuxCNC vs the tpnext build
 
-The `dev-jerk-testing` branch runs on an experimental jerk-limited trajectory
+The `dev-main` branch runs on an experimental jerk-limited trajectory
 planner ("tpnext"), built separately in `~/src/linuxcnc-tpnext` and started
 with `launch-tpnext.sh`. Its INI has keys that stock 2.9 doesn't understand:
 
 ```ini
 [TRAJ]
 TPMOD = tpnextmod
-PLANNER_TYPE = 1
+PLANNER_TYPE = 0      # 0 = trapezoidal (default since 2026-12-22), 1 = jerk-limited
 MAX_LINEAR_JERK = 30000.0
 DEFAULT_LINEAR_JERK = 30000.0
 # ...and MAX_JERK in each [AXIS_*] / [JOINT_*]
 ```
 
-**On stock LinuxCNC 2.9, comment out `TPMOD`** (stock has no `tpnextmod`
-module) and start with `launch.sh`. The other jerk keys are only used by
-tpnext. The `main` branch doesn't have these keys.
+To run with jerk limiting on, use `launch-jerk.sh` with its own newer build. See
+[JERK_LIMITING.md](JERK_LIMITING.md).
+
+**On stock LinuxCNC 2.9, just start with `launch.sh`** (Desktop "Launch_Mill").
+Stock cannot load this config as it is:
+
+- `TPMOD = tpnextmod` (stock has no such module);
+- `initf lcec.activate servo-thread` (`initf` is not a halcmd command in 2.9);
+- the type converters, which tpnext renamed: `conv_sint_real`,
+  `conv_uint_real` and `conv_real_sint` are `conv_s32_float`,
+  `conv_u32_float` and `conv_float_s32` in 2.9.
+
+`launch.sh` writes `ethercat_mill_stock.ini`, `ethercat_mill_stock.hal`,
+`custom_stock.hal` and `stall_guard_stock.hal` with only those lines changed, and
+starts them. They are rebuilt on every launch and gitignored, so edit the
+originals, never the copies. It stops with a message if another HAL file uses a
+`conv_*` name it does not translate. Until 2026-12-31 the converter names were
+not translated, so stock could not start. The jerk keys are ignored by stock.
+Drive homing on stock also needs `scripts/install-drive-homing.sh stock` once
+(see [DRIVE_HOMING.md](DRIVE_HOMING.md)). The `main` branch has none of this.
 
 One stock 2.9 quirk worth knowing: with `G64` blending, a stop-to-stop move
 only gets **half** of `MAX_ACCELERATION` (LinuxCNC issue #4220). Put `G61` in
 test programs when you're measuring acceleration.
+
+### EtherCAT driver and timing
+
+**This mill runs the native `ec_e1000e` driver** on the PC's onboard Intel
+I219-LM (PCI `8086:15b7`), since 2026-11-28. Before that it ran `generic`.
+
+| Driver | How frames travel | Trade-off |
+|--------|-------------------|-----------|
+| `generic` | Through the normal Linux network stack. The NIC interrupt and packet handling run on the shared (non-isolated) CPUs | Works with any NIC. The servo thread can get stuck waiting on network-stack locks held by busy tasks on those CPUs |
+| native (`e1000e`, `igb`, `r8169`, …) | The master drives the NIC directly from the servo thread. No network stack, no NIC interrupt | Lower, steadier latency. Only for NICs IgH has a driver for, and the NIC disappears as a normal interface |
+
+**Why it was switched.** A realtime following-error capture on Y found one
+glitch in 102 s on `generic`: the drive's 60F4 repeated a sample, then swung
+−11 / +20 µm for 3 ms and rang for ~5 ms. At 20 mm/s, one servo cycle of
+travel is exactly 20 µm, so the drive missed one position update (frame
+arrived outside its sync window), then got two at once. The EtherCAT master
+showed 0 lost frames, and the servo thread's worst cycle was 557 µs against a
+29 µs typical. On the native driver, a 303 s stress run (same Y program three
+times, all three shared cores pinned at 100 % plus disk scanning, load average
+up to 12.6) showed 0 glitches, largest single-cycle jump 3.4 µm, and the
+worst servo cycle stayed at 332 µs (from startup) through the whole run.
+
+![Generic vs native driver](assets/ethercat_timing/ethercat_driver_before_after.png)
+
+Not proof: on `generic` the glitch was rare (1 in ~9 minutes of capture), so
+5 clean minutes fits the fix without proving it. The same stress run on
+`generic` would settle it. Data: `logs/clunk/`, test method:
+[SERVO_TUNING.md](SERVO_TUNING.md#reversal--clunk-test).
+
+**What `/etc/ethercat.conf` has now** (backup of the generic version:
+`/etc/ethercat.conf.bak-generic`):
+
+```bash
+MASTER0_DEVICE="00:23:24:d6:7e:3d"
+DEVICE_MODULES="e1000e"
+#UPDOWN_INTERFACES="eno1"      # commented out: eno1 no longer exists as a netdev
+```
+
+**Switching drivers: stop, edit, start. Never edit-then-restart.** LinuxCNC
+must be closed.
+
+```bash
+sudo systemctl stop ethercat
+sudo rmmod ec_generic ec_e1000e ec_master 2>/dev/null; lsmod | grep '^ec_'   # must print nothing
+sudo sed -i 's/^DEVICE_MODULES="generic"/DEVICE_MODULES="e1000e"/; s/^UPDOWN_INTERFACES="eno1"/#UPDOWN_INTERFACES="eno1"/' /etc/ethercat.conf
+sudo systemctl start ethercat
+```
+
+`systemctl restart ethercat` after editing does **not** work. The stop half
+reads the *new* config, so it never unloads the old driver module. The new
+driver then binds the NIC but the master can't use it: `ethercat master` shows
+Tx errors climbing, 0 Tx frames, 0 slaves (seen 2026-11-28, and wrongly
+blamed on the I219 at first). Fix: the `rmmod` line above, then start.
+
+Check before starting LinuxCNC:
+
+```bash
+readlink /sys/bus/pci/devices/0000:00:1f.6/driver   # .../ec_e1000e
+ethercat master | grep -E "Slaves|Tx errors"        # Slaves: 4, Tx errors: 0
+ethercat slaves                                     # 4 lines, PREOP
+```
+
+Then start LinuxCNC with the machine **off** and check `ethercat slaves` (all
+OP), `halcmd show pin lcec.0 | grep dc-` (`dc-sync-converged` TRUE) and
+`halcmd show thread` before enabling. Measured on native: DC reference error
+30–44 µs (19 µs on generic), servo thread 40–70 µs typical (29 µs on generic,
+because the thread now does the NIC work itself).
+
+**Going back to generic** (same rule, stop first):
+
+```bash
+sudo systemctl stop ethercat; sudo rmmod ec_e1000e ec_master 2>/dev/null
+sudo cp /etc/ethercat.conf.bak-generic /etc/ethercat.conf && sudo systemctl start ethercat
+```
+
+The IgH DKMS package builds every native driver for the running kernel
+(`ls /lib/modules/$(uname -r)/updates/dkms/ec_*`). To check that yours covers
+your NIC, look for its PCI ID in the driver's table:
+`python3 -c "import lzma;print(lzma.open('/lib/modules/$(uname -r)/updates/dkms/ec_e1000e.ko.xz').read().count(bytes.fromhex('86800000b7150000')))"`
+(1 = listed; the bytes are vendor 8086 + device 15b7, little-endian).
+
+**Other realtime settings on this PC:**
+
+| Setting | Value | Notes |
+|---------|-------|-------|
+| Kernel command line | `isolcpus=3 intel_idle.max_cstate=0 processor.max_cstate=0` | Servo thread (`rtapi_app:T#0`, FIFO 98) runs alone on CPU 3. C-states limited to C1 |
+| CPU governor | `performance` on all cores | One-shot unit `/etc/systemd/system/cpu-performance.service` writes it at boot (`cpupower` isn't installed). Was `powersave`, which lets cores drop to 800 MHz |
+| Turbo | off (`intel_pstate/no_turbo = 1`) | Steadier clock |
+| Not set | `nohz_full`, `rcu_nocbs`, `irqaffinity` | Possible next steps if latency still shows up |
+
+The governor unit:
+
+```ini
+# /etc/systemd/system/cpu-performance.service
+[Unit]
+Description=CPU governor performance (LinuxCNC realtime)
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo performance > $g; done'
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+```
+
+Enable with `sudo systemctl daemon-reload && sudo systemctl enable --now cpu-performance.service`.
 
 ---
 
@@ -173,7 +307,7 @@ Wire the VFD's RS-485 to a USB adapter, prove it answers with a bench tool,
 then load it in LinuxCNC. See [SPINDLE.md](SPINDLE.md) and [MODBUS.md](MODBUS.md).
 
 Check: `M3 S6000`, then `spindle.0.speed-in` should read close to 6000 and
-`spindle.0.at-speed` should go true about 5 s later.
+`spindle.0.at-speed` should go true about 0.5 s after that.
 
 ### Stage 5: pendant
 

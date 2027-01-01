@@ -1,0 +1,15 @@
+o<laser_require_connected> sub
+(FIX 2026-12-31: a G38 toward an unplugged beam can never trip and runs to Z min.)
+(Every moving laser_ macro calls this. INI [LASER] CONNECTED = 1 allows them again;)
+(a missing key counts as not connected.)
+  o100 if [#<_task> EQ 1]
+    #<connected> = 0
+    o110 if [EXISTS[#<_ini[laser]connected>]]
+      #<connected> = #<_ini[laser]connected>
+    o110 endif
+    o120 if [#<connected> NE 1]
+      (ABORT, Laser not connected - set CONNECTED = 1 under LASER in the INI when wired)
+    o120 endif
+  o100 endif
+o<laser_require_connected> endsub
+M2

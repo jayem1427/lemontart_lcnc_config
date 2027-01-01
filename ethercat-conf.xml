@@ -29,6 +29,8 @@
            (0x60FD bit 2 must be 1 ON the switch and 0 off it) before any drive home; if it is
            inverted, use "00 00". lcec.0.0.di-2 keeps reading the raw input.
            The A6 stores SDO writes: REVERT = both lines back to data="00 00", not deletion.
+           Before that REVERT, set DRIVE_HOME_ENABLE = 0 and the switch-homing values for X in the
+           INI, or the drive searches for a switch it no longer sees, with limits ignored.
            VERIFIED 2026-11-28: logic is 0 (ACTIVE LOW), not 1. The switch pulls the input low
            when X is on it. With function 5 + logic 0, 0x60FD bit 2 read 0 off the switch and 1 on
            it. Logic 1 would have sent a drive home the wrong way. The drive only accepts the
@@ -101,10 +103,11 @@
       <sdoConfig idx="2004" subIdx="01"><sdoDataRaw data="00 00"/></sdoConfig>
       <sdoConfig idx="2004" subIdx="05"><sdoDataRaw data="00 00"/></sdoConfig>
       <sdoConfig idx="2004" subIdx="09"><sdoDataRaw data="00 00"/></sdoConfig>
-      <!-- DRIVE-HOMING START (Y, on since 2026-11-28): DI4 = shared Y/Z home bus gets drive function
+      <!-- DRIVE-HOMING START (Y, on since 2026-11-28): DI4 = Y home switch gets drive function
            5 = home switch, logic 0 = active low (VERIFIED: 0x60FD bit 2 is 0 off the switch, 1 on
-           it, with Z off its switch). lcec.0.1.di-4 keeps reading the raw input.
-           REVERT: both lines to data="00 00" (the A6 stores SDO writes, so don't just delete). -->
+           it). lcec.0.1.di-4 keeps reading the raw input.
+           REVERT: first set DRIVE_HOME_ENABLE = 0 and the switch-homing values for Y in the INI,
+           then both lines to data="00 00" (the A6 stores SDO writes, so don't just delete). -->
       <sdoConfig idx="2004" subIdx="0d"><sdoDataRaw data="05 00"/></sdoConfig>
       <sdoConfig idx="2004" subIdx="0e"><sdoDataRaw data="00 00"/></sdoConfig>
       <!-- DRIVE-HOMING END -->
@@ -174,7 +177,8 @@
            active low (as X and Y; check 0x60FD bit 2 on slave 2: 0 off the switch, 1 on it).
            Pin 13 (COM) on this drive must go to +24 V for the NPN sensor (it was unwired after
            the laser came off). lcec.0.2.di-2 keeps reading the raw input.
-           REVERT: both lines to data="00 00" (the A6 stores SDO writes, so don't just delete). -->
+           REVERT: first set DRIVE_HOME_ENABLE = 0 and the switch-homing values for Z in the INI,
+           then both lines to data="00 00" (the A6 stores SDO writes, so don't just delete). -->
       <sdoConfig idx="2004" subIdx="05"><sdoDataRaw data="05 00"/></sdoConfig>
       <sdoConfig idx="2004" subIdx="06"><sdoDataRaw data="00 00"/></sdoConfig>
       <!-- DRIVE-HOMING END -->

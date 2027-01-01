@@ -62,13 +62,13 @@ Objects below are from the Leadshine parameter list linked above. Panel `Pr0.04`
 | Notch 1 frequency | `0x2001:41` (C01.40, Hz; 8000 = off) | `2201h` / Pr2.01 |
 | Adaptive notch | `0x2001:31` (C01.30) | `2200h` / Pr2.00 |
 | Digital inputs in the PDO | `0x2040:05` bits → `di-1`…`di-5` | **`60FDh` input status** (see below) |
-| DI function setup | `0x2004` subindexes written `0` at startup | `2400h`… DI selection (Pr4.00 is `2400h`) |
+| DI function setup | `0x2004` subindexes written at startup (`0`, or `5` = home switch) | `2400h`… DI selection (Pr4.00 is `2400h`) |
 
 EL8’s own ratio, quoted from that list under Pr1.00: **1.2 ≤ Pr1.00/Pr1.01 ≤ 1.8**. The A6 playbook’s “position ≈ 2× speed” does not transfer. Torque-filter math does not transfer either: one-click treats C01.03 as a cutoff in Hz, and Pr1.04 is a time constant.
 
 ### Do not copy `0x2004`
 
-On this A6, `ethercat-conf.xml` writes `0x2004` subindexes `01`, `05`, `09`, `0d`, and `11` to zero. [CONFIG_TOUR.md](CONFIG_TOUR.md#ethercat) describes that as clearing DI functions. On the EL8 list, **`2004h` is the inertia ratio**. Leaving those `sdoConfig` lines in place points startup writes at a different object. Delete them when the slave is not an A6. Set EL8 inertia only from the Servo Tuning tab, after the row points at `2004h`, and only after `ethercat upload` shows the type and unit you expect.
+On this A6, `ethercat-conf.xml` writes `0x2004` subindexes `01`, `05`, `09`, `0d`, and `11`: zero, except the home inputs, which get function 5 (`05` on slaves 0 and 2, `0d` on slave 1). [CONFIG_TOUR.md](CONFIG_TOUR.md#ethercat) describes that as clearing DI functions. On the EL8 list, **`2004h` is the inertia ratio**. Leaving those `sdoConfig` lines in place points startup writes at a different object. Delete them when the slave is not an A6. Set EL8 inertia only from the Servo Tuning tab, after the row points at `2004h`, and only after `ethercat upload` shows the type and unit you expect.
 
 ### Digital inputs are a different bitfield
 
@@ -100,7 +100,7 @@ The EL8 list says `6064h * gear ratio = 6063h` (internal encoder position). `SCA
 3. Recompute `[JOINT_*] SCALE` from command counts per mm (or deg). Recompute startup `6065` as `0.5 mm × SCALE` (A axis: `0.5° × SCALE`). Confirm `6065` / `6066` accept a write with `ethercat upload` / `ethercat download` on one slave before putting them in XML. The EL8 list’s default window is 30000 command units, not this mill’s 0.5 mm.
 4. Leave position, velocity, integral, torque-filter, notch, and inertia SDOs **out** of `ethercat-conf.xml`. Same rule as [SERVO_TUNING.md](SERVO_TUNING.md#three-rules): startup SDO writes land on every bus claim and wipe a tune.
 5. Add a new parameter catalog (a sibling of `PARAM_DEFS`, not an edit that reuses C01 indexes). Units come from the manual row: Pr1.04 stays a time constant. One-click, notch auto-write, and the inertia panel stay off until that catalog exists and a person has applied one change by hand.
-6. Tune on the machine. Do not load `config/tuning/presets/`. Store to the drive’s EEPROM from the vendor panel after the tune is good. APPLY on the A6 path is RAM-only; confirm the EL8 save path in the EL8 manual (parameter saving chapter) before assuming the same.
+6. Tune on the machine. Do not load `config/tuning/presets/`. On the A6, SDO writes are stored to EEPROM by the drive (C13.10 "EtherCAT parameter storage" = 1); confirm what the EL8 does with SDO writes in its manual (parameter saving chapter) before assuming the same.
 7. Homing and the first probe happen after DI bits have been checked with `halcmd show pin`.
 
 ## EL7

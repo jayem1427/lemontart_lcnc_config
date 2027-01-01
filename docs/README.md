@@ -11,8 +11,9 @@ you're working on.
 | [SETUP.md](SETUP.md) | Installing the software, getting the config, step-by-step bring-up, EtherCAT driver choice (native vs generic), realtime timing, fast boot with PIN login and Probe Basic at login |
 | [HARDWARE.md](HARDWARE.md) | Parts list, wiring, drive inputs, RS-485, E-stop |
 | [CONFIG_TOUR.md](CONFIG_TOUR.md) | How the files fit together, homing, following error, differences from stock |
-| [DRIVE_HOMING.md](DRIVE_HOMING.md) | Drive-internal homing (home switch, then encoder index) via upstream `cia402_homecomp` + lcec 1.49: staged per axis, test plan, repeatability plan, torque-homing research. **Branch `dev-drive-homing`, untested on the machine** |
+| [DRIVE_HOMING.md](DRIVE_HOMING.md) | Drive-internal homing (home switch, then encoder index) via upstream `cia402_homecomp` + lcec 1.49: staged per axis, test plan, repeatability plan, torque-homing research. Merged into `dev-main`; X, Y and Z are drive-homed |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Symptoms and their real causes |
+| [JERK_LIMITING.md](JERK_LIMITING.md) | Starting the mill with jerk limiting on: the separate build, first checks on the machine, what changes in time, corners and stopping |
 | [ROADMAP.md](ROADMAP.md) | Branches waiting for the machine, the order to test them, and what is still only a plan |
 
 ## Features

@@ -172,8 +172,11 @@ def build(ini_path):
     with_cable = cable(ini)
     changed = {
         main[0]: make_main_hal(read(os.path.join(here, main[0])), with_cable),
-        "custom.hal": comment_a_drive(read(os.path.join(here, "custom.hal"))),
     }
+    # launch.sh starts custom_stock.hal (issue #68), the tpnext launchers custom.hal.
+    for name in halfiles:
+        if name in ("custom.hal", "custom_stock.hal"):
+            changed[name] = comment_a_drive(read(os.path.join(here, name)))
     if not with_cable:
         changed["ethercat-conf.xml"] = make_xml(read(os.path.join(here, "ethercat-conf.xml")))
         changed["ethercat_loadusr.hal"] = sub_once(r"^(loadusr -W lcec_conf )ethercat-conf\.xml[ \t]*$",

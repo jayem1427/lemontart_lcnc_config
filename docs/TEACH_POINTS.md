@@ -10,6 +10,15 @@ active work offset.
 All buttons are refused unless the machine is on, X Y Z are homed and LinuxCNC
 is idle.
 
+- **The values are refreshed first.** GO TO XY, GO TO Z, SAVE and SET have
+  LinuxCNC write `linuxcnc.var`, and refuse if that fails or the file does not
+  match the live work offset.
+- **Everything is checked again after a dialog.** If you jogged, changed the
+  tool or changed the offset while it was up, nothing happens: press again.
+- **SAVE and SET need G21.**
+- **They report success only when the value is really there**, otherwise NOT
+  SAVED, NOT TAUGHT or WORK OFFSET NOT SET.
+
 - **GO TO XY.** Tap it once: it turns amber **CONFIRM** for 3 s and the bar
   says where it will go. Tap again. It runs `o<teach_go_xy>`: `G53 G0 Z0` (top
   of travel) first, then a `G53 G0` in X and Y only. Refused if the target is
@@ -59,8 +68,9 @@ above the T3 touch-off of 12-23).
   is 37.74 mm in +X and 32.68 mm in +Y from the new centre.
 - **Z0 is the top of the Inception vise's jaw** (T3's tip, length 23.7223,
   touched on it; was −108.3711). **The part bottom (the seat) is 2.99 mm below the
-  jaw top**, at G55 Z−2.99 (G53 Z −111.3616), probed 2026-12-30 with T99. In CAM: stock
-  bottom at Z−2.99 in this WCS. Until then this page said 3.4 mm, which was 0.41 mm too deep.
+  jaw top**, at G55 Z−2.99 (G53 Z −111.3616), probed 2026-12-30 with T99. **In CAM use 3.00**
+  (the vise model's step; Jon, 2026-12-31): stock bottom at Z−3.00 in this WCS. Until then this page said 3.4 mm, which was 0.41 mm too deep.
+  **The LT base CAM (run 12-27/28) used 3.5 mm**, and the plate came out 0.35 to 0.45 mm thin.
   One spot each on the seat and the jaw so far. Readings and what is left to do:
   [logs/metrology/20261230_inception_seat](../logs/metrology/20261230_inception_seat/README.md).
 - **Live G55 on 2026-12-30:** Z −108.3690 (jaw top re-probed), X 163.8694 Y 117.1315 (bore
@@ -76,9 +86,10 @@ above the T3 touch-off of 12-23).
   copies the offset's X Y Z into the fixture (`o<teach_fixture_save>`).
 - **Use it:** make the offset you want active, tap the row, **SET G5x**. It
   asks, then writes the fixture's X Y Z into the active offset
-  (`o<teach_fixture_apply>`, `G10 L2 P0`).
+  (`o<teach_fixture_apply>`, `G10 L2 P0`). It also sets that offset's rotation
+  to 0, so a rotation left by edge-angle probing does not turn the job.
 - **Add another:** add a line to `FIXTURES` in `points.py` with three free
-  parameter numbers (5599 is taken too: MQL off in tool change) and add those numbers to
+  parameter numbers (5599 belongs to LinuxCNC: it turns DEBUG messages on and is set to 1 at every start) and add those numbers to
   `linuxcnc.var`, keeping it sorted, so LinuxCNC keeps them.
 
 The values come from `linuxcnc.var`, which LinuxCNC only saves on a mode
@@ -114,7 +125,7 @@ a macro. Values are the ones committed in the repo, in machine (G53) mm.
 |---|---|---|---|---|---|
 | Tool Load | `tool_touch_off.ngc  #<tool_load_x/y/z_coords>` | Edit the three numbers in the macro | M600: where the spindle waits for you to swap the tool | XY Z | X 289.500  Y 29.139  Z 0.000 |
 | Setter | `#5181 #5182 #5183  (G30)` | Jog over the setter, Tool page: SET TOOL TOUCH OFF POS (G30.1) | M600 length probe (X Y only, probes down from G53 Z0), GO TO G30 | XY Z | X 275.231  Y 240.451  Z 0.000 |
-| Nose Zero | `#3010` | Cutter over the setter, Tool page: PROBE SPINDLE NOSE ZERO (measures from G53 Z0); then re-measure every tool | M600: tool length = trip height - this |  | Z 102.2019 |
+| Nose Zero | `#3010` | Empty collet (T0) over the setter, Tool page: PROBE SPINDLE NOSE ZERO (measures from G53 Z0); then re-measure every tool | M600: tool length = trip height - this |  | Z 102.2019 |
 | G28 | `#5161 #5162 #5163  (G28)` | MDI G28.1 at the spot (unused here: GO TO HOME goes to the park position) | G28 in a program | XY Z | not set |
 
 ## Probe (T99)

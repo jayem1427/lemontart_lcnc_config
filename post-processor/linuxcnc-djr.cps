@@ -209,6 +209,16 @@ properties = {
     value: true,
     scope: "post"
   },
+  // START vibration filter (M203) - REVERT: delete to END
+  roughingFilter: {
+    title: "Vibration filter in roughing (M203)",
+    description: "Write M203 P1 Q0.003 (filter on, corner tolerance 0.003 mm) before operations that leave stock and M203 P0 Q0.001 (off) before all others. Needs the M203 remap on the machine. The filter only exists when LinuxCNC was started with launch-smooth.sh. Put [rough] or [finish] in an operation's comment to override.",
+    group: "general",
+    type: "boolean",
+    value: false,
+    scope: "post"
+  },
+  // END vibration filter
   parkAfterJob: {
     title: "Park after job",
     description: "End the program with o<park_after_job> call: spindle and coolant off, Z to the top, then X Y to the job park position taught in LinuxCNC (Teach Points: JOB PARK). Off = Z to the top only, as before.",
@@ -443,7 +453,8 @@ function writeOptionalBlock() {
 }
 
 function formatComment(text) {
-  return "(" + filterText(String(text).toUpperCase(), permittedCommentChars) + ")";
+  // FIX 2026-12-31: LinuxCNC rejects lines over 255 characters, so long notes are cut.
+  return "(" + filterText(String(text).toUpperCase(), permittedCommentChars).substring(0, 200) + ")";
 }
 
 /**
@@ -569,7 +580,31 @@ function onOpen() {
     }
   }
   
-  if (false) {
+  // FIX 2026-12-31: refuse jobs this machine would run wrong, before writing motion.
+  if (unit != MM) {
+    error(localize("Post in millimeters. The M600 and park macros use millimeter positions."));
+    return;
+  }
+  for (var i = 0; i < getNumberOfSections(); ++i) {
+    var t = getSection(i).getTool();
+    if (t.number < 1) {
+      error(localize("Tool number 0 cannot be used."));
+      return;
+    }
+    // M600 measures and stores the length under the tool number.
+    if (t.lengthOffset != t.number) {
+      error(localize("Length offset must equal the tool number") + ": T" + t.number + " has H" + t.lengthOffset);
+      return;
+    }
+    // Without a tool change command nothing stops the program between tools.
+    if ((getToolChangeMcode() == undefined) && (t.number != getSection(0).getTool().number)) {
+      error(localize("T only mode supports one tool per program. Use M600 or M6, or post one file per tool."));
+      return;
+    }
+  }
+
+  // FIX 2026-12-31: enabled (was "if (false)"). M600 skips a same-number change.
+  if (true) {
     // check for duplicate tool number
     for (var i = 0; i < getNumberOfSections(); ++i) {
       var sectioni = getSection(i);
@@ -896,7 +931,48 @@ function isProbeOperation() {
   return hasParameter("operation-strategy") && (getParameter("operation-strategy") == "probe");
 }
 
+// START vibration filter (M203) - REVERT: delete to END, the property and the three calls
+var roughingFilterOn = undefined; // undefined: nothing written yet
+
+// Only an operation that leaves stock gets the filter: a later pass cuts that surface again.
+function isRoughingForFilter() {
+  var note = hasParameter("operation-comment") ? String(getParameter("operation-comment")).toLowerCase() : "";
+  if (note.indexOf("[finish]") >= 0) {
+    return false;
+  }
+  if (note.indexOf("[rough]") >= 0) {
+    return true;
+  }
+  var strategy = hasParameter("operation-strategy") ? String(getParameter("operation-strategy")) : "";
+  if (/drill|chamfer|engrave|thread|probe/.test(strategy)) {
+    return false;
+  }
+  // With the box unticked Fusion still hands over a number that it does not use.
+  if (hasParameter("operation:useStockToLeave")) {
+    var use = getParameter("operation:useStockToLeave");
+    if (!use || String(use) == "false" || String(use) == "0") {
+      return false;
+    }
+  }
+  var radial = hasParameter("operation:stockToLeave") ? Number(getParameter("operation:stockToLeave")) : 0;
+  return radial > 0.0005; // walls decide: the filter shrinks arcs and corners in XY
+}
+
+function writeRoughingFilter(on) {
+  if (getProperty("roughingFilter") && on !== roughingFilterOn) {
+    writeBlock(mFormat.format(203), on ? "P1 Q0.003" : "P0 Q0.001");
+    roughingFilterOn = on;
+  }
+}
+// END vibration filter
+
 function onSection() {
+  // FIX 2026-12-31: no probing support here; it would start the spindle on the probe.
+  if (isProbeOperation()) {
+    error(localize("Probing operations are not supported. Probe from Probe Basic."));
+    return;
+  }
+
   var insertToolCall = isFirstSection() ||
     currentSection.getForceToolChange && currentSection.getForceToolChange() ||
     (tool.number != getPreviousSection().getTool().number);
@@ -957,7 +1033,14 @@ function onSection() {
       warning(localize("Tool number exceeds maximum value."));
     }
 
+    if (roughingFilterOn) {
+      writeRoughingFilter(false); // vibration filter: off for the tool change and the setter
+    }
     writeToolChange(tool.number);
+    // FIX 2026-12-31: repeat the Z retract after the tool change line. DJR Batch Post drops
+    // the one before the first tool change, and a same-tool M600 may not move.
+    writeBlock(gFormat.format(90), gFormat.format(53), gFormat.format(0), "Z" + xyzFormat.format(0));
+    gMotionModal.reset();
     if (tool.comment) {
       writeComment(tool.comment);
     }
@@ -1029,7 +1112,7 @@ function onSection() {
         return;
       } else {
         if (workOffset != currentWorkOffset) {
-          writeBlock(gFormat.format(59.1), "P" + p); // G59.1P
+          writeBlock(gFormat.format(59 + p / 10)); // FIX 2026-12-31: G59.1-G59.3, no P word
           currentWorkOffset = workOffset;
         }
       }
@@ -1065,6 +1148,7 @@ function onSection() {
     setRotation(remaining);
   }
 
+  writeRoughingFilter(isRoughingForFilter()); // vibration filter: above the part, before any G41
   // set coolant after we have positioned at Z (MQL whole job: always on, whatever the tool says)
   setCoolant(getProperty("mqlWholeJob") ? COOLANT_FLOOD : tool.coolant);
 
@@ -1160,34 +1244,12 @@ function onCyclePoint(x, y, z) {
   case "tapping":
   case "left-tapping":
   case "right-tapping":
-    cycleExpanded = true;
-    repositionToCycleClearance(cycle, x, y, z);
-    writeBlock(
-      gAbsIncModal.format(90), gMotionModal.format(0),
-      conditional(gPlaneModal.getCurrent() == 17, zOutput.format(cycle.retract)),
-      conditional(gPlaneModal.getCurrent() == 18, yOutput.format(cycle.retract)),
-      conditional(gPlaneModal.getCurrent() == 19, xOutput.format(cycle.retract))
-    );
-    writeBlock(
-      gAbsIncModal.format(90), gFormat.format(33.1),
-      conditional(gPlaneModal.getCurrent() == 17, zOutput.format(z)),
-      conditional(gPlaneModal.getCurrent() == 18, yOutput.format(y)),
-      conditional(gPlaneModal.getCurrent() == 19, xOutput.format(x)),
-      "K" + pitchFormat.format(tool.threadPitch)
-    );
-    gMotionModal.reset();
-    writeBlock(
-      gAbsIncModal.format(90), gMotionModal.format(0),
-      conditional(gPlaneModal.getCurrent() == 17, zOutput.format(cycle.clearance)),
-      conditional(gPlaneModal.getCurrent() == 18, yOutput.format(cycle.clearance)),
-      conditional(gPlaneModal.getCurrent() == 19, xOutput.format(cycle.clearance))
-    );
-    return;
-  /*
   case "tapping-with-chip-breaking":
   case "left-tapping-with-chip-breaking":
   case "right-tapping-with-chip-breaking":
-  */
+    // FIX 2026-12-31: G33.1 waits for a spindle index this machine does not have.
+    error(localize("Tapping needs a spindle encoder, which this machine does not have."));
+    return;
   }
 
   if (isFirstCyclePoint()) {
@@ -1282,7 +1344,7 @@ function onCyclePoint(x, y, z) {
 				gFeedModeModal.format(94), 
         gRetractModal.format(98), gAbsIncModal.format(90), gCycleModal.format(86),
         getCommonCycle(x, y, z, cycle.retract),
-        conditional(P > 0, "P" + secFormat.format(P)),
+        "P" + secFormat.format(P), // not optional: G86 without P stops the program at the hole
         feedOutput.format(F)
       );
       break;
@@ -1375,11 +1437,16 @@ function onLinear(_x, _y, _z, feed) {
   var x = xOutput.format(_x);
   var y = yOutput.format(_y);
   var z = zOutput.format(_z);
-  var f = feedOutput.format(feed);
+  var f = getFeed(feed); // FIX 2026-12-31: keeps parametric feed ids in step with onCircular
   if (x || y || z) {
     if (pendingRadiusCompensation >= 0) {
       pendingRadiusCompensation = -1;
       var d = tool.diameterOffset;
+      // FIX 2026-12-31: G41/G42 D reads that tool table row, so it must be this tool.
+      if (radiusCompensation != RADIUS_COMPENSATION_OFF && d != tool.number) {
+        error(localize("Diameter offset must equal the tool number."));
+        return;
+      }
       if (d > 99) {
         warning(localize("The diameter offset exceeds the maximum value."));
       }
@@ -1615,6 +1682,9 @@ function onLinear5D(_x, _y, _z, _a, _b, _c, feed) {
     f.frn = feedOutput.format(feed);
     f.fmode = 94;
   }
+  if (f.frn) {
+    currentFeedId = undefined; // FIX 2026-12-31: a numeric F replaced any parametric one
+  }
 
   if (x || y || z || a || b || c) {
     writeBlock(gFeedModeModal.format(f.fmode), gMotionModal.format(1), x, y, z, a, b, c, f.frn);
@@ -1842,6 +1912,9 @@ function onCommand(command) {
   case COMMAND_START_SPINDLE:
     onCommand(tool.clockwise ? COMMAND_SPINDLE_CLOCKWISE : COMMAND_SPINDLE_COUNTERCLOCKWISE);
     return;
+  case COMMAND_STOP_SPINDLE:
+    forceSpindleSpeed = true; // FIX 2026-12-31: the next operation must restart the spindle
+    break;
   case COMMAND_LOCK_MULTI_AXIS:
     return;
   case COMMAND_UNLOCK_MULTI_AXIS:
@@ -1934,6 +2007,9 @@ function writeRetract() {
 }
 
 function onClose() {
+  if (roughingFilterOn !== undefined) {
+    writeRoughingFilter(false); // vibration filter: leave it off
+  }
   writeRetract(Z);
 
   setWorkPlane(new Vector(0, 0, 0)); // reset working plane

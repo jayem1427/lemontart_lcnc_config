@@ -31,6 +31,14 @@ o<probe_z_minus_wco> sub
       (abort, Specified probe tool %d#<probe_tool_number> not in spindle, aborting)
   o100 endif
 
+  (FIX 2026-12-31: distances and feeds are mm; refuse under G20)
+  o101 if [#<_metric> EQ 0]
+      (abort, Probe macros need G21, machine is in G20)
+  o101 endif
+
+  (FIX 2026-12-31: a leftover G93 would make the F words below mean something else)
+  G94
+
   (Current Z Position including offsets in current program units)
   #<z> = #5422
 

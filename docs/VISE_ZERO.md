@@ -62,8 +62,14 @@ down, plus a 2 mm margin.
 - **The block must stand at least about 4 mm above the jaws**, because the X
   sides are probed just above them. If it doesn't, put it on parallels.
 - No work offset is changed by any step. The ridge macros cancel G92.
+- The block probe refuses if the active work offset is rotated, because the
+  result would be wrong. Clear it with `G10 L2 P0 R0`.
 - The page puts the probe screen's `#3028 #3029 #3030` back after each probe,
-  also after an abort.
+  also after an abort. After an E-stop it waits until the machine is on and
+  still, then puts them back, also after a GUI restart (the pending values are
+  in `~/.cache/lemontart_vise_zero_restore.json`). It never switches the mode
+  out of Auto to do it.
+- SAVE TO FIXTURE and START OVER check again after their dialog.
 
 Results travel through `#4901` (jaw Z) and `#4902–#4905` (the two centers) in
 `linuxcnc.var`.

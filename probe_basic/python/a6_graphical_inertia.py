@@ -48,9 +48,18 @@ from a6_servo_tune import (
     hal_setp,
     machine_is_on,
     read_axis_params,
-    read_drive_torque,
-    read_drive_velocity,
+    Z_CEILING,
+    Z_CEILING_TOL,
+    counts_to_unit,
+    following_error_warning,
+    machine_busy_reason,
+    read_following_error,
     relax_following_error_for_tuning,
+    stroke_limits,
+    wait_axis_settled,
+    wait_leg_arrival,
+    GuardedCommand,
+    OperatorGuard,
     restore_following_error_run,
 )
 
@@ -1554,6 +1563,35 @@ class _Journal:
         self.event("finalize", "result", f"status={status}", **summary)
 
 
+# Below this the physics fit's time base cannot be trusted.
+MIN_SAMPLE_HZ = 900.0
+
+
+def pick_inertia_stroke(
+    axis: str, stroke: float, state: Dict[str, Any]
+) -> float:
+    """Signed first leg that fits soft limits. Raises when it must not move."""
+    mag = abs(float(stroke))
+    try:
+        lo, hi = stroke_limits(axis, state)
+    except ValueError as exc:
+        raise GraphicalInertiaError(str(exc))
+    if not state.get("homed"):
+        return mag
+    pos = float(state.get("position", 0.0))
+    lo = pos - mag if lo is None else float(lo)
+    hi = pos + mag if hi is None else float(hi)
+    margin = 2.0 * mag + 1.0
+    if hi - pos >= margin:
+        return mag
+    if pos - lo >= margin:
+        return -mag
+    raise GraphicalInertiaError(
+        f"stroke {mag:g} does not fit soft limits at {pos:g} "
+        f"(min={lo:g}, max={hi:g}) — park mid-travel or shorten stroke"
+    )
+
+
 class HardwareGraphicalInertiaIO:
     """MDI move + HAL torque/velocity sampling."""
 
@@ -1565,7 +1603,32 @@ class HardwareGraphicalInertiaIO:
                 "linuxcnc module unavailable — run inside LinuxCNC"
             )
         self._stat = linuxcnc.stat()
-        self._cmd = linuxcnc.command()
+        # FIX 2026-12-31: stop when anybody else acts (see OperatorGuard).
+        self._guard = OperatorGuard()
+        self._cmd = GuardedCommand(linuxcnc.command(), self._stat, self._guard)
+        self._ferr_prior: Optional[float] = None
+
+    def _watch(self) -> OperatorGuard:
+        guard = getattr(self, "_guard", None)
+        if guard is None:
+            guard = self._guard = OperatorGuard()
+        return guard
+
+    def operator_acted(self, check_position: bool = True) -> str:
+        return self._watch().acted(self._stat, check_position)
+
+    def relax_ferr_window(self, axis: str) -> float:
+        self._watch().arm(self._stat)
+        self._ferr_prior = read_following_error(axis)
+        was_on = machine_is_on()
+        prior = relax_following_error_for_tuning(axis)
+        # The write cycled the machine OFF->ON: never move before it settles.
+        if was_on and not wait_axis_settled(axis)[0]:
+            raise GraphicalInertiaError(f"axis {axis} did not settle after re-enable")
+        return prior
+
+    def restore_ferr_window(self, axis: str) -> None:
+        restore_following_error_run(axis, self._ferr_prior)
 
     def machine_ready(self) -> Tuple[bool, str]:
         try:
@@ -1578,6 +1641,9 @@ class HardwareGraphicalInertiaIO:
             return False, "machine is not ON"
         if self._stat.interp_state != linuxcnc.INTERP_IDLE:
             return False, "program / MDI still running"
+        busy = machine_busy_reason()
+        if busy:
+            return False, busy
         return True, "ok"
 
     def axis_state(self, axis: str) -> Dict[str, Any]:
@@ -1589,6 +1655,7 @@ class HardwareGraphicalInertiaIO:
             "position": float(self._stat.actual_position[idx]),
             "min_limit": float(self._stat.axis[idx]["min_position_limit"]),
             "max_limit": float(self._stat.axis[idx]["max_position_limit"]),
+            "rotation_xy": float(self._stat.rotation_xy),
         }
 
     def read_inertia_ratio(self, axis: str) -> float:
@@ -1597,7 +1664,11 @@ class HardwareGraphicalInertiaIO:
             raise GraphicalInertiaError("C00.06 unread")
         return float(params.values["inertia_ratio_pct"])
 
-    def write_inertia_ratio(self, axis: str, pct: float) -> None:
+    def write_inertia_ratio(self, axis: str, pct: float) -> str:
+        """'' or a note for the result."""
+        acted = self.operator_acted()  # FIX 2026-12-31
+        if acted:
+            raise GraphicalInertiaError(f"{acted}; C00.06 not written")
         clamped = max(0.0, min(12000.0, float(pct)))
         params = AxisTuneParams(values={"inertia_ratio_pct": clamped})
         result = apply_axis_params(
@@ -1607,6 +1678,12 @@ class HardwareGraphicalInertiaIO:
             raise GraphicalInertiaError(
                 f"C00.06 write failed: {result.get('failed_keys')}"
             )
+        if result.get("reenable_skipped"):
+            return (
+                "the machine was left OFF: something else was pressed during "
+                "the write. Turn it on again."
+            )
+        return ""
 
     def apply_torque_limit(
         self, axis: str, pct: float
@@ -1643,48 +1720,35 @@ class HardwareGraphicalInertiaIO:
         cancel: threading.Event,
     ) -> Tuple[List[float], List[float], Dict[str, Any]]:
         meta: Dict[str, Any] = {"aborted": False, "abort_reason": ""}
+        # FIX 2026-12-31: one row per servo cycle. A Python polling thread ran
+        # far below 1 kHz, which scaled the fitted inertia down with it.
+        import rt_capture
+
+        if not rt_capture.sampler_available():
+            raise GraphicalInertiaError(
+                "realtime capture (sampler.0) not loaded — see the REALTIME "
+                "CAPTURE block in custom.hal"
+            )
+        self._watch().arm(self._stat)
         self._ensure_mdi()
-        torque: List[float] = []
-        velocity: List[float] = []
-        period = 1.0 / float(sample_hz)
-        sampler_stop = threading.Event()
-
-        def _sample_loop() -> None:
-            next_t = time.monotonic()
-            while not sampler_stop.is_set():
-                try:
-                    torque.append(float(read_drive_torque(axis)))
-                    velocity.append(float(read_drive_velocity(axis)))
-                except Exception:
-                    torque.append(float("nan"))
-                    velocity.append(float("nan"))
-                next_t += period
-                sleep = next_t - time.monotonic()
-                if sleep > 0:
-                    time.sleep(sleep)
-
-        thread = threading.Thread(target=_sample_loop, daemon=True)
-        thread.start()
+        self._stat.poll()
+        was_inch = getattr(self._stat, "program_units", 2) == 1
+        cap = rt_capture.RtCapture(axis)
+        if cap.fs_hz < MIN_SAMPLE_HZ:
+            raise GraphicalInertiaError(f"servo rate {cap.fs_hz:g} Hz is too slow")
+        cap.start()
+        result = None
         leg_timeout = max(5.0, abs(signed_stroke) / max(feed / 60.0, 1e-3) * 3.0)
         try:
-            self._mdi("G21")
-            self._cmd.wait_complete(2.0)
-            self._mdi("G91")
-            self._cmd.wait_complete(2.0)
             for _ in range(max(1, cycles)):
-                if cancel.is_set():
-                    meta.update(aborted=True, abort_reason="cancelled")
-                    self._cmd.abort()
-                    break
                 for sign in (1.0, -1.0):
                     if cancel.is_set():
                         meta.update(aborted=True, abort_reason="cancelled")
                         self._cmd.abort()
                         break
-                    self._mdi(
-                        f"G1 {axis}{sign * abs(signed_stroke):.4f} F{feed:.1f}"
+                    ok, why = self._leg(
+                        axis, sign * signed_stroke, feed, leg_timeout, cancel
                     )
-                    ok, why = self._wait_leg(leg_timeout, cancel)
                     if not ok:
                         meta.update(aborted=True, abort_reason=why)
                         break
@@ -1692,15 +1756,62 @@ class HardwareGraphicalInertiaIO:
                     break
             if settle_s > 0 and not meta["aborted"]:
                 time.sleep(settle_s)
+            if not meta["aborted"] and self.operator_acted():
+                meta.update(aborted=True, abort_reason=self.operator_acted())
+            result = cap.stop()  # raises on lost samples
         finally:
-            sampler_stop.set()
-            thread.join(timeout=2.0)
+            if result is None:
+                cap.abort()
             try:
-                self._mdi("G90")
+                self._mdi("G90 G20" if was_inch else "G90")
                 self._cmd.wait_complete(3.0)
             except Exception:
                 LOG.exception("G90 restore failed")
-        return torque, velocity, meta
+        meta["fs_hz"] = result.fs_hz
+        velocity = [counts_to_unit(axis, v) * 60.0 for v in result.vel_counts_s]
+        return list(result.torque_pct), velocity, meta
+
+    def _leg(
+        self,
+        axis: str,
+        delta: float,
+        feed: float,
+        timeout: float,
+        cancel: threading.Event,
+    ) -> Tuple[bool, str]:
+        """One relative move, waited on until it really arrives."""
+        idx = {"X": 0, "Y": 1, "Z": 2, "A": 3}[axis]
+        delta = round(delta, 4)
+        acted = self.operator_acted()  # FIX 2026-12-31: between moves
+        if acted:
+            return False, acted
+        self._stat.poll()
+        target = float(self._stat.position[idx]) + delta
+        if self._stat.interp_state != linuxcnc.INTERP_IDLE:
+            return False, "another command is running"
+        if axis in ("X", "Y") and abs(self._stat.rotation_xy) > 1e-6:
+            return False, "work offset is rotated"
+        if axis == "Z" and (
+            not self._stat.joint[AXES[axis]["joint"]]["homed"]
+            or target > Z_CEILING + Z_CEILING_TOL
+        ):
+            return False, f"Z move to {target:.3f} is above G53 Z0 or unhomed"
+        # G91 on the same line: if it were lost, the word would be absolute.
+        self._mdi(f"G21 G94 G91 G1 {axis}{delta:.4f} F{feed:.1f}")
+        code, why = wait_leg_arrival(
+            self._cmd,
+            self._stat,
+            linuxcnc,
+            idx,
+            target,
+            timeout,
+            lambda: "cancelled" if cancel.is_set() else "",
+        )
+        if code == "ok":
+            self._watch().arrived(self._stat)
+        else:
+            self._watch().position = None
+        return code == "ok", why
 
     def _ensure_mdi(self) -> None:
         self._stat.poll()
@@ -1710,28 +1821,6 @@ class HardwareGraphicalInertiaIO:
 
     def _mdi(self, code: str) -> None:
         self._cmd.mdi(code)
-
-    def _wait_leg(
-        self, timeout: float, cancel: threading.Event
-    ) -> Tuple[bool, str]:
-        deadline = time.monotonic() + timeout
-        while True:
-            rc = self._cmd.wait_complete(0.1)
-            if rc != -1:
-                self._stat.poll()
-                if self._stat.task_state != linuxcnc.STATE_ON:
-                    return False, "machine dropped STATE_ON"
-                return True, ""
-            if cancel.is_set():
-                self._cmd.abort()
-                return False, "cancelled"
-            self._stat.poll()
-            if self._stat.task_state != linuxcnc.STATE_ON:
-                self._cmd.abort()
-                return False, "machine dropped STATE_ON"
-            if time.monotonic() > deadline:
-                self._cmd.abort()
-                return False, "leg timeout"
 
 
 @dataclass
@@ -1770,11 +1859,37 @@ class GraphicalInertiaTuner:
         self._cancel.set()
 
     def run(self) -> GraphicalInertiaResult:
+        self._ferr_relaxed = False
+        result: Optional[GraphicalInertiaResult] = None
+        try:
+            result = self._run()
+        finally:
+            if self._ferr_relaxed:
+                self._restore_window(result)
+        return result
+
+    def _restore_window(self, result: Optional[GraphicalInertiaResult]) -> None:
+        axis = self.cfg.axis
+        try:
+            restore = getattr(self.io, "restore_ferr_window", None)
+            if restore is not None:
+                restore(axis)
+                self._journal.event(
+                    "finalize", "ferr-window", "6065 production window restored"
+                )
+        except Exception as exc:
+            LOG.exception("restore 6065 production window failed")
+            text = following_error_warning(axis, exc)
+            self._journal.event("finalize", "CRITICAL", text)
+            if result is not None:  # FIX 2026-12-31: never report success
+                result.status = "failed"
+                result.reason = f"{text} (run: {result.reason})"
+
+    def _run(self) -> GraphicalInertiaResult:
         axis = self.cfg.axis
         settings = self.cfg.settings
         journal = _Journal(self.journal_root, axis)
         self._journal = journal
-        ferr_relaxed = False
         try:
             settings.validate()
             self._progress("preflight", "checking machine…")
@@ -1784,7 +1899,7 @@ class GraphicalInertiaTuner:
 
             state = self.io.axis_state(axis)
             journal.event("preflight", "state", "axis state", state=state)
-            signed = self._pick_stroke(settings.stroke, state)
+            signed = pick_inertia_stroke(axis, settings.stroke, state)
 
             feed = float(settings.feed)
             if feed > MAX_ID_FEED:
@@ -1832,16 +1947,19 @@ class GraphicalInertiaTuner:
                     journal_dir=journal.dir,
                 )
 
-            prior_ferr = relax_following_error_for_tuning(axis)
-            ferr_relaxed = True
-            journal.event(
-                "baseline",
-                "ferr-window",
-                f"6065 raised to {FOLLOWING_ERROR_TUNING:g} {axis_unit(axis)} "
-                f"for inertia ID (was {prior_ferr:g}); production window is 0.5",
-                prior=prior_ferr,
-                tuning=FOLLOWING_ERROR_TUNING,
-            )
+            relax = getattr(self.io, "relax_ferr_window", None)
+            if relax is not None:
+                # Flag first: a failure after the write must still restore.
+                self._ferr_relaxed = True
+                prior_ferr = relax(axis)
+                journal.event(
+                    "baseline",
+                    "ferr-window",
+                    f"6065 raised to {FOLLOWING_ERROR_TUNING:g} {axis_unit(axis)} "
+                    f"for inertia ID (was {prior_ferr:g})",
+                    prior=prior_ferr,
+                    tuning=FOLLOWING_ERROR_TUNING,
+                )
 
             self._check_cancel()
             torque_prev: Optional[Dict[str, float]] = None
@@ -1945,7 +2063,10 @@ class GraphicalInertiaTuner:
                     settings.settle_s,
                     self._cancel,
                 )
-                journal.save_csv(torque, velocity, self.cfg.sample_hz)
+                fs = float(meta.get("fs_hz") or self.cfg.sample_hz)
+                if fs < MIN_SAMPLE_HZ:
+                    raise GraphicalInertiaError(f"sample rate {fs:g} Hz is too slow")
+                journal.save_csv(torque, velocity, fs)
                 journal.event(
                     "move",
                     "done",
@@ -1977,7 +2098,7 @@ class GraphicalInertiaTuner:
                         axis,
                         tq,
                         vel,
-                        self.cfg.sample_hz,
+                        fs,
                         settings.motor_inertia_kgm2,
                         settings.rated_torque_nm,
                         commanded_alpha_rad_s2=commanded_alpha,
@@ -2035,7 +2156,7 @@ class GraphicalInertiaTuner:
                             settings.settle_s,
                             self._cancel,
                         )
-                        journal.save_csv(torque, velocity, self.cfg.sample_hz)
+                        journal.save_csv(torque, velocity, fs)
                         journal.event(
                             "move",
                             "done",
@@ -2066,7 +2187,7 @@ class GraphicalInertiaTuner:
                             axis,
                             tq,
                             vel,
-                            self.cfg.sample_hz,
+                            fs,
                             settings.motor_inertia_kgm2,
                             settings.rated_torque_nm,
                             commanded_alpha_rad_s2=commanded_alpha,
@@ -2136,9 +2257,7 @@ class GraphicalInertiaTuner:
                                     settings.settle_s,
                                     self._cancel,
                                 )
-                                journal.save_csv(
-                                    torque, velocity, self.cfg.sample_hz
-                                )
+                                journal.save_csv(torque, velocity, fs)
                                 journal.event(
                                     "move",
                                     "done",
@@ -2171,7 +2290,7 @@ class GraphicalInertiaTuner:
                                     axis,
                                     tq,
                                     vel,
-                                    self.cfg.sample_hz,
+                                    fs,
                                     settings.motor_inertia_kgm2,
                                     settings.rated_torque_nm,
                                     commanded_alpha_rad_s2=commanded_alpha,
@@ -2244,9 +2363,10 @@ class GraphicalInertiaTuner:
                 )
 
             written = None
+            write_note = ""
             if settings.write_to_drive and estimate.quality == "good":
                 self._progress("write", f"writing C00.06={estimate.ratio_pct:.0f}%…")
-                self.io.write_inertia_ratio(axis, estimate.ratio_pct)
+                write_note = self.io.write_inertia_ratio(axis, estimate.ratio_pct) or ""
                 written = max(0.0, min(12000.0, estimate.ratio_pct))
                 journal.event(
                     "write", "ok", f"C00.06 ← {written:.0f}%", ratio_pct=written
@@ -2272,6 +2392,9 @@ class GraphicalInertiaTuner:
                 f"physics-fit inertia ratio "
                 f"{estimate.ratio_pct:.0f}% ({estimate.quality})"
             )
+            if write_note:  # FIX 2026-12-31
+                reason += f" - {write_note}"
+                journal.event("write", "warning", write_note)
             status = "ok" if estimate.quality == "good" else "marginal"
             journal.finalize(
                 status,
@@ -2289,7 +2412,7 @@ class GraphicalInertiaTuner:
                 written_ratio_pct=written,
                 baseline_ratio_pct=baseline,
                 journal_dir=journal.dir,
-                trace_t_s=[i / self.cfg.sample_hz for i in range(len(tq))],
+                trace_t_s=[i / fs for i in range(len(tq))],
                 trace_torque_pct=list(tq),
                 trace_vel_unit_per_min=list(vel),
             )
@@ -2317,18 +2440,6 @@ class GraphicalInertiaTuner:
                 reason=str(exc),
                 journal_dir=journal.dir,
             )
-        finally:
-            if ferr_relaxed:
-                try:
-                    restore_following_error_run(axis)
-                    journal.event(
-                        "finalize",
-                        "ferr-window",
-                        "6065 restored to 0.5 production window",
-                    )
-                except Exception:
-                    LOG.exception("restore 6065 production window failed")
-
     def _fail(self, reason: str) -> GraphicalInertiaResult:
         if self._journal:
             self._journal.event("preflight", "fail", reason)
@@ -2352,27 +2463,3 @@ class GraphicalInertiaTuner:
     def _check_cancel(self) -> None:
         if self._cancel.is_set():
             raise GraphicalInertiaCancelled("cancelled")
-
-    def _pick_stroke(self, stroke: float, state: Dict[str, Any]) -> float:
-        """Choose +/− stroke that fits soft limits when homed."""
-        mag = abs(float(stroke))
-        if not state.get("homed"):
-            return mag
-        pos = float(state.get("position", 0.0))
-        lo = float(state.get("min_limit", pos - mag))
-        hi = float(state.get("max_limit", pos + mag))
-        # Prefer the direction with more room; require clearance both ways for
-        # out-and-back when cycles≥1 (return uses opposite sign).
-        room_pos = hi - pos
-        room_neg = pos - lo
-        margin = 2.0 * mag + 1.0
-        if room_pos >= margin and room_neg >= margin:
-            return mag
-        if room_pos >= margin:
-            return mag
-        if room_neg >= margin:
-            return -mag
-        raise GraphicalInertiaError(
-            f"stroke {mag:g} does not fit soft limits at {pos:g} "
-            f"(min={lo:g}, max={hi:g}) — park mid-travel or shorten stroke"
-        )

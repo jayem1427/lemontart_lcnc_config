@@ -15,6 +15,12 @@ o<vise_zero_block> sub
   o110 endif
   #[4900 + 2 * #1] = 0
   #[4901 + 2 * #1] = 0
+  (FIX 2026-12-31: probe travels are mm and need homed limits)
+  o<require_homed_mm> call
+  (The result below adds probed X Y to the offset unrotated, so refuse a rotated WCS)
+  o115 if [ABS[#[5210 + 20 * #5220]] GT 0.0001]
+    (ABORT, Vise zero: the active work offset is rotated - clear R with G10 L2 P0 R0)
+  o115 endif
   #3028 = #2
   #3029 = #3
   #3030 = 1

@@ -32,8 +32,9 @@ set -u
 # A branch switch can leave a tab folder with only __pycache__ in it, and
 # Probe Basic will not start with one. Remove those first. REVERT: delete the next line.
 "$HERE/scripts/clean_stale_tabs.sh" || true
+# MILL_INI is set by launch-jerk.sh and launch-smooth.sh. Without it this starts the normal INI.
 # START REVERT: NO 4TH AXIS (2026-12-29). With [FOURTH_AXIS] ENABLED = 0 this swaps in copies of
 # the config without the A drive; with 1 it returns the same INI. docs/CONFIG_TOUR.md.
-INI="$("$HERE/scripts/no_4th_axis.py" "$HERE/ethercat_mill.ini")"
+INI="$("$HERE/scripts/no_4th_axis.py" "${MILL_INI:-$HERE/ethercat_mill.ini}")"
 # END REVERT: NO 4TH AXIS
 exec env QT_QUICK_BACKEND=software linuxcnc "$INI"

@@ -25,9 +25,22 @@ down over the block to 14 mm above its top, so a home that is one screw turn
 (10 mm) off still does not rapid into the block; it shows up as a ~10 mm
 result and the script stops. Everything below that is a G38 probing move.
 Keep the path between the home position and the block clear at that height.
+
+#3030 (probe mode), #3018, #3028 and #3029 are put back after every measurement.
 """
-import argparse, json, os, random, statistics, time
+import argparse, json, os, random, signal, statistics, time
 import linuxcnc
+
+# FIX 2026-12-31: a closed terminal or kill must still reach the restore (finally).
+def _stop_signal(signum, frame):
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_IGN)      # nothing may cut the restore short
+    raise KeyboardInterrupt
+
+
+for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    if signal.getsignal(sig) != signal.SIG_IGN:
+        signal.signal(sig, _stop_signal)
 
 ap = argparse.ArgumentParser()
 ap.add_argument('out')
@@ -66,6 +79,23 @@ def run(cmd, tmo=180):
 def mdi_mode():
     c.mode(linuxcnc.MODE_MDI); c.wait_complete()
 
+def restore(params, failed):
+    """Put back the probe settings saved in #<_hr_NNNN>. #3030 left at 1 means later probing sets no offset."""
+    try:
+        if failed:
+            c.abort(); c.wait_complete(); time.sleep(0.5)    # stop any move first
+        s.poll()
+        if s.task_state == linuxcnc.STATE_ON and s.interp_state == linuxcnc.INTERP_IDLE:
+            mdi_mode()
+            for p in params:
+                c.mdi('#%d=#<_hr_%d>' % (p, p)); c.wait_complete(10)
+            time.sleep(0.3)      # let them run before any mode change
+            return
+    except linuxcnc.error:
+        pass
+    print('WARNING: probe settings NOT restored. #3030 may still be 1 (measure only): '
+          'MDI  #3030=0  or toggle PROBE POSITION ONLY on the probe screen before probing.', flush=True)
+
 def rehome(order=(2, 0, 1), tmo=240):
     c.mode(linuxcnc.MODE_MANUAL); c.wait_complete()
     c.teleop_enable(0); c.wait_complete()
@@ -97,6 +127,19 @@ def measure(tag):
     run('G91 G0 Z1'); run('G91 G38.3 Z-2 F40'); run('G90')
     run('#<_hr_top>=#5063')                                    # block top, G54 Z
     run('G91 G0 Z2'); run('G90')
+    # FIX 2026-12-31: save, and restore even on an error or Ctrl+C.
+    params = (3030, 3018, 3028, 3029)
+    for p in params:
+        run('#<_hr_%d>=#%d' % (p, p))
+    ok = False
+    try:
+        rows = probe_reps(tag)
+        ok = True
+    finally:
+        restore(params, not ok)
+    return [statistics.mean(r[i] for r in rows) for i in range(5)]
+
+def probe_reps(tag):
     run('#3030=1'); run('#3018=10')                       # measure only; 10 mm search per side
     if a.hint_x: run('#3028=%.3f' % a.hint_x)
     if a.hint_y: run('#3029=%.3f' % a.hint_y)
@@ -113,7 +156,7 @@ def measure(tag):
         if vals[2] < 0 or vals[4] < 0:
             raise SystemExit('ridge probe failed - stopped (home one screw turn off?)')
         rows.append(vals)
-    return [statistics.mean(r[i] for r in rows) for i in range(5)]
+    return rows
 
 s.poll()
 assert s.tool_in_spindle == 99, 'load the touch probe (T99) first'

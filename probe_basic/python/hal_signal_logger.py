@@ -195,6 +195,38 @@ def _sanitize_name(value: str) -> str:
     return cleaned.strip("_") or "session"
 
 
+def _program_dirs(ini_path: str):
+    """([DISPLAY]PROGRAM_PREFIX, [RS274NGC]SUBROUTINE_PATH dirs) as absolute paths."""
+    base = os.path.dirname(os.path.abspath(ini_path))
+
+    def absolute(value: str) -> str:
+        return os.path.realpath(os.path.join(base, os.path.expanduser(value.strip())))
+
+    try:
+        ini = linuxcnc.ini(ini_path)
+        prefix = ini.find("DISPLAY", "PROGRAM_PREFIX")
+        subs = ini.find("RS274NGC", "SUBROUTINE_PATH") or ""
+    except Exception:
+        return "", []
+    return (absolute(prefix) if prefix else ""), [absolute(d) for d in subs.split(":") if d.strip()]
+
+
+def pick_program(files: List[str], prefix: str, sub_dirs: List[str]) -> str:
+    """The loaded program among the files stat.file showed during a run.
+
+    stat.file is whatever the interpreter is reading, which can be an O-word sub
+    or remap file, so prefer a G-code folder file, then anything not a sub.
+    """
+    paths = [os.path.realpath(f) for f in files if f]
+    for path in paths:
+        if prefix and path.startswith(prefix + os.sep):
+            return path
+    for path in paths:
+        if os.path.dirname(path) not in sub_dirs:
+            return path
+    return paths[0] if paths else ""
+
+
 class HalSignalLogger:
     """Sample configured HAL pins and write one CSV log per session."""
 
@@ -252,6 +284,10 @@ class HalSignalLogger:
         self.live_stats: Dict[str, Dict[str, float]] = {}
         self.last_error: str = ""
         self._drive_nan_streak = 0
+        self.start_failed: str = ""     # why the last armed start failed ("" = it did not)
+        self._retry_at = 0.0
+        self._files_seen: List[str] = []
+        self._program_prefix, self._sub_dirs = _program_dirs(self.ini_path)
 
         os.makedirs(self.log_dir, exist_ok=True)
 
@@ -274,6 +310,7 @@ class HalSignalLogger:
 
     def disarm(self) -> None:
         self._armed = False
+        self.start_failed = ""
 
     def is_armed(self) -> bool:
         return self._armed
@@ -299,14 +336,8 @@ class HalSignalLogger:
         Cross-thread ``hal.get_value`` returns NaN here — that left the plot empty.
         """
         if self.state == "idle":
-            if self._armed and self._program_running():
-                self._armed = False
-                self._auto_stop_on_program_end = True
-                try:
-                    self._begin_session(self._current_program_name())
-                except RuntimeError:
-                    LOG.exception("armed session failed to start")
-                    self._armed = False
+            if self._armed and time.time() >= self._retry_at and self._program_running():
+                self._start_armed()
             return
 
         if self.state != "logging":
@@ -328,8 +359,50 @@ class HalSignalLogger:
         if samples >= max_catchup and now - self._last_sample >= interval:
             self._last_sample = now
 
-        if self._auto_stop_on_program_end and not self._program_running():
-            self._end_session()
+        if self._auto_stop_on_program_end:
+            running = self._program_running()
+            self._note_file()
+            if not running:
+                self._end_session()
+
+    def _start_armed(self) -> None:
+        # FIX 2026-12-31: stay armed when the start fails, and try again in a second.
+        try:
+            self._begin_session(self._current_program_name())
+        except Exception as exc:  # noqa: BLE001 - also OSError from open()
+            if str(exc) != self.start_failed:
+                LOG.exception("armed session failed to start")
+            self.start_failed = self.last_error = str(exc) or type(exc).__name__
+            self._retry_at = time.time() + 1.0
+            return
+        self._armed = False
+        self._auto_stop_on_program_end = True
+        self.start_failed = ""
+        self._files_seen = []
+        self._note_file()
+
+    def _note_file(self) -> None:
+        name = self.stat.file
+        if name and name not in self._files_seen:
+            self._files_seen.append(name)
+
+    def _rename_to_program(self) -> None:
+        """The name at the start can be a subroutine's; fix it from all files seen."""
+        program = pick_program(self._files_seen, self._program_prefix, self._sub_dirs)
+        name = _sanitize_name(program) if program else self._session_name
+        if name == self._session_name or not self._session_path:
+            return
+        folder, old = os.path.split(self._session_path)
+        base = os.path.join(folder, old[:len("YYYYMMDD_HHMMSS")] + "_" + name)
+        if os.path.exists(base + ".csv"):
+            return
+        try:
+            os.rename(self._session_path, base + ".csv")
+        except OSError:
+            LOG.exception("could not rename the log to %s", name)
+            return
+        self._session_path, self._summary_path = base + ".csv", base + ".summary.txt"
+        self._session_name = name
 
     def start_manual(self, session_name: str = "manual") -> None:
         """Backward-compatible alias for start_live or explicit session start."""
@@ -527,9 +600,6 @@ class HalSignalLogger:
         if self.state != "logging":
             return
 
-        csv_path = self._session_path
-        summary_path = self._summary_path
-
         if self._csv_file is not None:
             try:
                 self._csv_file.flush()
@@ -539,6 +609,10 @@ class HalSignalLogger:
             self._csv_file = None
             self._csv_writer = None
 
+        if self._auto_stop_on_program_end:
+            self._rename_to_program()
+        csv_path = self._session_path
+        summary_path = self._summary_path
         if csv_path:
             self._write_summary()
         self.state = "idle"
@@ -601,7 +675,9 @@ class HalSignalLogger:
             sum_sq -= dropped * dropped
             if sum_sq < 0.0:
                 sum_sq = 0.0
-            if abs(dropped) >= peak - 1e-15:
+            # FIX 2026-12-31: a new value equal to the peak keeps it, so constant
+            # channels no longer rescan the whole buffer on every sample.
+            if abs(dropped) >= peak - 1e-15 and abs_val < peak - 1e-15:
                 peak = max((abs(v) for v in buffer), default=0.0)
 
         self._rolling_sum_sq[channel_id] = sum_sq

@@ -39,8 +39,9 @@ spindle speed (RPM) → × 0.166666 → freq_set           (RPM → VFD 0.1 Hz u
 M3 / M4 / M5 → mux4 → vfd_ctrl                        (3 = run fwd, 5 = run rev, 8 = stop)
 freq_fb.00 → × 6 → spindle.0.speed-in                 (back to RPM)
 freq_fb.02 → × 0.01 → spindle-current                 (amps)
-|command − feedback| ≤ 50 RPM → wait 0.5 s → spindle.0.at-speed
+|command − feedback| ≤ 50 RPM, and the Modbus link is up → wait 0.5 s → spindle.0.at-speed
 any fault code ≠ 0 → halui.estop.activate
+LinuxCNC closes → shutdown.hal writes stop (8) to vfd_ctrl
 ```
 
 - **M3 and M4 are swapped.** The VFD's forward/reverse is backwards relative
@@ -58,10 +59,20 @@ any fault code ≠ 0 → halui.estop.activate
   did, so any other trip let the spindle coast to a stop while the program
   kept feeding (issue #67). The E-stop fires on the change to a fault, so a
   code the VFD keeps reporting E-stops once: reset it at the VFD.
-- **Not covered yet:** a Modbus link loss (adapter unplugged) freezes the last
-  readings, so it neither trips the fault nor drops at-speed (issue #67).
-  A spindle that sags mid-cut still doesn't pause the program: the VFD has no
-  real speed reading. The [stall guard](#stall-guard) watches load instead.
+- **Lost Modbus link** (issue #67). `mb2hal` keeps the last good reading when the
+  RS-485 cable or adapter drops. So `custom.hal` (`VFD LINK LOST`) counts failed
+  reads of the frequency: 3 or more in a row means the link is lost. It takes
+  about 6 s to notice a cut cable. While lost, `spindle.0.at-speed` is false, so
+  a program waits instead of cutting, and the [stall guard](#stall-guard) holds
+  the feed if it is cutting. A lost link does not E-stop, and `M5` cannot reach
+  the VFD: use the E-stop that cuts power, or the VFD's own stop.
+- **Closing LinuxCNC stops the spindle.** `shutdown.hal` (`[HAL]SHUTDOWN` in the
+  INI) writes "stop" to the VFD on the way out, also when Probe Basic crashes.
+  Before, the VFD kept its last "run".
+- **What none of this covers.** If the PC itself dies, or the cable is already
+  off, nothing can tell the VFD to stop. A stalled cutter is not seen either:
+  the VFD reports the frequency it sends, not the speed the spindle turns at.
+  The E-stop is the answer to both.
 - **Probe Basic's RPM and load gauges** read `spindle-speed-in` and
   `spindle-current` (`probe_basic_postgui.hal`). Load % assumes about 4.2 A at
   full load (`mult2.7.in1 = 23.81`).
@@ -70,22 +81,29 @@ any fault code ≠ 0 → halui.estop.activate
 
 `stall_guard.hal` watches for a cutter that is loading up. Added after the
 12-21 chip weld, when T3 snapped in a ramp with every drive under its 80 %
-torque limit. **Stop mode is on (2026-12-22)**: a trip stops the feed. It has
-not yet been seen on the machine: the first-run steps are in [ROADMAP.md](ROADMAP.md).
+torque limit. **Stop mode is on (2026-12-22)**: a trip of check 1, 2 or 3 stops
+the feed. It has not yet been seen on the machine: the first-run steps are in
+[ROADMAP.md](ROADMAP.md).
 
-| Check | Trips when | Must last |
-|-------|-----------|-----------|
-| Z push | Z servo pushes down harder than 30 % | 50 ms |
-| Load | Spindle over 4.2 A while Z has been feeding down for 0.5 s | 0.3 s |
+| Check | Trips when | Must last | In STOP mode |
+|-------|-----------|-----------|--------------|
+| 1. Z push | Z servo pushes down harder than 30 % | 50 ms | Holds the feed, then aborts and lifts Z |
+| 2. Load | Spindle over 4.2 A while Z has been feeding down for 0.5 s | 0.3 s | Holds the feed, then aborts and lifts Z |
+| 3. Spindle | VFD output under 70 % of the commanded rpm, or the VFD link is lost | 4 s (a lost link: at once when detected, about 6 s after the cable is cut) | Holds the feed. **Never lifts Z** |
+| 4. X / Y torque | X or Y servo torque over 33 % (issue #79) | 50 ms | **Warns only, always.** Once per program run for each axis |
 
-It only looks during G1/G2/G3 in a running program with the spindle on and the
-axes moving. Rapids, probing, jogging and waiting for at-speed are ignored. The
-load check is for ramps and plunges only: flat cutting passes have run at 4.5 A.
-A G1 typed in MDI with the spindle on is watched too.
+Checks 1 to 3 look only during G1/G2/G3 in a running program with the spindle on
+and the axes moving. Rapids, probing, jogging and waiting for at-speed are
+ignored. The load check is for ramps and plunges only: flat cutting passes have
+run at 4.5 A. A G1 typed in MDI with the spindle on is watched too.
 
-There is no rpm check. The VFD reports the frequency it is sending, not the
-speed of the spindle, so the "feedback" sits 6 rpm under the command whatever
-the load (it did so through the whole 12-21 failure).
+Check 3 catches a VFD that stopped or slowed down. It cannot catch a stalled
+cutter: the VFD "feedback" sits 6 rpm under the command whatever the load (it
+did so through the whole 12-21 failure). Its 4 s is longer than the VFD takes to
+ramp up (3.9 s from 0 to 24 000 rpm), so raising the spindle override in a cut
+does not trip it. It never lifts Z, so a cutter that may not be turning is not
+dragged out of the part. X and Y limits: healthy jobs peaked at 26 %, the 12-21
+run that snapped T3 reached 41 %.
 
 **Warn only** (`stall-hold.in-3` = 0). A trip shows a red message and adds a row to
 `logs/stall_guard.csv`. The program carries on. Each check warns once per run.
@@ -95,7 +113,7 @@ the load (it did so through the whole 12-21 failure).
 program running, or a warning already given in that run stops the feed at once). A trip then holds
 `motion.feed-inhibit`: the axes stop at once (realtime HAL, no Python involved).
 
-**Then it stops the job and lifts Z (2026-12-22, `REVERT: STALL RETRACT`).**
+**Then, after a Z or load trip, it stops the job and lifts Z (2026-12-22, `REVERT: STALL RETRACT`).**
 `scripts/stall_guard.py` aborts the program, waits for the latch to clear (it
 releases when the program stops), and lifts **Z only** to `G53 Z0`: the first
 5 mm at F500 so a welded lump or a broken stub comes out gently, then a rapid.
@@ -104,7 +122,9 @@ within a fraction of a second, while the VFD is still slowing the spindle down,
 so the cutter climbs out turning. After the lift it sends `M5 M9` again (an abort
 once left the spindle on) and switches to Manual so you can jog. It only moves if
 the machine is on, Z is homed and the latch has cleared; otherwise it says why and
-you jog up by hand. The log row says what it did. The job can't be resumed: start
+you jog up by hand. Each lift move is checked to have arrived: if you press STOP,
+or the feed override is 0, nothing more is sent, the spindle is stopped and the
+message says to jog Z up by hand. The log row says what it did. The job can't be resumed: start
 again from a line. Switch off: `setp stall-guard.retract-enable 0` at the bottom of
 `stall_guard.hal` (live: `halcmd setp stall-guard.retract-enable 0`); you then get
 the plain feed hold: **STOP**, jog Z up, or **FEED HOLD**, **CYCLE START** to carry on.
@@ -145,6 +165,8 @@ past 30 % legitimately.
 halcmd show pin mb2hal                 # all VFD pins
 halcmd getp mb2hal.vfd_fault.00.float  # 0 = no fault
 ```
+
+`halcmd getp mb2hal.freq_fb.num_errors` is 0 while the link is good.
 
 Then `M3 S6000`. `spindle.0.speed-in` should read about 6000, and
 `spindle.0.at-speed` should go true about 0.5 s after that. `M5` stops it.

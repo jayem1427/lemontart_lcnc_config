@@ -17,6 +17,10 @@
 o<laser_static_edge> sub
     o<400> if [#<_task> EQ 1]
 
+    (FIX 2026-12-31: refuse unless wired and homed)
+    o<laser_require_connected> call
+    o<require_homed_mm> call
+
     #<se_x> = #1
     #<se_sign> = #2
     #<se_limit> = #3

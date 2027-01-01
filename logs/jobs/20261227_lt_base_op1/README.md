@@ -1,7 +1,7 @@
 # LT base OP1 (bottom side up), 2026-12-27
 
 `LT base OP1 bottom side up (G55 Inception).ngc` (DJR Batch Post 1.4.0), G55 =
-Inception vise. Ran 21:48 to 22:28, about 40 minutes including 4 tool changes.
+Inception vise. Ran 21:55 to 22:28, about 33 minutes including 4 tool changes.
 
 | Op | Tool | S |
 |---|---|---|

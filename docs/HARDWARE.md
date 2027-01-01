@@ -38,14 +38,15 @@ Where this page and a config file disagree, **the config file wins**:
 | A | 3 | 3 | 364.0889 counts/° | unlimited | 360 °/s |
 
 - **Scale**: 131 072 counts/rev ÷ 10 mm pitch = 13 107.2 counts/mm. One count
-  is about 76 nm. The scaling is done in HAL (`mult2`/`div2`), not by the
-  EtherCAT driver.
+  is about 76 nm. lcec's `cia402` component scales it
+  (`cia402.N.pos-scale` = `[JOINT_N]SCALE`).
 - **Acceleration**: 1471 mm/s² (0.15 g) on XYZ since 2026-12-23 (was 6865 = 0.7 g), with a jerk limit of
   30 000 mm/s³ on the tpnext build. Keep X and Y jerk equal or arcs won't feed
   evenly.
 - **Z max limit is 400 mm** (above home) on purpose. The encoders are absolute,
   so an unhomed Z can report 300+ mm, and a lower limit would stop you jogging
-  it before homing.
+  it before homing. Once Z is homed the limit drops to 1 mm above machine zero
+  (`z-top-limit` in `probe_basic_postgui.hal`, issue #69).
 
 The drives run in **CSP** (cyclic synchronous position) mode with
 distributed clocks in **M2R** mode (`refClockSyncCycles="-1"` in
@@ -63,7 +64,7 @@ The config that goes with it is [`ethercat-conf.xml`](../ethercat-conf.xml).
 |-------|-----------------|
 | Distributed clocks | `assignActivate="300"`, SYNC0 = 1 × cycle, shift 300 µs, 1 ms cycle. The master leads (**M2R**, `refClockSyncCycles="-1"`). With the reference clock leading (R2M) the machine shook violently on enable |
 | Mode | CSP, `0x6060 = 8` |
-| Digital inputs | Read raw from PDO `0x2040:05` (bits 0–4 = DI1–DI5). The drive's own input functions are cleared with `0x2004:01/05/09/0D/11 = 0`, so homes and limits are LinuxCNC's business only. **On this branch (`dev-drive-homing`) slave 0 DI2 has drive function 5 (home switch)** so the X drive can home on it; LinuxCNC still reads the raw bit |
+| Digital inputs | Read raw from PDO `0x2040:05` (bits 0–4 = DI1–DI5). The drive's own input functions are cleared with `0x2004:01/05/09/0D/11 = 0`, so homes and limits are LinuxCNC's business only. The home inputs have drive function 5 (home switch) so the drives can home on them: slave 0 DI2 (X), slave 1 DI4 (Y), slave 2 DI2 (Z). LinuxCNC still reads the raw bits |
 | Following error | The drive enforces `0x6065` (counts) and `0x6066` (ms): Er47.0, EtherCAT error code `0x8611`. Read the last error with `ethercat upload -p N -t uint16 0x603F 0` |
 | SDO writes persist | C13.10 (`0x2013:11`) = 1 on all four: **every SDO write is stored in EEPROM**. A "temporary" write is permanent unless you write the old value back |
 | Start-up SDOs | lcec writes them on every start, so loop gains (C00/C01) there overwrite your tuning each launch. Only mode, fault windows, input functions and the speed observer (`0x2001:11 = 3`) belong there |
@@ -71,7 +72,7 @@ The config that goes with it is [`ethercat-conf.xml`](../ethercat-conf.xml).
 | SDO types | The drive doesn't describe its object types, so `ethercat upload/download` needs `-t` |
 | Bus health counters | C13.04 `0x2013:05` sync loss, C13.09 `0x2013:0A` invalid frames, C13.12 `0x2013:13` IRQ loss (all read only) |
 | Not reachable | Drive-internal inertia identification (C07 / F30) isn't available over EtherCAT on this firmware |
-| Homing | **This branch:** X and A are homed by the drive (home switch, then encoder index; A index only); Y and Z are still homed by LinuxCNC on switches. Not yet run on the machine: `docs/DRIVE_HOMING.md`. `HOME_ABSOLUTE_ENCODER = 1` caused a runaway; don't use it |
+| Homing | X, Y and Z are homed by their drives (home switch, then encoder index; methods 5, 5, 3). A homes in place. See [DRIVE_HOMING.md](DRIVE_HOMING.md). `HOME_ABSOLUTE_ENCODER = 1` caused a runaway; don't use it |
 
 Tuning the gains over EtherCAT: [SERVO_TUNING.md](SERVO_TUNING.md). NIC driver
 and timing: [SETUP.md](SETUP.md#ethercat-driver-and-timing).
@@ -125,7 +126,8 @@ switches were shorted together on one bus (with `0.0.di-3/4` and `0.1.di-3`),
 and HAL had to serialize and guard the two homes. The wiring was fixed, and Z's
 switch now has its own wire to the Z drive's DI2, so each drive sees only its
 own switch. Y keeps its old "ignore the switch if already closed at the start"
-logic. Every input was checked one at a time with `scripts/di_announce.py`.
+logic. A drive home of Y or Z that starts with its own switch closed is aborted
+("drive fault", no motion): jog off and home again. Every input was checked one at a time with `scripts/di_announce.py`.
 
 **Every drive needs COM (pin 13) wired.** For the NPN sensors here it goes to
 +24 V. Slave 2's COM had been part of the laser's wiring; with the laser off it
@@ -210,3 +212,33 @@ See [LASER_TOOL_SETTER.md](LASER_TOOL_SETTER.md).
 
 Plug in the WHB04B-6 USB receiver. LinuxCNC ships the udev rule, and
 `xhc-whb04b-6.hal` starts the driver with `-HsfB`. Nothing else to wire.
+
+### What the wired buttons do
+
+The names are the driver's button names (`whb.button.*`). Which key plus `Fn`
+gives each macro is in LinuxCNC's `xhc-whb04b-6` man page. The MDI commands are
+the `MDI_COMMAND` lines in `[HALUI]`, numbered from 00 in order, so replace a
+line, never insert or delete one.
+
+| Button | Runs | Does |
+|--------|------|------|
+| Macro-1 | MDI 01 | Zero Y in the active work offset |
+| Macro-2 | MDI 02 | Zero Z in the active work offset |
+| Macro-3 / Macro-4 | driver | Spindle speed up / down |
+| Macro-5 | MDI 05 | Z to the top, then X half way to work X0 |
+| Macro-6 | MDI 06 | Z to the top, then Y half way to work Y0 |
+| Macro-7, Macro-9, Macro-11 to Macro-14 | MDI 07, 09, 11 to 14 | Nothing yet: only print "Macro N" |
+| Macro-8 | driver | Spindle direction |
+| Macro-10 | driver | DRO absolute / relative |
+| Macro-15 / Macro-16 | driver | Flood / mist |
+| M-Home | `halui.home-all` | REF ALL |
+| Safe-Z | MDI 03 | Z to the top (`G53 Z0`) |
+| W-Home | MDI 04 | Z to the top, then work X0 Y0 |
+| Probe-Z | MDI 08 | Nothing yet: only prints "Macro 8" |
+
+No button zeros X (MDI 00 is not wired). Safe-Z, W-Home, Macro-5 and Macro-6
+refuse unless X, Y and Z are homed and the machine is in G21.
+
+**Changed 2026-12-31:** Safe-Z and W-Home used to rapid X and Y half way to zero,
+at whatever depth Z was. Those half-way moves are now Macro-5 and Macro-6, and
+they lift Z first.

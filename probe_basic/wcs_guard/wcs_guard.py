@@ -18,6 +18,10 @@ offset (G54-G59.3) is not the one active on the machine (issue #81).
 - M2/M30 always reset LinuxCNC to G54. After the loaded program has run, that
   G54 does not raise MISMATCH (the program sets its own offset again on the
   next run). A new file or a re-post re-arms it. (REVERT: IGNORE M30 G54)
+- Flashing red SCREEN AND G-CODE DISAGREE: an E-stop or drive fault near the end of
+  a G55 job leaves the DRO on G55 while MDI, probing and the next G-code use G54
+  (LinuxCNC has already read the M30). Selecting an offset clears it.
+  (REVERT: STALE WCS)
 
 Started by user_tabs/shop_hub (REVERT: WCS GUARD). Off: [DISPLAY]WCS_GUARD = 0.
 Docs: docs/PROBE_BASIC_UI.md#wcs-guard
@@ -126,6 +130,7 @@ class WcsGuard(QObject):
         self._used = None           # offsets the program uses, None until scanned
         self._result = None         # (file_key, used) handed back by the worker
         self._lock = threading.Lock()
+        self._stale = 0             # polls in a row with the interpreter on another offset (REVERT: STALE WCS)
         self._state = None          # (file_key, active) the banner was last judged for
         self._dismissed = None
         self._ran_key = None        # file_key of the program that last ran in Auto (REVERT: IGNORE M30 G54)
@@ -146,6 +151,7 @@ class WcsGuard(QObject):
             live = tuple(float(v) for v in self.stat.g5x_offset[:3])
             busy = int(self.stat.interp_state) != INTERP_IDLE
             auto = int(self.stat.task_mode) == MODE_AUTO
+            interp = _interp_wcs(self.stat.gcodes)
         except Exception as exc:
             LOG.debug("wcs_guard: stat poll failed: %s", exc)
             return
@@ -177,6 +183,15 @@ class WcsGuard(QObject):
                 and self._ran_key is not None and self._ran_key == self._file_key):
             v = None
         # END REVERT: IGNORE M30 G54
+
+        # START REVERT: STALE WCS (2026-12-31)
+        self._stale = self._stale + 1 if (not busy and interp and interp != active) else 0
+        if self._stale >= 4:                        # 1 s, so a normal change never shows it
+            shown, used = _wcs_name(active), _wcs_name(interp)
+            v = (wcs_scan.DANGER, "SCREEN SHOWS %s, G-CODE USES %s" % (shown, used),
+                 "Left over from an E-stop or fault. Type %s in MDI (or the one you want) before "
+                 "you move, probe or set zero." % shown)
+        # END REVERT: STALE WCS
 
         # A tap hides the banner until anything in it changes: the file, the
         # active offset, or the warning itself (e.g. an offset re-probed).
@@ -232,6 +247,22 @@ class WcsGuard(QObject):
         if obj is self.window and event.type() == QEvent.Resize and self.banner.isVisible():
             self._place()
         return False
+
+
+def _interp_wcs(gcodes):
+    """1..9 for the G54..G59.3 the interpreter has active (stat.gcodes: 540, 550, ... 591), or 0."""
+    for g in gcodes:
+        if g in _G5X:
+            return _G5X.index(g) + 1
+    return 0
+
+
+_G5X = (540, 550, 560, 570, 580, 590, 591, 592, 593)
+
+
+def _wcs_name(index):
+    g = _G5X[index - 1]
+    return "G%d.%d" % divmod(g, 10) if g % 10 else "G%d" % (g // 10)
 
 
 def _main_window(widget):

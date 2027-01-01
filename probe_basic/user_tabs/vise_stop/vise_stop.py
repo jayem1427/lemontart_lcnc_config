@@ -15,6 +15,7 @@ Docs: docs/VISE_STOP.md
 
 import json
 import os
+import sys
 
 import linuxcnc
 
@@ -37,6 +38,12 @@ from qtpy.QtWidgets import (
 )
 
 from qtpyvcp.utilities import logger
+
+_PY_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                       os.pardir, os.pardir, "python"))
+if _PY_DIR not in sys.path:
+    sys.path.insert(0, _PY_DIR)
+import mdi_mode  # noqa: E402
 
 LOG = logger.getLogger(__name__)
 
@@ -179,6 +186,7 @@ class UserTab(QWidget):
         self._nose_clr = var.get(P_NOSE_CLR, 0.0)
         self._action_msg = ""
         self._pending = None  # "go" / "retract" while an MDI is running
+        self._expect_z = None
         self._loading = True
 
         self._build_ui()
@@ -436,7 +444,7 @@ class UserTab(QWidget):
         self._show_status()
 
     # ---------------------------------------------------------- linuxcnc
-    def _ready(self, need_homed=True):
+    def _ready(self):
         if self._cmd is None or self._stat is None:
             self._set_status("ERROR: LINUXCNC UNAVAILABLE")
             return False
@@ -450,7 +458,7 @@ class UserTab(QWidget):
         if self._stat.interp_state != linuxcnc.INTERP_IDLE:
             self._set_status("BLOCKED: MACHINE BUSY")
             return False
-        if need_homed and not all(self._stat.homed[:3]):
+        if not all(self._stat.homed[:3]):
             self._set_status("BLOCKED: HOME X Y Z FIRST")
             return False
         return True
@@ -459,11 +467,12 @@ class UserTab(QWidget):
         """Write #5580-#5587 to the interpreter and linuxcnc.var."""
         self._collect()
         try:
-            self._cmd.mode(linuxcnc.MODE_MDI)
-            self._cmd.wait_complete()
-            for num in VISE_PARAMS:
-                self._cmd.mdi("#{}={:.6f}".format(num, self._vals[num]))
+            with mdi_mode.restoring(self._stat, self._cmd):
+                self._cmd.mode(linuxcnc.MODE_MDI)
                 self._cmd.wait_complete()
+                for num in VISE_PARAMS:
+                    self._cmd.mdi("#{}={:.6f}".format(num, self._vals[num]))
+                    self._cmd.wait_complete()
         except Exception as exc:
             LOG.error("vise_stop: param push failed: %s", exc)
             self._set_status("ERROR: " + str(exc))
@@ -478,20 +487,34 @@ class UserTab(QWidget):
         if why:
             self._set_status("BLOCKED: " + why)
             return
+        self._expect_z = self._nose_target(tlen)
         if not self._push_params():
             return
         self._issue(GO_MDI, "go", "MOVING TO STOP...")
 
+    def _nose_target(self, tlen):
+        """Machine Z where o<vise_stop_go> ends, from a freshly written var file, or None."""
+        if not mdi_mode.sync_params(self._stat, self._cmd):    # FIX 2026-12-31: leaves Auto first
+            return None
+        var = self._read_var()
+        wcs_z = var.get(5203 + 20 * int(self._vals[P_WCS]))
+        if wcs_z is None:
+            return None
+        g92 = var.get(5210, 0.0) * var.get(5213, 0.0)
+        return wcs_z + g92 - var.get(P_DEPTH, self._depth) + tlen
+
     def _retract(self, *_):
-        if not self._ready(need_homed=False):
+        # FIX 2026-12-31: homed required too. Unhomed Z can read +300, so G53 Z0 rapids DOWN.
+        if not self._ready():
             return
         self._issue(RETRACT_MDI, "retract", "RETRACTING...")
 
     def _issue(self, mdi, tag, text):
         try:
-            self._cmd.mode(linuxcnc.MODE_MDI)
-            self._cmd.wait_complete()
-            self._cmd.mdi(mdi)
+            with mdi_mode.restoring(self._stat, self._cmd):
+                self._cmd.mode(linuxcnc.MODE_MDI)
+                self._cmd.wait_complete()
+                self._cmd.mdi(mdi)
             self._pending = tag
             self._set_status(text)
         except Exception as exc:
@@ -507,15 +530,18 @@ class UserTab(QWidget):
             return
         self._refresh_readout()
 
-        if self._pending and self._stat.interp_state == linuxcnc.INTERP_IDLE:
+        if self._pending and mdi_mode.idle(self._stat):
             tag, self._pending = self._pending, None
             z_mach = float(self._stat.actual_position[2])
             if tag == "go":
-                if z_mach > -1.0:
+                # FIX 2026-12-31: an abort during the F600 descent also leaves Z low
+                if self._expect_z is None or abs(z_mach - self._expect_z) > 0.02:
                     self._set_status("STOPPED BEFORE THE STOP - SEE THE ERROR MESSAGE")
                 else:
                     self._set_status(
                         "AT STOP - SLIDE THE PART AGAINST THE PIN, CLAMP, THEN RETRACT")
+            elif z_mach < -0.02:        # FIX 2026-12-31: refused or aborted, pin still down
+                self._set_status("NOT RETRACTED - SEE THE ERROR MESSAGE")
             else:
                 self._set_status("RETRACTED - LOAD YOUR TOOL AND RUN")
 

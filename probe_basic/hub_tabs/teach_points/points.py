@@ -153,7 +153,7 @@ def _wcs_point(i):
 # (short name for the row, full description, first of three #params: X Y Z in G53)
 # Machine specific. To add another, pick three free numbers below 5600 and add
 # them to linuxcnc.var (sorted) so LinuxCNC keeps them. 5593-5595 are the job
-# park (JOB PARK above); 5596-5598 are INCEPTION; 5599 is MQL off in tool change (m600.ngc).
+# park (JOB PARK above); 5596-5598 are INCEPTION; 5599 is LinuxCNC's own (DEBUG messages on/off).
 FIXTURES = [
     ("H67 LEFT", "LEFT 52MM PLATE, H67 JAWS ALONG Y", 5590),
     ("INCEPTION", "INCEPTION VISE, PART CENTRE, Z JAW TOP", 5596),
@@ -227,7 +227,7 @@ POINTS = [
          taught=lambda c: _set(c, 5181) and _set(c, 5182)),
     dict(group="TOOL CHANGE (G53 MM)", name="NOSE ZERO",
          codes="#3010",
-         teach="Cutter over the setter, Tool page: PROBE SPINDLE NOSE ZERO (measures from G53 Z0); then re-measure every tool",
+         teach="Empty collet (T0) over the setter, Tool page: PROBE SPINDLE NOSE ZERO (measures from G53 Z0); then re-measure every tool",
          used="M600: tool length = trip height - this",
          value=lambda c: "Z {:.4f}".format(c.v(3010)),
          taught=lambda c: _set(c, 3010)),

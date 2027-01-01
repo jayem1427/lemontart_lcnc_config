@@ -23,6 +23,7 @@ new file in, and select it again.
 | **4th axis is a table** | On | Matches `trivkins coordinates=XYZA` |
 | **G93 inverse time** | On | Used only for simultaneous moves that actually turn A |
 | **Park after job** | On | Ends the program with `o<park_after_job> call` (see below). Off = Z to the top only |
+| **Vibration filter in roughing (M203)** | Off | Filter on for operations that leave stock, off for the rest. Only useful with `launch-smooth.sh`, see [JERK_LIMITING.md](JERK_LIMITING.md#vibration-filter) |
 
 ## End of the program
 
@@ -44,9 +45,10 @@ then rapids X and Y to the **job park** position so the part is easy to reach:
 - `#5595 = 0` turns the XY move off (Z up only) without re-posting.
 
 Probe Basic's **PARK** button (Probe Basic's GO TO G30, relabelled) goes to the same park position any time (spindle and coolant off, Z up first; issue #80).
-It refuses to park Y below 5 (the Y home switch would hold the shared Y/Z home
-bus closed and break the next Z home) or outside the soft limits; it then only
-raises Z and says why. Stop / abort never parks: `on_abort.ngc` must not move
+It refuses to park Y below 5 (that sits on the Y home switch, and a Y drive home
+started there is aborted) or outside the soft limits; it then only raises Z and
+says why. PARK and park after job also refuse unless X, Y and Z are homed and
+the machine is in G21. Stop / abort never parks: `on_abort.ngc` must not move
 (CLAUDE.md rule 5). Programs posted before this setting existed, or written by
 hand, end where they are, as before.
 
@@ -63,6 +65,36 @@ each tool change.
 
 Don't end a program with `T0 M600`, and keep the touch probe (T99) out of CAM
 tool lists. Load it from Probe Basic.
+
+## What the post refuses
+
+Since 2026-12-31 posting stops with an error instead of writing something this
+machine would run wrong:
+
+| Refused | Why |
+|---------|-----|
+| Inch output | The M600 and park macros use millimetres |
+| Tool number 0 | |
+| Length offset H not equal to the tool number (H0 too) | M600 stores the length under the tool number |
+| With G41/G42, diameter offset D not equal to the tool number | D reads that row of the tool table |
+| Two different cutters with one tool number | M600 skips a same-number change |
+| T only mode with more than one tool | Nothing would stop the program between tools |
+| Tapping, all six cycle types | The spindle has no encoder |
+| Probing operations | Probe from Probe Basic |
+
+**The duplicate tool number check only sees one post.** It cannot see across
+files that DJR Batch Post joins. Check the numbers yourself there.
+
+Also new: a second `G90 G53 G0 Z0.` after every tool change line (upward only;
+DJR Batch Post drops the retract before the first tool change), work offsets 7,
+8 and 9 post as `G59.1` to `G59.3`, the spindle is started again after a Manual
+NC spindle stop, and comments are cut at 200 characters.
+
+Cutter compensation: use **In computer** or **In control**. **Wear** would
+offset twice, because LinuxCNC's `G41 D` uses the full diameter from the tool
+table.
+
+**Test the post** on any PC with Node: `node post-processor/test/run.js`.
 
 ## 4th axis
 

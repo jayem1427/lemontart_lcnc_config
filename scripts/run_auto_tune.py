@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 import sys
 import time
 
@@ -44,8 +45,9 @@ from a6_auto_tune import (  # noqa: E402
     PROFILES,
     StimulusSpec,
     estimate_campaign_seconds,
+    pick_stroke_direction,
 )
-from a6_servo_tune import AXES, axis_unit  # noqa: E402
+from a6_servo_tune import AXES, axis_unit, describe_stroke  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
@@ -141,7 +143,8 @@ def parse_args() -> argparse.Namespace:
         type=str,
         default=None,
         help="extra verify points, comma list of offsets from the start "
-        "position (e.g. -100,100). Needs the axis homed; Z only accepts +",
+        "position (e.g. -100,100). Needs the axis homed; Z never goes below "
+        "the start offset or above G53 Z0",
     )
     return parser.parse_args()
 
@@ -156,6 +159,21 @@ def build_stimulus(args: argparse.Namespace) -> StimulusSpec:
         dwell_s=base.dwell_s,
         settle_s=base.settle_s,
     )
+
+
+def _stop_signal(signum, frame):
+    """FIX 2026-12-31: closed terminal, SSH drop or kill = Ctrl+C, so the tune is
+    reverted. Later signals are ignored so nothing cuts the revert short."""
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
+def say(text: str = "") -> None:
+    try:
+        print(text, flush=True)
+    except OSError:  # the terminal is gone; the journal has it all
+        pass
 
 
 def main() -> int:
@@ -197,30 +215,40 @@ def main() -> int:
     else:
         from a6_auto_tune import HardwareTuneIO
 
+        io = HardwareTuneIO(cfg)  # FIX 2026-12-31: --live-writes etc. apply
+        state = io.axis_state(args.axis)
+        try:
+            signed = pick_stroke_direction(args.axis, stimulus.stroke, state)
+        except ValueError as exc:
+            print(f"refused: {exc}")
+            return 2
+        print(f"\n{describe_stroke(args.axis, signed, state.get('homed'))}")
         if not args.dry_run and not args.yes:
             print(
                 "\nThe axis WILL MOVE and drive gains WILL BE REWRITTEN "
-                "(RAM only; baseline preset saved first)."
+                "(stored in drive EEPROM; baseline preset saved first)."
             )
             answer = input(f"Type the axis letter ({args.axis}) to continue: ")
             if answer.strip().upper() != args.axis:
                 print("aborted — nothing was written")
                 return 2
-        io = HardwareTuneIO()
 
     t0 = time.time()
 
     def progress(phase: str, message: str) -> None:
-        print(f"[{time.time() - t0:7.1f}s] {phase:>9}: {message}", flush=True)
+        say(f"[{time.time() - t0:7.1f}s] {phase:>9}: {message}")
 
     tuner = OneClickTuner(
         cfg, io=io, journal_root=args.journal_root, progress=progress
     )
     # Ctrl+C is handled inside run(): the engine reverts to baseline and
     # finalizes the journal with status "cancelled".
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(sig) != signal.SIG_IGN:  # keep nohup working
+            signal.signal(sig, _stop_signal)
     result = tuner.run()
-    print()
-    print(result.summary())
+    say()
+    say(result.summary())
     return 0 if result.status in ("improved", "margin-limited", "no-change", "dry-run") else 2
 
 

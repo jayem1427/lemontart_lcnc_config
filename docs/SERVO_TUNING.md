@@ -104,7 +104,11 @@ read-only on this firmware, so APPLY skips them. Set gain switchover to
 Home, clear the axis's travel, machine on, hand near the E-stop. Pick the
 axis, pick a profile (**BALANCED** unless you have a reason), press
 **ONE-CLICK TUNE**. It journals every step and restores the original gains if
-anything goes wrong or you cancel. Since engine v2 (2026-11-27) it needs the
+anything goes wrong or you cancel. **Z strokes down** from where it is, so leave
+room under the tool. Any other command to LinuxCNC during a run (ABORT, pendant,
+another tab) ends it. APPLY is refused while the spindle is on, a program is
+running or an axis is moving. Saving a preset over an existing name asks first.
+APPLY writes are stored in drive EEPROM. Since engine v2 (2026-11-27) it needs the
 realtime capture block in `custom.hal` and settles at a fixed stability
 margin, so results land lower than the July presets. Full details:
 [ONE_CLICK_TUNING.md](ONE_CLICK_TUNING.md).
@@ -132,8 +136,8 @@ compare before/after within a row, not across rows.
   sampling) and to standstill torque *ripple*; a whine above that is
   invisible to it. Your ears are the last check on Z.
 - Make before/after plots of any runs with
-  `python3 scripts/plot_tune_before_after.py <run dirs…> -o out.png`
-  (run from `logs/tuning/one_click/`; `DIR:before.csv,after.csv` picks
+  `python3 scripts/plot_tune_before_after.py logs/tuning/one_click/<run>... -o out.png`
+  (run from the repo root; `DIR:before.csv,after.csv` picks
   captures by hand, e.g. a baseline from an earlier run).
 
 ## AI-assisted
@@ -403,6 +407,23 @@ ethercat upload -p 0 -t uint16 0x2001 0x02   # slave 0 speed gain
 
 ---
 
+## Drive filters (not checked yet)
+
+The manual of a sister drive (ANCTL AS760N) lists functions that could calm the machine inside
+the drive: a moving average on the position command (C01.20/21), two notches for 0 to 200 Hz
+(C01.24 to 29), model tracking (C02.00) and a disturbance observer (C02.60). The A6-EC manual does not
+describe them, and nobody has shown they work over EtherCAT (CSP).
+
+To see if the drives have them, with LinuxCNC running:
+
+```bash
+scripts/read_drive_filters.sh     # only reads
+```
+
+Numbers mean the parameter exists, `-` means it does not. Save the output and stop there. Writing
+one is a separate test, because every write stays in the drive. Until then use the
+[vibration filter](JERK_LIMITING.md#vibration-filter) in LinuxCNC, which does the same job.
+
 ## Copying the tabs to another machine
 
 1. **Copy** `probe_basic/user_tabs/servo_tuner/` (and `signal_monitor/` for
@@ -442,6 +463,7 @@ On the machine: the tab's Current column should fill in (not "READ FAIL"), and
 | `probe_basic/python/rt_capture.py` | Realtime capture via `sampler.0` + `halsampler` |
 | `scripts/test_live_gain_write.py` | Checks whether gains can be written with the drive enabled |
 | `scripts/plot_tune_before_after.py` | Before/after FERR plot of one-click runs |
+| `scripts/jump_test_gcode.py`, `jump_capture.py` | What causes following-error jumps in dense programs: late cycle, command step, or the bus. Only records ([JERK_LIMITING.md](JERK_LIMITING.md#command-jumps)) |
 | `scripts/clunk_test_gcode.py`, `clunk_capture.py`, `clunk_analyze.py` | Reversal / clunk test: program, realtime capture, analysis |
 | `probe_basic/python/tune_trial.py` | Clipboard text and images |
 | `custom.hal` (end) | Drive telemetry → `tune-*` pins; `sampler.0` realtime capture |

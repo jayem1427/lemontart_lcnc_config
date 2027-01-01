@@ -1,0 +1,7 @@
+# Runs when LinuxCNC closes ([HAL]SHUTDOWN in ethercat_mill.ini), also when Probe Basic crashes.
+# mb2hal only repeats what HAL tells it, so without this the VFD's last command stays "run".
+# 8 = stop, see vfd_run_mux in custom.hal. The second is for mb2hal to send it.
+# It can't help if the PC itself dies or the RS485 cable is off: use the E-stop.
+unlinkp mb2hal.vfd_ctrl.00.float
+setp mb2hal.vfd_ctrl.00.float 8
+loadusr -w sleep 1

@@ -94,17 +94,26 @@ DEFAULT_LINEAR_JERK = 30000.0
 # ...and MAX_JERK in each [AXIS_*] / [JOINT_*]
 ```
 
+To run with jerk limiting on, use `launch-jerk.sh` with its own newer build. See
+[JERK_LIMITING.md](JERK_LIMITING.md).
+
 **On stock LinuxCNC 2.9, just start with `launch.sh`** (Desktop "Launch_Mill").
-Stock stops on two lines: `TPMOD = tpnextmod` (stock has no such module) and
-`initf lcec.activate servo-thread` in `ethercat_mill.hal` (`initf` isn't a
-halcmd command in 2.9). `launch.sh` writes `ethercat_mill_stock.ini` and
-`ethercat_mill_stock.hal` next to the originals with only those two lines
-commented out, and starts those. They're rebuilt on every launch and
-gitignored, so edit the originals, never the copies. The other jerk keys are
-ignored by stock. Drive homing on stock also needs
-`scripts/install-drive-homing.sh stock` once (see
-[DRIVE_HOMING.md](DRIVE_HOMING.md)). The `main` branch doesn't have any of
-these keys.
+Stock cannot load this config as it is:
+
+- `TPMOD = tpnextmod` (stock has no such module);
+- `initf lcec.activate servo-thread` (`initf` is not a halcmd command in 2.9);
+- the type converters, which tpnext renamed: `conv_sint_real`,
+  `conv_uint_real` and `conv_real_sint` are `conv_s32_float`,
+  `conv_u32_float` and `conv_float_s32` in 2.9.
+
+`launch.sh` writes `ethercat_mill_stock.ini`, `ethercat_mill_stock.hal`,
+`custom_stock.hal` and `stall_guard_stock.hal` with only those lines changed, and
+starts them. They are rebuilt on every launch and gitignored, so edit the
+originals, never the copies. It stops with a message if another HAL file uses a
+`conv_*` name it does not translate. Until 2026-12-31 the converter names were
+not translated, so stock could not start. The jerk keys are ignored by stock.
+Drive homing on stock also needs `scripts/install-drive-homing.sh stock` once
+(see [DRIVE_HOMING.md](DRIVE_HOMING.md)). The `main` branch has none of this.
 
 One stock 2.9 quirk worth knowing: with `G64` blending, a stop-to-stop move
 only gets **half** of `MAX_ACCELERATION` (LinuxCNC issue #4220). Put `G61` in
@@ -298,7 +307,7 @@ Wire the VFD's RS-485 to a USB adapter, prove it answers with a bench tool,
 then load it in LinuxCNC. See [SPINDLE.md](SPINDLE.md) and [MODBUS.md](MODBUS.md).
 
 Check: `M3 S6000`, then `spindle.0.speed-in` should read close to 6000 and
-`spindle.0.at-speed` should go true about 5 s later.
+`spindle.0.at-speed` should go true about 0.5 s after that.
 
 ### Stage 5: pendant
 

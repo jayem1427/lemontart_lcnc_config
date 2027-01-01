@@ -32,6 +32,7 @@ re-reads the file. The active work offset is read live.
 
 import importlib.util
 import os
+import sys
 
 import linuxcnc
 
@@ -42,6 +43,12 @@ from qtpy.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButto
                             QSizePolicy, QVBoxLayout, QWidget)
 
 from qtpyvcp.utilities import logger
+
+_PY_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                       os.pardir, os.pardir, "python"))
+if _PY_DIR not in sys.path:
+    sys.path.insert(0, _PY_DIR)
+import mdi_mode  # noqa: E402
 
 LOG = logger.getLogger(__name__)
 
@@ -110,6 +117,7 @@ class UserTab(QWidget):
         self._rows = []          # Row frames; each has .point .name .cells .wide
         self._sel = None         # selected Row
         self._armed = False      # GO TO XY waiting for its confirm tap
+        self._armed_target = None
         self._pending = None     # (kind, point, target) while an MDI runs
         self._msg = ""
         self._mtime = None
@@ -322,9 +330,10 @@ class UserTab(QWidget):
         try:
             if self._cmd is None:
                 self._cmd = linuxcnc.command()
-            self._cmd.mode(linuxcnc.MODE_MDI)
-            self._cmd.wait_complete(1.0)
-            self._cmd.mdi(mdi)
+            with mdi_mode.restoring(self._stat, self._cmd):
+                self._cmd.mode(linuxcnc.MODE_MDI)
+                self._cmd.wait_complete(1.0)
+                self._cmd.mdi(mdi)
         except Exception as exc:
             LOG.error("teach_points: %s failed: %s", mdi, exc)
             self._set_msg("FAILED: {}".format(exc))
@@ -340,22 +349,46 @@ class UserTab(QWidget):
             self.btnXY.setText("GO TO XY")
             self._restyle(self.btnXY, "armed", False)
 
+    def _load_live(self, p):
+        """FIX 2026-12-31: linuxcnc.var lags an MDI G10. Write it now, and check the
+        active work offset against the live one. Returns why not, or ''."""
+        if not self._sync():
+            return "COULD NOT REFRESH LINUXCNC.VAR - TRY AGAIN"
+        self._ctx.reload()
+        try:
+            self._stat.poll()
+            index = int(self._stat.g5x_index)
+            live = [float(v) for v in self._stat.g5x_offset[:3]]
+        except Exception:
+            return "CANNOT READ THE LIVE WORK OFFSET"
+        self._ctx.vars[5220] = float(index)
+        if "active" in p and p["active"](self._ctx):
+            base = 5201 + 20 * index
+            if any(abs(self._ctx.v(base + i) - live[i]) > 0.001 for i in range(3)):
+                return "{} IN LINUXCNC.VAR DOES NOT MATCH LINUXCNC".format(self._wcs_name())
+        return ""
+
     def _on_xy(self):
         p = self._sel.point
         name = p.get("label", p["name"])
+        why = self._ready() or self._load_live(p)
         target = p["goto"](self._ctx)
-        why = self._ready()
+        if not why and target is None:
+            why = "NOT TAUGHT"
         if not why:
             for ax, val in zip("XY", target):
                 lo, hi = self._limit(ax, "MIN_LIMIT"), self._limit(ax, "MAX_LIMIT")
                 if lo is not None and hi is not None and not lo <= val <= hi:
                     why = "{} {:.3f} IS OUTSIDE THE SOFT LIMITS".format(ax, val)
+        if not why and self._armed and target != self._armed_target:
+            why = "THE TARGET CHANGED - TAP GO TO XY AGAIN"
         if why:
             self._disarm()
             self._set_msg("GO TO XY: " + why)
             return
         if not self._armed:
             self._armed = True
+            self._armed_target = target
             self.btnXY.setText("CONFIRM")
             self._restyle(self.btnXY, "armed", True)
             self._set_msg("TAP CONFIRM: Z UP TO G53 Z0, THEN RAPID TO G53 X {:.3f}  Y {:.3f}".format(*target))
@@ -365,25 +398,28 @@ class UserTab(QWidget):
         self._issue("o<teach_go_xy> call [{:.4f}] [{:.4f}]".format(*target),
                     "xy", p, target, "MOVING TO {} ...".format(name))
 
-    def _on_z(self):
-        p = self._sel.point
+    def _z_plan(self, p):
+        """Every GO TO Z check against live state. Returns (why not, plan)."""
         name = p.get("label", p["name"])
+        why = self._ready() or self._load_live(p)
         z = p["z"](self._ctx)
-        why = self._ready()
+        if not why and z is None:
+            why = "NOT TAUGHT"
+        if why:
+            return why, None
         what = "spindle nose to machine Z {:.3f}".format(z)
+        tool = self._tool()
         # START REVERT: NO GO TO Z WITH THE TOUCH PROBE (2026-11-30). A plain G1 would crash it.
-        if not why:
-            probe = int(round(self._ctx.v(3014) or 99))
-            if self._tool()[0] in (probe, 99):
-                why = "TOUCH PROBE T{} IS LOADED - Z MOVES ARE BLOCKED".format(self._tool()[0])
+        probe = int(round(self._ctx.v(3014) or 99))
+        if tool[0] in (probe, 99):
+            return "TOUCH PROBE T{} IS LOADED - Z MOVES ARE BLOCKED".format(tool[0]), None
         # END REVERT: NO GO TO Z WITH THE TOUCH PROBE
-        if not why:
-            xy = p["goto"](self._ctx) if "goto" in p else None
-            pos = self._stat.actual_position
-            if xy is not None and (abs(pos[0] - xy[0]) > 0.05 or abs(pos[1] - xy[1]) > 0.05):
-                why = "GO TO XY FIRST"
-        if not why and p.get("tip"):
-            tn, length = self._tool()
+        xy = p["goto"](self._ctx) if "goto" in p else None
+        pos = [float(v) for v in self._stat.actual_position[:3]]
+        if xy is not None and (abs(pos[0] - xy[0]) > 0.05 or abs(pos[1] - xy[1]) > 0.05):
+            return "GO TO XY FIRST", None
+        if p.get("tip"):
+            tn, length = tool
             if tn > 0 and length <= 0:
                 why = "T{} HAS NO LENGTH IN THE TOOL TABLE".format(tn)
             z += length
@@ -395,14 +431,28 @@ class UserTab(QWidget):
                 why = "TARGET IS ABOVE MACHINE Z0 (G53 Z {:.3f})".format(z)
             elif lo is not None and z < lo:
                 why = "TARGET IS BELOW THE Z SOFT LIMIT (G53 Z {:.3f})".format(z)
+        return why, dict(z=z, what=what, pos=pos, tool=tool)
+
+    def _on_z(self):
+        p = self._sel.point
+        why, plan = self._z_plan(p)
         if why:
             self._set_msg("GO TO Z: " + why)
             return
-        down = z < self._stat.actual_position[2]
+        z = plan["z"]
+        down = z < plan["pos"][2]
         if not self._ask("GO TO Z", "Feed Z {} to G53 Z {:.3f} at {} mm/min?\n\n{}.\n\n"
                          "Nothing checks what is under the tool.".format(
-                             "DOWN" if down else "up", z, Z_FEED, what.capitalize())):
+                             "DOWN" if down else "up", z, Z_FEED, plan["what"].capitalize())):
             self._set_msg("GO TO Z CANCELLED")
+            return
+        # FIX 2026-12-31: the pendant can jog or start something while the dialog is up
+        why, now = self._z_plan(p)
+        if not why and (now["tool"] != plan["tool"] or abs(now["z"] - z) > 0.001
+                        or any(abs(a - b) > 0.01 for a, b in zip(now["pos"], plan["pos"]))):
+            why = "THE POSITION, TOOL OR TARGET CHANGED - PRESS IT AGAIN"
+        if why:
+            self._set_msg("GO TO Z: " + why)
             return
         self._issue("o<teach_go_z> call [{:.4f}]".format(z), "z", p, z,
                     "FEEDING Z TO G53 {:.3f} ...".format(z))
@@ -425,41 +475,88 @@ class UserTab(QWidget):
         if not self._ask("TEACH " + p["name"], "Store machine X {:.3f}  Y {:.3f} as {}?\n\n"
                          "This replaces the taught point.".format(x, y, p["name"])):
             return
+        # FIX 2026-12-31: re-check after the dialog
+        why = self._ready()
+        if not why and (abs(self._stat.actual_position[0] - x) > 0.01
+                        or abs(self._stat.actual_position[1] - y) > 0.01):
+            why = "THE MACHINE MOVED - PRESS IT AGAIN"
+        if why:
+            self._set_msg("TEACH HERE: " + why)
+            return
         # one block: G-code sets all parameters on a line together
-        self._issue("#{}={:.4f} #{}={:.4f} #{}=1".format(px, x, py, y, pen), "teach", p, None,
-                    "TEACHING ...")
+        self._issue("#{}={:.4f} #{}={:.4f} #{}=1".format(px, x, py, y, pen), "teach", p,
+                    [(px, round(x, 4)), (py, round(y, 4)), (pen, 1.0)], "TEACHING ...")
+
+    def _inch(self):
+        """FIX 2026-12-31: the fixture macros refuse G20 (the params hold mm)."""
+        return "NEEDS G21 MM - NOTHING CHANGED" if 200 in self._stat.gcodes else ""
 
     def _on_save(self):
         p = self._sel.point
-        why = self._ready()
+        why = self._ready() or self._inch()
         if why:
             self._set_msg("SAVE: " + why)
             return
-        wcs, base = self._wcs_name(), 5201 + 20 * int(round(self._ctx.v(5220)))
-        self._sync()
-        self._ctx.reload()
-        vals = [self._ctx.v(base + i) for i in range(3)]
+        why, wcs, vals = self._active_offset()
+        if why:
+            self._set_msg("SAVE: " + why)
+            return
         if not any(abs(v) > 1e-4 for v in vals):
             self._set_msg("SAVE: {} IS NOT SET".format(wcs))
             return
         if not self._ask("SAVE FIXTURE", "Save {} (X {:.3f}  Y {:.3f}  Z {:.3f}) as\n{}?\n\n"
                          "This replaces the saved point.".format(wcs, vals[0], vals[1], vals[2], p["label"])):
             return
-        self._issue("o<teach_fixture_save> call [{}]".format(p["fixture"]), "save", p, None,
-                    "SAVING ...")
+        # FIX 2026-12-31: re-check after the dialog
+        why = self._ready() or self._inch()
+        if not why:
+            why, wcs2, vals2 = self._active_offset()
+            if not why and (wcs2, vals2) != (wcs, vals):
+                why = "THE WORK OFFSET CHANGED - PRESS IT AGAIN"
+        if why:
+            self._set_msg("SAVE: " + why)
+            return
+        self._issue("o<teach_fixture_save> call [{}]".format(p["fixture"]), "save", p,
+                    [(p["fixture"] + i, v) for i, v in enumerate(vals)], "SAVING ...")
 
     def _on_set(self):
         p = self._sel.point
-        why = self._ready()
+        why = self._ready() or self._inch()
         if why:
             self._set_msg("SET: " + why)
             return
-        wcs = self._wcs_name()
-        if not self._ask("SET WORK OFFSET", "Set {} X Y Z to\n{}\n({})?\n\nThis replaces {}.".format(
-                wcs, p["label"], p["value"](self._ctx), wcs)):
+        why, wcs, _vals = self._active_offset()
+        if why:
+            self._set_msg("SET: " + why)
             return
-        self._issue("o<teach_fixture_apply> call [{}]".format(p["fixture"]), "set", p, None,
+        value = p["value"](self._ctx)
+        if not self._ask("SET WORK OFFSET", "Set {} X Y Z to\n{}\n({})?\n\nThis replaces {}.".format(
+                wcs, p["label"], value, wcs)):
+            return
+        # FIX 2026-12-31: re-check after the dialog
+        why = self._ready() or self._inch()
+        if not why:
+            why, wcs2, _vals = self._active_offset()
+            if not why and (wcs2 != wcs or p["value"](self._ctx) != value):
+                why = "THE WORK OFFSET OR FIXTURE CHANGED - PRESS IT AGAIN"
+        if why:
+            self._set_msg("SET: " + why)
+            return
+        want = [self._ctx.v(p["fixture"] + i) for i in range(3)]
+        self._issue("o<teach_fixture_apply> call [{}]".format(p["fixture"]), "set", p, want,
                     "SETTING {} ...".format(wcs))
+
+    def _active_offset(self):
+        """(why not, "G5x", [x, y, z]) of the active work offset, freshly synced."""
+        if not self._sync():
+            return "COULD NOT REFRESH LINUXCNC.VAR - TRY AGAIN", "", []
+        self._ctx.reload()
+        index = self._active_wcs()
+        if not index:
+            return "CANNOT READ THE ACTIVE WORK OFFSET", "", []
+        self._ctx.vars[5220] = float(index)
+        base = 5201 + 20 * index
+        return "", self._wcs_name(), [self._ctx.v(base + i) for i in range(3)]
 
     def _watch(self):
         try:
@@ -467,6 +564,8 @@ class UserTab(QWidget):
         except Exception:
             return
         if self._stat.interp_state != linuxcnc.INTERP_IDLE:
+            return
+        if self._pending[0] not in ("xy", "z") and not mdi_mode.idle(self._stat):
             return
         self._watch_timer.stop()
         kind, p, target = self._pending
@@ -479,24 +578,29 @@ class UserTab(QWidget):
         elif kind == "z":
             self._set_msg("AT G53 Z {:.3f}".format(target) if abs(pos[2] - target) < 0.01 else short)
         else:
-            self._sync()
+            # FIX 2026-12-31: report success only when the result is there
+            synced = self._sync()
             self._refresh(force=True)
-            self._set_msg({"save": "SAVED", "teach": "TAUGHT"}.get(kind, "WORK OFFSET SET"))
+            if kind == "set":
+                ok = all(abs(a - b) < 0.001 for a, b in zip(self._stat.g5x_offset, target))
+            else:
+                ok = synced and all(abs(self._ctx.v(n) - v) < 0.001 for n, v in target)
+            done, failed = {"save": ("SAVED", "NOT SAVED"), "teach": ("TAUGHT", "NOT TAUGHT"),
+                            "set": ("WORK OFFSET SET", "WORK OFFSET NOT SET")}[kind]
+            self._set_msg(done if ok else failed + " - SEE THE LINUXCNC MESSAGE")
 
     def _sync(self):
         """Have LinuxCNC write linuxcnc.var now. Only while idle, so it can
-        never disturb a running program or MDI macro."""
+        never disturb a running program or MDI macro. True when it was written."""
         if self._stat is None:
-            return
+            return False
         try:
-            self._stat.poll()
-            if self._stat.interp_state == linuxcnc.INTERP_IDLE and not self._stat.estop:
-                if self._cmd is None:
-                    self._cmd = linuxcnc.command()
-                self._cmd.task_plan_synch()
-                self._cmd.wait_complete(1.0)
+            if self._cmd is None:
+                self._cmd = linuxcnc.command()
         except Exception as exc:
             LOG.warning("teach_points: sync failed: %s", exc)
+            return False
+        return mdi_mode.sync_params(self._stat, self._cmd)     # FIX 2026-12-31: leaves Auto first
 
     def _on_refresh(self):
         self._select(None)

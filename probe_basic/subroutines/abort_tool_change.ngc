@@ -15,9 +15,17 @@ G40
 ; policy: docs/TOOL_CHANGE.md "Keep G43 on Stop".
 G49
 
-G53 G0 Z0
-G53 G0 X289.5 Y29.1388
-G53 G0 Z0
+; FIX 2026-12-31: unhomed or in inches, G53 numbers mean the wrong place. The stop,
+; coolant and G49 above still happen; only the park is skipped.
+o100 if [#<_task> EQ 1]
+  o110 if [[#<_hal[joint.0.homed]> EQ 1] AND [#<_hal[joint.1.homed]> EQ 1] AND [#<_hal[joint.2.homed]> EQ 1] AND [#<_metric> EQ 1]]
+    G53 G0 Z0
+    G53 G0 X289.5 Y29.1388
+    G53 G0 Z0
+  o110 else
+    (MSG, Tool change aborted: not homed or not G21 - no park move)
+  o110 endif
+o100 endif
 
 o<abort_tool_change> endsub
 M2

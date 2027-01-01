@@ -1,0 +1,181 @@
+component cmdsmooth "Smooth the position command of all joints with the same moving average";
+description """
+Sits between *joint.N.motor-pos-cmd* and the drives. Each output is the average
+of its input over the last *time1* milliseconds, and then again over *time2*
+milliseconds if that is set. This is what industrial controls do as
+"acceleration/deceleration after interpolation" or an axis jerk filter.
+
+*Why:* a moving average of length T removes everything at 1/T Hz, 2/T Hz ...
+from the motion. With T = one period of the machine's main resonance
+(40 Hz: 25 ms) the motion no longer excites it. It is forgiving: a frequency
+guess that is 25 % off still helps. It also limits jerk to twice the
+acceleration limit divided by T, without slowing the planner down.
+
+*What it costs:* the motion arrives T/2 later, and arcs are cut: an arc of
+radius R at speed v comes out smaller by about v*v*T*T/(24*R). All joints use
+the same filter, so straight lines stay straight.
+
+*keep-path* takes that arc error away. The average *b* is corrected with itself
+half a T earlier and later: 4/3*b(t) - 1/6*b(t-T/2) - 1/6*b(t+T/2). Constant
+acceleration, and so an arc at constant speed, then passes unchanged, and the
+frequency 1/T is still removed. In return the motion arrives T later, the peak
+acceleration is up to 1/3 higher, and stops overshoot a little: about 8 um at
+1.5 m/s2 and T = 25 ms. It grows with T squared and with the acceleration.
+Sharp corners are still rounded by about the same amount.
+
+*Safety:* the filter only switches on while every joint stands still, is
+enabled and is not homing, and has been for 0.2 s. Changing the times takes
+effect at the next standstill. Nothing jumps when the filter goes on or off.
+A joint that is disabled passes straight through. So does a homing joint, as
+soon as it stands still and until the filter switches on again: a drive that
+homes by itself ends with a step in the command that must arrive in one piece.
+
+Following error seen by motion (*joint.N.f-error*) includes the delay:
+velocity * delay-ms. Widen FERROR for it. Probing stops that much later.
+""";
+examples """
+----
+loadrt cmdsmooth personality=3
+addf cmdsmooth.0 servo-thread          # after motion-controller, before the drive write
+setp cmdsmooth.0.time1 25              # 40 Hz
+setp cmdsmooth.0.on 1
+net x-cmd joint.0.motor-pos-cmd => cmdsmooth.0.in-0
+net x-cmd-smooth cmdsmooth.0.out-0 => <drive position command>
+net x-enable joint.0.amp-enable-out => cmdsmooth.0.enable-0
+net x-homing joint.0.homing => cmdsmooth.0.homing-0
+----
+""";
+pin in float in-#[9:personality] "position command from motion";
+pin out float out-#[9:personality] "position command to the drive";
+pin in bit enable-#[9:personality] "TRUE while the drive follows the command (joint.N.amp-enable-out)";
+pin in bit homing-#[9:personality] "joint.N.homing";
+pin in bit on = false "FALSE: pass through (from the next standstill)";
+pin in float time1 = 0 "length of the moving average, ms (0 to 64)";
+pin in float time2 = 0 "length of a second moving average for a second frequency, ms (0 to 64, 0 = none)";
+pin in bit keep-path = false "TRUE: correct the average so that arcs keep their size";
+pin out bit active "TRUE while the filter is in use";
+pin out float delay-ms "how much later the motion arrives, ms";
+variable double hist[1800];
+variable double kern[200];
+variable double t1_used = -1;
+variable double t2_used = -1;
+variable int keep_used = 0;
+variable double lag = 0;
+variable int taps = 1;
+variable int head = 0;
+variable int still = 0;
+variable int ready = 0;
+variable int jstill[9];
+variable int bypass[9];
+variable int filtering = 0;
+variable int started = 0;
+function _ fp;
+license "GPL";
+author "jayem1427";
+see_also "limit3(9), lowpass(9), moveoff(9)";
+;;
+/* builds on LinuxCNC 2.9 (out(i) = x) and 2.10 (out_set(i, x)) */
+#ifdef out_set
+#define OUT(i, v) out_set(i, v)
+#define ACTIVE(v) active_set(v)
+#define DELAY(v) delay_ms_set(v)
+#else
+#define OUT(i, v) out(i) = (v)
+#define ACTIVE(v) active = (v)
+#define DELAY(v) delay_ms = (v)
+#endif
+#define LEN 200   /* two boxes of 65 cycles and the correction: at most 195 */
+#define H(j, k) hist[(j) * LEN + (k)]
+#define MAX_MS 64.0
+#define SETTLE_MS 100.0
+
+static double clean(double ms)
+{
+    if (!(ms > 0)) return 0;                 /* also NaN */
+    return ms > MAX_MS ? MAX_MS : ms;
+}
+
+/* box of n cycles (n need not be whole), into k[66]. Returns its length. */
+static int box(double n, double *k)
+{
+    int i, m;
+    if (n < 1) n = 1;
+    if (n > 65) n = 65;
+    m = (int)n;
+    for (i = 0; i < m; i++) k[i] = 1.0 / n;
+    if (n - m > 1e-6) k[m++] = (n - (int)n) / n;
+    return m;
+}
+
+/* k: n taps that add up to 1. Takes the second moment out, see keep-path. */
+static int correct(int n, double *k, double ms)
+{
+    double out[LEN], mean = 0, var = 0, b;
+    int i, d = (int)(ms * 0.5 + 0.5);             /* whole cycles */
+    if (d < 1 || n + 2 * d > LEN) return n;
+    for (i = 0; i < n; i++) mean += i * k[i];
+    for (i = 0; i < n; i++) var += (i - mean) * (i - mean) * k[i];
+    b = var / (2.0 * d * d);
+    for (i = 0; i < n + 2 * d; i++)
+        out[i] = (i >= d && i - d < n ? (1 + 2 * b) * k[i - d] : 0)
+               - (i < n ? b * k[i] : 0) - (i >= 2 * d ? b * k[i - 2 * d] : 0);
+    for (i = 0; i < n + 2 * d; i++) k[i] = out[i];
+    return n + 2 * d;
+}
+
+FUNCTION(_)
+{
+    int i, j, joints = personality, want = on, moved = 0;
+    double ms = period * 1e-6, t1 = clean(time1), t2 = clean(time2);
+
+    if (joints > 9) joints = 9;
+    for (i = 0; i < joints; i++) {
+        int same = in(i) == H(i, head);
+        jstill[i] = same ? (jstill[i] < 1000000 ? jstill[i] + 1 : jstill[i]) : 0;
+        if (!same) moved = 1;
+        if (!enable(i) || homing(i)) want = 0;
+    }
+    if (!started) { started = 1; moved = 1; }
+    still = moved ? 0 : (still < 1000000 ? still + 1 : still);
+
+    ready = (moved || !want) ? 0 : (ready < 1000000 ? ready + 1 : ready);
+
+    head = (head + 1) % LEN;
+    for (i = 0; i < joints; i++) {
+        H(i, head) = in(i);
+        /* Motion can jog one joint while another one homes, so this can't wait
+           for all joints to stand still. Latched, because motion may clear
+           homing a few cycles before or after the step at the end. */
+        if (homing(i) && jstill[i] >= taps) bypass[i] = 1;
+        if (!enable(i) || bypass[i]) for (j = 0; j < LEN; j++) H(i, j) = in(i);
+    }
+
+    /* Everything the filter remembers is the same value now, so its output is
+       exactly its input: the only moment to switch on, off or to another time. */
+    if (filtering && !want && still >= taps) filtering = 0;
+    if (ready * ms >= SETTLE_MS && still >= LEN) {
+        filtering = 1;
+        for (i = 0; i < joints; i++) bypass[i] = 0;
+        if (t1 != t1_used || t2 != t2_used || keep_path != keep_used) {
+            double a[66], b[66];
+            int na = box(t1 / ms, a), nb = box(t2 / ms, b);
+            for (i = 0; i < LEN; i++) kern[i] = 0;
+            for (i = 0; i < na; i++) for (j = 0; j < nb; j++) kern[i + j] += a[i] * b[j];
+            taps = na + nb - 1;
+            if (keep_path) taps = correct(taps, kern, (t1 > t2 ? t1 : t2) / ms);
+            for (i = 0, lag = 0; i < taps; i++) lag += i * kern[i] * ms;
+            t1_used = t1;
+            t2_used = t2;
+            keep_used = keep_path;
+        }
+    }
+
+    for (i = 0; i < joints; i++) {
+        double x = in(i), sum = 0;
+        if (filtering)
+            for (j = 1; j < taps; j++) sum += kern[j] * (H(i, (head - j + LEN) % LEN) - x);
+        OUT(i, x + sum);
+    }
+    ACTIVE(filtering);
+    DELAY(filtering ? lag : 0);
+}

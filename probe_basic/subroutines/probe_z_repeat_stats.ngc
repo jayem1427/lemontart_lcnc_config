@@ -25,6 +25,9 @@
 
 o<probe_z_repeat_stats> sub
 
+  (FIX 2026-12-31: probing moves need homed axes and G21)
+  o<require_homed_mm> call
+
   (arg1 optional: sample count, defaults to 10)
   #<sample_count> = #1
   o100 if [#<sample_count> LE 0]

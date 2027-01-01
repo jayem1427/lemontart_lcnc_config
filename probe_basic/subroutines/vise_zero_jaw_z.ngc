@@ -13,6 +13,9 @@ o<vise_zero_jaw_z> sub
   o120 if [#<_metric> EQ 0]
     (ABORT, Vise zero: needs G21)
   o120 endif
+  (FIX 2026-12-31: homed; a leftover G93 would ignore the probe feeds)
+  o<require_homed_mm> call
+  G94
   G92.1
   G43
   G91

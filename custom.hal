@@ -42,12 +42,36 @@ net spindle-speed-in => near.0.in2
 # Extra settle delay after speed-compare is true; laser-flute-hold kept for
 # Laser Setter SCOPE "FILT" only (G38 diameter uses RAW beam).
 loadrt timedelay names=spindle-at-speed-delay,laser-flute-hold
-addf spindle-at-speed-delay servo-thread
+# (spindle-at-speed-delay is addf'd below, after vfd-speed-valid. Before it, the delay reads last
+# cycle's TRUE and an M3 followed directly by a G1 feeds before the spindle is up to speed.)
 # REVERT (SPINDLE SETTLE, issue #84, 2026-12-30): put back  on-delay 5.0
 # Was 5.0. In the 12-27 and 12-28 logs rpm and current are steady within 0.3 s of near.0.
 setp spindle-at-speed-delay.on-delay 0.5
 setp spindle-at-speed-delay.off-delay 0.0
-net spindle-at-speed-raw near.0.out => spindle-at-speed-delay.in
+# START REVERT: VFD LINK LOST (issue #67, 2026-12-31). mb2hal keeps the last good reading when
+# the RS485 link drops, so at-speed stayed TRUE on a stale number. num_errors counts failed
+# reads in a row and goes back to 0 on the first good one. 3 or more = link lost: at-speed goes
+# FALSE (a program waits instead of cutting) and stall_guard.hal stops the feed if it is cutting.
+# REVERT: delete this block and put back
+#   addf spindle-at-speed-delay servo-thread
+#   net spindle-at-speed-raw near.0.out => spindle-at-speed-delay.in
+loadrt conv_uint_real count=1
+loadrt wcomp names=vfd-link-cmp
+loadrt lut5 names=vfd-speed-valid
+addf conv-uint-real.1 servo-thread
+addf vfd-link-cmp servo-thread
+addf vfd-speed-valid servo-thread
+addf spindle-at-speed-delay servo-thread
+setp vfd-link-cmp.min -1
+setp vfd-link-cmp.max 3
+net vfd-read-errors mb2hal.freq_fb.num_errors => conv-uint-real.1.in
+net vfd-read-errors-f conv-uint-real.1.out => vfd-link-cmp.in
+net vfd-link-lost vfd-link-cmp.over => vfd-speed-valid.in-1
+# lut5 0x2 = in-0 AND NOT in-1
+setp vfd-speed-valid.function 0x2
+net spindle-speed-matches near.0.out => vfd-speed-valid.in-0
+net spindle-at-speed-raw vfd-speed-valid.out => spindle-at-speed-delay.in
+# END REVERT: VFD LINK LOST
 net spindle-at-speed spindle-at-speed-delay.out => spindle.0.at-speed
 
 # 5. Output Current Monitoring
@@ -226,7 +250,9 @@ net a-drive-ferr div2.7.out => tune-drive-ferr.3.in
 # enable stays FALSE at rest so the FIFO is empty until a capture starts.
 # Only adds readers to existing signals (no new writers). To remove: delete
 # this block; the tuner then refuses to run (or use --allow-python-sampler).
-loadrt sampler depth=16384 cfg=sssfsssfsssfsssf
+# The second channel is for the CYCLE TIMING CAPTURE block below. To remove that one,
+# take ",16384" and ",ssfffsssssssu" out again.
+loadrt sampler depth=16384,16384 cfg=sssfsssfsssfsssf,ssfffsssssssu
 setp sampler.0.enable 0
 addf sampler.0 servo-thread
 net x-ferr-s32       => sampler.0.pin.0
@@ -246,6 +272,33 @@ net a-torque-s32     => sampler.0.pin.13
 net a-vel-s32        => sampler.0.pin.14
 net a-pos-float-cmd  => sampler.0.pin.15
 # ---- END REVERT: REALTIME CAPTURE ----
+
+
+# ---- START REVERT: CYCLE TIMING CAPTURE (2027-01-01) ----
+# For scripts/jump_capture.py: was a jump in the following error a late servo cycle,
+# a step in the command, or neither? See docs/JERK_LIMITING.md, "Command jumps".
+# cap-wake runs first in the servo thread, cap-send after lcec.write-all has sent the
+# frame. Each gives the ns since its own last run. Only adds readers; recording is off
+# until the script sets sampler.1.enable.
+loadrt timedelta names=cap-wake,cap-send
+addf cap-wake servo-thread 1
+addf cap-send servo-thread
+setp sampler.1.enable 0
+addf sampler.1 servo-thread
+net cap-wake-ns      cap-wake.out         => sampler.1.pin.0
+net cap-send-ns      cap-send.out         => sampler.1.pin.1
+net x-pos-float-cmd  => sampler.1.pin.2
+net y-pos-float-cmd  => sampler.1.pin.3
+net z-pos-float-cmd  => sampler.1.pin.4
+net x-ferr-s32       => sampler.1.pin.5
+net y-ferr-s32       => sampler.1.pin.6
+net z-ferr-s32       => sampler.1.pin.7
+net x-torque-s32     => sampler.1.pin.8
+net y-torque-s32     => sampler.1.pin.9
+net cap-line         motion.program-line  => sampler.1.pin.10
+net cap-dc-err       lcec.0.pll-err       => sampler.1.pin.11
+net cap-dc-resets    lcec.0.pll-reset-count => sampler.1.pin.12
+# ---- END REVERT: CYCLE TIMING CAPTURE ----
 
 
 # ---- START REVERT: JOG UNSTICK (2026-11-28) ----
@@ -288,7 +341,10 @@ net jog-unstick         jog-unstick-delay.out    => motion.jog-stop
 
 # ---- START REVERT: PROBE LOG (2026-12-27) ----
 # Logs every probe touch and every work-offset change to logs/probe/<date>_probe.csv
-# (scripts/probe_log.py, docs/SIGNAL_LOGGING.md (Probe log)). Read-only, no HAL pins; exits with LinuxCNC.
+# (scripts/probe_log.py, docs/SIGNAL_LOGGING.md (Probe log)). Read-only; exits with LinuxCNC.
 # To remove: delete this block.
-loadusr python3 scripts/probe_log.py
+loadusr -Wn probe-log python3 scripts/probe_log.py
 # ---- END REVERT: PROBE LOG ----
+
+# REVERT: Z TOP LIMIT ONCE HOMED (issue #69). Used in probe_basic/probe_basic_postgui.hal.
+loadrt mux2 names=z-top-limit

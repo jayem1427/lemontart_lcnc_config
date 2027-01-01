@@ -5,6 +5,9 @@ o<teach_go_xy> sub
   o100 if [#<_task> EQ 0]
     o<teach_go_xy> return
   o100 endif
+  (FIX 2026-12-31: homed and G21; G53 is an error in G91)
+  o<require_homed_mm> call
+  G90
   G53 G0 Z0
   G53 G0 X#1 Y#2
 o<teach_go_xy> endsub

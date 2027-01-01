@@ -26,7 +26,10 @@ flagged ``missing_preset`` (M202 warns once). T0 (empty spindle) is always dry.
 
 from __future__ import annotations
 
+import os
 import re
+import stat
+import tempfile
 from configparser import ConfigParser
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
@@ -116,10 +119,13 @@ def load_library(path) -> CoolantLibrary:
     if not read:
         raise FileNotFoundError("coolant profile file not found: %s" % path)
 
-    dflt = {}
+    dflt = None
     for name in parser.sections():
         if name.strip().upper() == "DEFAULT":
             dflt = dict(parser[name])
+    if dflt is None:
+        # FIX 2026-12-31: an empty or truncated file must not mean "everything runs dry".
+        raise ValueError("no [DEFAULT] section in %s" % path)
     zero = CoolantRecipe(0.0, 0.0, 0.0)
     numbers = _recipe(zero, dflt)   # [DEFAULT]'s own FREQ/DUTY/PRESSURE
 
@@ -200,8 +206,21 @@ def _read_lines(path):
 def _write_lines(path, lines):
     while lines and not lines[-1].strip():
         lines.pop()
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines) + "\n")
+    # FIX 2026-12-31: atomic. A power cut mid-save must not leave the recipes empty.
+    path = os.path.realpath(path)
+    mode = stat.S_IMODE(os.stat(path).st_mode)
+    fd, tmp = tempfile.mkstemp(prefix=".coolant_", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def _find_section(lines, match_fn) -> Tuple[Optional[int], int]:

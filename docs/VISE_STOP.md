@@ -50,8 +50,10 @@ pin and a fixed part size. The numbers are the real ones.
 ## Setup (once per vise mount)
 
 1. Clamp any part in the vise. Probe its center in **both X and Y** into the
-   vise WCS (default **G55**, so G54 is left alone) with Probe Basic's normal
-   boss/pocket probing. Across the jaws, the self-centering vise puts every
+   vise WCS with Probe Basic's normal
+   boss/pocket probing. Pick a free work offset. The tab's default is G55, but
+   on this mill G55 holds the Inception vise zero and the vise stop uses G54
+   (`#5586 = 1`). Across the jaws, the self-centering vise puts every
    part on that line. Along the jaws, this is the point the part will be
    centered on.
 2. Set the vise WCS **Z0 on the top of the jaws**.
@@ -83,9 +85,14 @@ a tall part use a longer pin.
 4. Push the part against the pin **gently**, keep light pressure toward it,
    and clamp.
 5. Press **RETRACT** (`G53 Z0`, Z only). Load your cutting tool and run in the
-   vise WCS.
+   vise WCS. RETRACT needs X, Y and Z homed (HOME X Y Z FIRST): unhomed, jog Z
+   up by hand. NOT RETRACTED means the pin is still down: read the error.
+   After an aborted GO TO STOP the tab says STOPPED BEFORE THE STOP, not AT
+   STOP.
 
 The macro refuses to move if any of these is true:
+- X, Y or Z is not homed, or the machine is in G20.
+- A G92 X or Y offset is active (clear it with `G92.1`).
 - No tool is loaded, or T99 (the touch probe) is loaded.
 - The tool has no diameter in the tool table.
 - The part length is 0.
