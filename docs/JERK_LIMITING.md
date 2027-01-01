@@ -250,10 +250,19 @@ jerk limiting and 596 s today.
 
 **What it costs**
 
-- Arcs and corners are cut a little. Only 0.1 % of the path was off by more than 25 µm at 35 Hz or
-  11 µm at 55 Hz (OP1-1, P0.003). An arc of radius R at speed v shrinks by v²T²/(24 R): with R = 10 mm
-  at 40 Hz that is 6.5 µm at F3000 and under 1 µm at F1000. So finish small
-  bores slowly, or finish without the filter.
+- **It leaves the programmed path, and `G64 P` does not limit that.** An arc of radius R at speed v
+  comes out smaller by v²T²/(24 R), and sharp corners are rounded, also under `G61`. Simulated at
+  40 Hz, largest distance from the programmed path:
+
+  | | Today (P0.001) | Jerk 100 000, P0.001 | Filter, P0.003 |
+  |---|---|---|---|
+  | 20 mm square, F3000 | 1 µm | 0 | 17 µm |
+  | Same with `G61` exact stop | 0 | 0 | 14 µm |
+  | D20 bore, F3000 | 1 µm | 1 µm | 13 µm, diameter 0.013 mm small |
+  | D6 bore, F3000 | under 1 µm | under 1 µm | 25 µm, **diameter 0.044 mm small** |
+  | D6 bore, F1000 | under 1 µm | under 1 µm | 6 µm, diameter 0.005 mm small |
+
+  So use it for roughing. Finish small bores and sharp corners with the filter off, or slowly.
 - Everything arrives half a period later (12 ms at 40 Hz). Probing runs on 0.17 mm further after the
   trip at 800 mm/min, 0.01 mm at 50. The measured position is the same.
 - The following error LinuxCNC shows includes that delay (about 2 mm at F10170). The drives' own
@@ -278,7 +287,7 @@ mid move. Files: `cmd_smooth.tcl`, `components/cmdsmooth.comp`.
 | 3 | `G91 G1 X50 F3000`, `X-50`, then F10000, same on Y, 20 mm on Z, `G90` | Softer starts and stops, same end position |
 | 4 | Trip T99 by hand in a slow probe move, then measure a known tool | Length as in the table, within 0.02 mm |
 | 5 | Square in scrap, light finish at F3000, `cmdsmooth.0.on` 0 and then 1 | Smaller ripples after the corners |
-| 6 | A circle pocket, finished with filter on and off, measured | Shows if the shrink above is real |
+| 6 | A D6 bore and a 20 mm square, finished at F1000 and F3000 with the filter on and off, measured | Filter on at F3000: the bore about 0.044 mm smaller than with it off. Same size: the frame hides it |
 
 **Looked at and dropped** (2027-01-01):
 
