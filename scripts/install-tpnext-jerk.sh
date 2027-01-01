@@ -12,6 +12,8 @@
 #     straight-back moves turning short (7239fe60e) and the faster planning.
 #   - patches/tpnext-scurve-jog.patch: LinuxCNC's own fix for jogs that never end with jerk
 #     limiting on (1c3b3949d).
+#   - patches/tpnext-short-lines.patch: our fix for the smoothing of short CAM lines. It only does
+#     something with CHAIN=30 ./launch-jerk.sh.
 #   - lcec, cia402 and the patched cia402_homecomp, through scripts/install-drive-homing.sh,
 #     then scripts/sim-test-drive-homing.sh. launch-jerk.sh refuses to start unless all passed.
 #
@@ -37,13 +39,15 @@ if [[ ! -d "$NEW/.git" ]]; then
   [[ ! -e "$NEW" ]] || die "$NEW exists and is not a git checkout"
   git clone --filter=blob:none --no-checkout "$URL" "$NEW"
 fi
-rm -f "$NEW/MILL_READY"
+rm -f "$NEW/MILL_READY" "$NEW/SHORT_LINES"
 [[ -z "$(git -C "$NEW" status --porcelain --untracked-files=no 2>/dev/null)" || ! -e "$NEW/src" ]] \
   || die "$NEW has local changes. Look at them (git -C $NEW status), then remove the folder and rerun."
 git -C "$NEW" cat-file -e "$COMMIT^{commit}" 2>/dev/null || git -C "$NEW" fetch "$URL" "$COMMIT"
 git -C "$NEW" checkout -q --force "$COMMIT"
 git -C "$NEW" apply --index "$HERE/patches/tpnext-scurve-jog.patch"
 git -C "$NEW" -c user.name=mill -c user.email=mill@localhost commit -qm "S-curve jogs land on the target and always end (LinuxCNC 1c3b3949d)"
+git -C "$NEW" apply --index "$HERE/patches/tpnext-short-lines.patch"
+git -C "$NEW" -c user.name=mill -c user.email=mill@localhost commit -qm "tpnext: chain a corner only where that is faster, and keep its own acceleration"
 
 echo "=== 2/5 configure ==="
 # Same options as the old build when it is there: it is known to work on this PC.
@@ -72,6 +76,7 @@ echo "=== 5/5 homing simulation ==="
 LINUXCNC_TPNEXT_RIP="$NEW" LINUXCNC_TPNEXT_DEPS="$DEPS" "$HERE/scripts/sim-test-drive-homing.sh" \
   || die "the homing simulation failed, so launch-jerk.sh will not start this build. Send the output above."
 git -C "$NEW" rev-parse HEAD > "$NEW/MILL_READY"
+cp "$NEW/MILL_READY" "$NEW/SHORT_LINES"   # launch-jerk.sh: this build has the short-lines patch
 
 echo
 echo "Built and tested: $NEW"

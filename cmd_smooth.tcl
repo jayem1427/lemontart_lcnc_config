@@ -37,6 +37,8 @@ net j3-homing joint.3.homing => cmdsmooth.0.homing-3
 
 setp cmdsmooth.0.time1 [expr {1000.0 / $hz}]
 setp cmdsmooth.0.time2 [expr {$hz2 > 0 ? 1000.0 / $hz2 : 0}]
+# SMOOTH_KEEP=1: arcs keep their size, for a longer delay and a slight overshoot at stops.
+setp cmdsmooth.0.keep-path [expr {[info exists ::SMOOTH(KEEP_PATH)] ? $::SMOOTH(KEEP_PATH) : 0}]
 
 # On only when a program asks: M203 P1 steps motion.digital-out-03 from off to on. M203 P0, the
 # end of the program and an abort turn it off. An output left on by an old program does nothing.

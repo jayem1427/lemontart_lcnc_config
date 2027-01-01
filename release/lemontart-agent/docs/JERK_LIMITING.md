@@ -5,21 +5,41 @@ switching it on and off. The motion is softer on the frame. It is **off** when
 you start with `launch-tpnext.sh`. `launch-jerk.sh` starts the mill with it
 **on**, on a newer build of the same planner (tpnext).
 
-**State (2026-12-31): simulation only. Nothing on this page has run on the
+**State (2027-01-01): simulation only. Nothing on this page has run on the
 machine yet.** The numbers below come from a simulated machine with this mill's
 limits (0.15 g) and its real posted files.
 
 | Start with | Build | Jerk limiting | Corner tolerance |
 |------------|-------|---------------|------------------|
 | `launch-tpnext.sh` | `~/src/linuxcnc-tpnext` | Off | `G64 P0.001` |
-| `launch-jerk.sh` | `~/src/linuxcnc-tpnext-jerk` | On, 100 000 mm/s³ | `G64 P0.01` |
-| `launch-smooth.sh` | `~/src/linuxcnc-tpnext` | Off, [vibration filter](#vibration-filter) on | `G64 P0.003` |
+| `launch-jerk.sh` | `~/src/linuxcnc-tpnext-jerk` | On, 100 000 mm/s³ | `G64 P0.01 Q0` |
+| `launch-smooth.sh` | `~/src/linuxcnc-tpnext` | Off, [vibration filter](#vibration-filter) on | `G64 P0.003 Q0` |
+| `CHAIN=30 SMOOTH_HZ=40 ./launch-jerk.sh` | `~/src/linuxcnc-tpnext-jerk` | On, with [short-line smoothing](#short-line-smoothing) and the filter | `G64 P0.01 Q0` |
 
 To go back, close LinuxCNC and start with `launch-tpnext.sh`. Nothing else has
 to be undone. Both use the same tool table, offsets and macros.
 
 Going to the machine? Start at [Next mill session](#next-mill-session): the tests
 in order, and what each answer decides.
+
+## The gaps to an industrial control
+
+Jerk control is there for two things in a part: no ripples after corners, and no time lost on the
+way. The gaps, by what they would do for a part (2027-01-01):
+
+| # | What an industrial control has | Here | How to close it |
+|---|---|---|---|
+| 1 | **It is set up from measurements of the machine.** Frame frequency first, then jerk and filters | Nothing measured. 40 Hz is a guess | Mill test 6, a ruler is enough. An accelerometer (about $10) on the table and the spindle would be better |
+| 2 | **A filter after the planner** that keeps the frame from ringing (Heidenhain, Siemens, Fanuc, [Beckhoff](https://infosys.beckhoff.com/content/1033/tf5200_axis_filter/224262539.html)) | Built, roughing and finishing versions: [Vibration filter](#vibration-filter) | Mill tests 6b and 8b |
+| 3 | **Short CAM lines run as one curve** ([Cycle 32](https://www.heidenhain.us/addl-materials/enews-pro/pdf/KLARTEXT_61_Cycle_32.pdf), CYCLE832) | Built: [Short-line smoothing](#short-line-smoothing). That recess 102 to 81 s | Mill test 7b |
+| 4 | **Tolerance per operation** | Built: `M203` and `G64 P… Q0` from the post | Mill test 8 |
+| 5 | **Friction and reversal correction** in the drive, for round circles | Not looked at on the machine. Our drives may have it | `scripts/read_drive_filters.sh`, then a cut D20 circle. Lumps at the four axis reversals mean it is worth doing |
+| 6 | **Positions arrive on time, every millisecond** | Jumps of 14 to 55 µm in dense code, cause unknown | Mill tests 1, 2 and 5 |
+| 7 | **Correction of frame flex** ([Heidenhain CTC](https://www.heidenhain.us/wp-content/uploads/2022/08/DynamicPrecision.pdf), they claim up to 80 % less error) | Tried in simulation, dropped | Only with an accelerometer and a measured frame |
+| 8 | **Screw and squareness maps** | LinuxCNC can correct screws (`COMP_FILE`), not used | Only if a 100 mm part measures wrong the same way each time |
+
+Tuning that follows table position or load (Heidenhain PAC, LAC) is for big machines. Our load hardly
+changes.
 
 ## Install
 
@@ -39,12 +59,13 @@ is where it says why. The build needs about 1.5 GB of disk. Do not put
 `LINUXCNC_TPNEXT_RIP` in your shell profile, or `launch-tpnext.sh` would start the
 new build too.
 
-The build adds two fixes over the old one:
+The build adds three fixes over the old one:
 
 - a `G1` move followed by one straight back along the same line no longer turns
   short of its end point;
 - a jog with jerk limiting on always ends. The old one could stay active for
-  ever, which is a likely cause of "must re-home to jog after a job".
+  ever, which is a likely cause of "must re-home to jog after a job";
+- short-line smoothing works without slowing other moves. It is off unless you ask for it.
 
 To remove it: `rm -rf ~/src/linuxcnc-tpnext-jerk`.
 
@@ -90,9 +111,9 @@ The time comes back from the wider corner tolerance, not from jerk limiting. Wit
 jerk limiting on and `P0.001`, roughing takes about twice as long.
 
 - **Corners:** the path passes programmed points by up to 0.010 mm (0.001 mm
-  before). In random test paths it reached 0.015 mm, because LinuxCNC also joins
-  short lines before the planner sees them. `G64 P0.01 Q0` in a program keeps
-  it at 0.010. For a finish pass that needs more, put `G64 P0.002` in front of it
+  before). That only holds with `Q0`. A plain `G64 P0.01` also lets LinuxCNC join
+  short lines before the planner sees them, and the path can then be off by up to twice `P`. Both
+  launchers and `M203` set `Q0`. In your own programs write `G64 P0.01 Q0` too. For a finish pass that needs more, put `G64 P0.002` in front of it
   and `G64 P0.01` after. A `G64` stays active until the next one or a restart.
 - **Rapids are never blended into cuts.** Simulated on both builds: a `G0` followed by a `G1` stops
   in between, also when both run in the same line.
@@ -245,7 +266,7 @@ SMOOTH_HZ=55 ./launch-smooth.sh    # the frequency you measured
 | `M203 P1 Q0.003` | Filter on, corner tolerance 0.003 mm. Before roughing |
 | `M203 P0 Q0.001` | Filter off, corner tolerance 0.001 mm. Before finishing |
 
-`Q` may be left out. Each waits 0.2 to 0.4 s with the axes still, so put it above the part. The end of
+`Q` may be left out. Each waits 0.3 to 0.6 s with the axes still, so put it above the part. The end of
 the program, a stop and an E-stop turn the filter off too, and it never comes on by itself: not
 when you start from a line after the `M203 P1` either. With the other launchers `M203` only sets `Q`.
 
@@ -254,6 +275,20 @@ default): on for operations that leave stock, off for all others, tool changes a
 `[rough]` or `[finish]` in an operation's comment overrides it. Not tried with DJR Batch Post yet.
 
 `SMOOTH_ALWAYS=1 ./launch-smooth.sh` keeps it on all the time, for testing by hand.
+
+**For finishing there is `SMOOTH_KEEP=1`**, a version that keeps bores to size. It is for testing with
+`SMOOTH_ALWAYS=1`; `M203` still turns it off for finishing. The difference, simulated at 40 Hz with
+jerk limiting and F3000:
+
+| | No filter | Normal | `SMOOTH_KEEP=1` |
+|---|---|---|---|
+| D6 bore, diameter | right | 0.044 mm small | under 0.001 mm small |
+| 20 mm square, corners | 0 | 4 µm | 7 µm |
+| End of a straight move at full acceleration | exact | exact | 8 µm too far, then back |
+| Shake at 40 Hz, OP1-1 / OP1-4 | 37 / 27 µm | 3 / 3 µm | 5 / 4 µm |
+| Delay | 0 | 12 ms | 25 ms |
+
+The 8 µm grow with the acceleration and get much worse at low frequencies: 31 µm at 20 Hz.
 
 To go back, start with `launch-tpnext.sh`. The other launchers don't load any of it.
 `SMOOTH_HZ=55 ./launch-jerk.sh` adds the filter to jerk limiting.
@@ -268,6 +303,7 @@ column is the worst case with the frequency guessed up to 25 % wrong):
 | Jerk 100 000, P0.01 | 24.2 / 20.7 s | 47 / 34 | 19 / 17 |
 | **Filter, P0.003** | **23.1 / 13.9 s** | **55 / 16** | **10 / 5** |
 | Filter + jerk 100 000, P0.01 | 24.2 / 20.7 s | 12 / 8 | 5 / 4 |
+| **The same + `CHAIN=30`** | **24.1 / 13.3 s** | **12 / 8** | **4 / 3** |
 
 The whole OP1 pocket side file moves for 532 s with the filter at P0.003 (514 s at P0.005), 580 s with
 jerk limiting and 596 s today.
@@ -293,7 +329,7 @@ jerk limiting and 596 s today.
   0.5 mm window does not see it.
 
 **When it is off by itself:** while the machine is off, and for an axis that is homing. It switches
-on only after all axes have stood still for 0.15 s, so nothing jumps. E-stop cuts the drives as fast
+on only after all axes have stood still for 0.2 s, so nothing jumps. E-stop cuts the drives as fast
 as before. For servo tuning start with another launcher. `halcmd getp cmdsmooth.0.active` shows if it is working.
 
 **Tested:** random tests of the component (`components/test_cmdsmooth.py`: 16 million cycles of enable, home, on/off and frequency
@@ -323,18 +359,31 @@ mid move. Files: `cmd_smooth.tcl`, `components/cmdsmooth.comp`.
 | Feed follows spindle load | The load comes over Modbus, too slow to react to a tooth or a corner. The stall guard already covers the emergency |
 | Spindle speed variation | Our speeds are far above where it helps |
 
-## Line smoothing: built in, left off
+## Short-line smoothing
 
-This build can also join short CAM lines into one curve
-(`[TRAJ]CHAIN_SMOOTH_ANGLE`, 0 = off). It stays off, because on this mill's files
-it saved little and cost more:
+Curves from Fusion arrive as hundreds of short lines. With jerk limiting on, the planner slows down at
+every one of them, because each corner gets its own tiny curve. `CHAIN=30` joins lines that turn less
+than 30 degrees into one curve that stays within `G64 P`:
 
-- the adaptive roughing went from 56 to 55 s and from 59 to 58 s, and only the
-  recess (21 to 14 s) and the bore (14 to 12 s) gained;
-- the face finish went from 106 to 142 s, because a slow move also slows half of
-  the line next to it;
-- a feed hold in a fast curve took 14 to 16 mm to stop instead of 2 to 4;
-- the path could be 0.016 mm off with `P0.01`.
+```bash
+CHAIN=30 ./launch-jerk.sh
+```
+
+It is off without `CHAIN`. The planner had this already, but it also slowed moves next to a slow one.
+Our fix (`patches/tpnext-short-lines.patch`) uses the curve only where it is faster. Simulated at
+100 000 mm/s³ and `P0.01`:
+
+| | Off | Before the fix | `CHAIN=30` |
+|---|---|---|---|
+| OP1-4 recess | 102 s | 81 s | 81 s |
+| OP1-3 face finish | 106 s | 142 s | 106 s |
+| OP1-1 adaptive | 113 s | 109 s | 111 s |
+| Whole OP1 pocket side file | 580 s | | **553 s** |
+
+- The path stayed within `P` with `Q0`, also at 150 % feed override, with override changes, feed holds
+  and single step.
+- **A feed hold stops later**, because the curves run faster: 5.1 mm at most in the recess instead of 2.3, and
+  8 mm at 150 % override. The stall guard stops through the same feed hold.
 
 ## Command jumps
 
@@ -407,8 +456,9 @@ install the new build while the machine is idle ([Install](#install)).
 | 6 | **What does the frame ring at?** Scrap, light finish pass around a square at F3000 and again at F6000. Jerk off (`halcmd setp ini.traj_planner_type 0`), then on (`1`) one step deeper. Measure the spacing of ripples after the corners | Frequency = mm/s ÷ spacing. The same Hz at both feeds is the frame; the same spacing is the toolpath or the drives. Look the frequency up [above](#choosing-acceleration-and-jerk) and set `JERK` |
 | 6b | **Vibration filter.** Start with `launch-smooth.sh` and the frequency from test 6, its [seven steps](#vibration-filter), then the same square | Ripples gone and a real part is good: you may not need jerk limiting at all, and you keep the build you have |
 | 7 | **Can you see the difference?** Same square with `JERK=100000` and `JERK=60000` | No difference: keep 100 000. Ripples only at 100 000: use 60 000 |
+| 7b | **Short lines.** The OP1-4 recess in the air, `./launch-jerk.sh` and then `CHAIN=30 ./launch-jerk.sh`. Time both, press feed hold a few times | About 20 % faster and no rougher: use `CHAIN=30` from here on. Same time: leave it off |
 | 8 | **A real part** on the values found, next to one cut the old way | Time, corners, walls. Expected from simulation: all 12 operations of the OP1 pocket side file move for 9 min 56 s today and 9 min 40 s with jerk limiting (tool changes not counted). So judge it by the surface |
-| 8b | **Does it cut to size?** A D6 bore and a 20 mm square, finish pass at F1000 and at F3000, three times: `launch-tpnext.sh`, `TOL=0.001 ./launch-jerk.sh`, `SMOOTH_ALWAYS=1 ./launch-smooth.sh`. Same tool and stock. Measure bore, square and corners | Expected: jerk limiting matches today. The filter makes the F3000 bore 0.044 mm smaller. If jerk limiting is off too, something else than the path is the cause |
+| 8b | **Does it cut to size?** A D6 bore and a 20 mm square, finish pass at F1000 and at F3000, four times: `launch-tpnext.sh`, `TOL=0.001 ./launch-jerk.sh`, `SMOOTH_ALWAYS=1 ./launch-smooth.sh`, and the last one again with `SMOOTH_KEEP=1` in front. Same tool and stock. Measure bore, square and corners | Expected: jerk limiting matches today. The filter makes the F3000 bore 0.044 mm smaller, and with `SMOOTH_KEEP=1` not. If that one also has the smallest ripples, finishing can use the filter too. If jerk limiting is off too, something else than the path is the cause |
 | 9 | **Stops.** In the air at F5000: pause, feed hold, spindle stop, program stop, E-stop, and jogging right after | Jogs work at once, no message you don't know |
 | 10 | **0.25 g, only if you have time left.** `ACC_XY=2450 ./launch-jerk.sh`, 200 mm rapids in X, then Y, with `jump_capture.py` running | Saves 1 second on that whole file, only long rapids get shorter. Highest torque should be near 35 % in X and 50 % in Y. Over 65 %, or a knock: stay at 0.15 g |
 

@@ -106,7 +106,7 @@ their own machine: plain language, short sections, real values from the config.
   `ini.<x|y|z>.max_jerk`); change them with `halcmd setp` and no relaunch. `ini.N.max_jerk` and
   `ini.traj_max_jerk` don't change coordinated moves, and setting the latter to 0 switches jerk limiting off for good.
   **`launch-jerk.sh`** (2026-12-31, simulation only so far) starts with jerk limiting on, 100 000 mm/s³ and
-  `G64 P0.01`, on a separate build in `~/src/linuxcnc-tpnext-jerk`. See `docs/JERK_LIMITING.md`
+  `G64 P0.01 Q0` (without Q0 the interpreter merges short lines and the error can be 2×P), on a separate build in `~/src/linuxcnc-tpnext-jerk`. See `docs/JERK_LIMITING.md`
   ("Next mill session" is the ordered test list). That build's interpreter asks previews for tools by number:
   `shop_hub/preview_tools.py` adapts QtPyVCP. `sampler.1` + `cap-wake`/`cap-send` (`custom.hal`) belong to
   `scripts/jump_capture.py`; `sampler.0` stays the tuner's. Both are on the one `loadrt sampler` line.
@@ -115,6 +115,8 @@ their own machine: plain language, short sections, real values from the config.
   `scripts/install-smoothing.sh`). With it `cia402.N.pos-cmd` is on `<axis>-pos-smooth-cmd`; homing, tuner and
   recorder keep the raw `<axis>-pos-float-cmd`. It filters only between `M203 P1` and `M203 P0` (`m203.ngc`,
   `motion.digital-out-03`, `smooth-latch`), because it makes a D6 bore at F3000 0.044 mm small. Post option `roughingFilter`, default off.
+  `SMOOTH_KEEP=1` (pin `keep-path`) keeps arcs to size, for testing finishes. `CHAIN=30 ./launch-jerk.sh` smooths short lines
+  (`patches/tpnext-short-lines.patch`). What is still missing next to industrial controls: `docs/JERK_LIMITING.md`, "The gaps".
   tpnext needs `initf lcec.activate servo-thread` in HAL.
 - **2.9.8 trajectory planner quirk:** with G64 blending, stop-to-stop moves only get **half** of
   `MAX_ACCELERATION` (LinuxCNC #4220), so a 100 mm move tops out around 23 m/min.

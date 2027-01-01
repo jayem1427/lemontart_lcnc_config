@@ -1,0 +1,301 @@
+From 4562d844eadbaad49d9f76437ecdb39400eef083 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 05:17:58 +0000
+Subject: [PATCH] tpnext: chain a corner only where that is faster, and keep
+ its own acceleration
+
+Two defects kept [TRAJ]CHAIN_SMOOTH_ANGLE from being left on.
+
+A chain blend runs from the middle of one line to the middle of the next
+as one piece, at one speed cap and at the lower feed of the two lines.
+Where a slow line follows a fast one in the same direction (a plunge that
+ends at a lower feed) half of the fast line was run at the slow feed: a
+face finish took 141.5 s in place of 105.9 s. joinMoves() now works out
+the blend or stop of the corner first and hands its estimated time to
+chainJoin(), which takes the corner only where the chain blend, judged as
+it is inside a curve, is at least 1 % sooner past it. The estimate for the
+plain corner runs each half line beside the blend at its own feed.
+
+A chain blend is laid out twice: ending straight when its line is
+queued, and with the curvature of the chain at its end once the next line
+is known. The second keeps the lower of both acceleration and jerk
+limits. The first bends hard towards its straight end, and with its jerk
+cap opened up to the feed it was left with 310 to 370 of 1471 mm/s^2 along
+the path where the final shape leaves 800 to 930 (a circle of 5.8 mm
+radius in 0.3 mm lines at 76 mm/s): a curve was run, and braked on a feed
+hold, with that. The first layout no longer opens its jerk cap. The last
+blend of a chain, which stays as first laid out, is slower for it.
+
+Simulated at 1471 mm/s^2, 100000 mm/s^3, G64 P0.01, chain angle 30, one
+job's operations (chain before, no chain):
+  face finish       105.9 s (141.5, 105.9)
+  recess adaptive    80.9 s ( 81.1, 102.0)
+  pocket adaptive   110.7 s (108.9, 113.3)
+Feed hold at 41 places of the recess adaptive: at rest within 5.1 mm,
+2.8 mm on average (9.8 and 4.1 before; 2.3 and 1.3 without chain, at 34
+mm/s on average in place of 56).
+
+---
+ docs/src/config/ini-config.adoc |   1 +
+ src/emc/tpnext/tpn_plan.c       | 139 +++++++++++++++++++++++++++-----
+ 2 files changed, 119 insertions(+), 21 deletions(-)
+
+diff --git a/docs/src/config/ini-config.adoc b/docs/src/config/ini-config.adoc
+index 27957603b54d477c99f630c934cab896479b838b..58992baaad86017e84e0ebe8b617b8da3e1b20e8 100644
+--- a/docs/src/config/ini-config.adoc
++++ b/docs/src/config/ini-config.adoc
+@@ -992,6 +992,7 @@ The `ARC_BLEND_` settings tune the default trajectory planner, `tpmod`. The `tpn
+   Blended one corner at a time, each corner is a small curve of its own between straight stretches, and the jerk limit holds the speed down at every one of them.
+   With this set, feed moves in a row that turn by less than this many degrees at each corner are smoothed together into one curve, which the motion follows at the speed the curve as a whole allows.
+   The curve keeps within the <<gcode:g64,G64 P tolerance>> of the programmed moves and does not pass through their end points; a corner where it would not fit the tolerance is blended on its own.
++  So is a corner that is passed sooner blended on its own: the curve runs from the middle of one move to the middle of the next at the lower of their feeds, which would slow half of a fast move that a slow one follows.
+   A sharper corner, an arc, a rapid, an exact stop or any move that is not a straight feed move in X, Y and Z ends the run.
+   0 (the default) turns it off; 20 to 30 is a typical value, 90 the highest.
+   It needs G64 with a P tolerance, and only the `tpnextmod` trajectory planner honors it.
+diff --git a/src/emc/tpnext/tpn_plan.c b/src/emc/tpnext/tpn_plan.c
+index 53d48f1636e06fed42b39594a44fca9a961690ce..f9c8c0617f985d9edb7b04bc7d2e77e8db735436 100644
+--- a/src/emc/tpnext/tpn_plan.c
++++ b/src/emc/tpnext/tpn_plan.c
+@@ -1669,9 +1669,10 @@ static double sideTime(double V, double vr, double A, double J, double D)
+  * the blend the speed at each boundary of its parts is at most the caps on
+  * both sides and what one jerk limited ramp reaches from any boundary
+  * before or after it, as the controller follows the caps; in a part the
+- * speed rises from both boundaries towards its cap. */
+-static double cornerTime(tpn_seg const *prev, tpn_seg const *sg, double h, tpn_lim const *sub,
+-        double vr)
++ * speed rises from both boundaries towards its cap. The blend is run at
++ * vr at most, the halves of the moves beside it at vin and vout. */
++static double cornerTimeSides(tpn_seg const *prev, tpn_seg const *sg, double h,
++        tpn_lim const *sub, double vr, double vin, double vout)
+ {
+     tpn_lim const *li = tpnEndLim(prev, 1, 0), *lo = tpnEndLim(sg, 0, 0);
+     double A = tpnMin(li->A, lo->A) * TPN_BRAKE_SCALE;
+@@ -1721,7 +1722,13 @@ static double cornerTime(tpn_seg const *prev, tpn_seg const *sg, double h, tpn_l
+      * corners that would all be passed sooner blended */
+     double Din = 0.5 * prev->geom.L - h;
+     double Dout = 0.5 * sg->geom.L - h;
+-    return tb + sideTime(Vin, vr, A, J, Din) + sideTime(Vout, vr, A, J, Dout);
++    return tb + sideTime(Vin, vin, A, J, Din) + sideTime(Vout, vout, A, J, Dout);
++}
++
++static double cornerTime(tpn_seg const *prev, tpn_seg const *sg, double h, tpn_lim const *sub,
++        double vr)
++{
++    return cornerTimeSides(prev, sg, h, sub, vr, vr, vr);
+ }
+ 
+ /* ------------------------------------------------------- chain smoothing
+@@ -1781,14 +1788,14 @@ static int chainLine(tpn_seg const *sg)
+  * curve is followed at that rate, the mean of the two corners here, not
+  * at 1 where the blends meet and slower between, a ripple of the speed
+  * along the path at every line. */
+-static void chainKnot(tpn_seg const *a, tpn_seg const *b, tpn_seg const *c, tpn_vec *P,
+-        tpn_vec *T, tpn_vec *K)
++static void chainKnotDirs(double const *ta, double La, tpn_seg const *b, double const *tc,
++        double Lc, tpn_vec *P, tpn_vec *T, tpn_vec *K)
+ {
+-    double const *ta = a->geom.g.v, *tb = b->geom.g.v, *tc = c->geom.g.v;
++    double const *tb = b->geom.g.v;
+     double ca = ta[0] * tb[0] + ta[1] * tb[1] + ta[2] * tb[2];
+     double cc = tc[0] * tb[0] + tc[1] * tb[1] + tc[2] * tb[2];
+-    double ka = 2.0 / ((1.0 + ca) * (a->geom.L + b->geom.L));
+-    double kc = 2.0 / ((1.0 + cc) * (b->geom.L + c->geom.L));
++    double ka = 2.0 / ((1.0 + ca) * (La + b->geom.L));
++    double kc = 2.0 / ((1.0 + cc) * (b->geom.L + Lc));
+     double turn = 2.0 - ca - cc;
+     double m = 1.0 - turn / 48.0;
+     /* the curvature of the circle half the rise further out */
+@@ -1803,6 +1810,12 @@ static void chainKnot(tpn_seg const *a, tpn_seg const *b, tpn_seg const *c, tpn_
+     }
+ }
+ 
++static void chainKnot(tpn_seg const *a, tpn_seg const *b, tpn_seg const *c, tpn_vec *P,
++        tpn_vec *T, tpn_vec *K)
++{
++    chainKnotDirs(a->geom.g.v, a->geom.L, b, c->geom.g.v, c->geom.L, P, T, K);
++}
++
+ /* x > 0 rounded down to bits significant bits, for the limits of the
+  * blends of a chain. They differ a little from blend to blend all along
+  * a curve. Each acceleration or jerk limit lower than those before it
+@@ -1844,15 +1857,37 @@ static void chainWeights(tpn_seg const *prev, tpn_seg const *sg, tpn_vec *w)
+     }
+ }
+ 
+-/* limits of the chain blend b between prev and sg, and those with the
+- * curvature caps opened up; zero if it cannot be run */
++/* The bounds and speed caps of the parts of the chain blend b between prev
++ * and sg. A blend as laid out first, ending straight, is not open: it
++ * takes no more than the quarter of the jerk for its bend that a cap below
++ * the feed takes, where one with its curvature at the end, open, may take
++ * what the feed needs as any blend. The first bends hard towards its end,
++ * and with its cap opened little of the jerk, and so of the acceleration
++ * along the path, is left; these limits stay with the blend when it is
++ * laid out again, chainJoin(), and a whole curve would be run, and braked
++ * on a feed hold, with less than half the acceleration its own shape leaves.
++ * Unopened the blend is slower only while it is the last of the queue or
++ * where the chain ends. */
++static void chainParts(TP_STRUCT const *tp, tpn_axlim const *ax, tpn_seg const *prev,
++        tpn_seg const *sg, tpn_blend const *b, int open, tpn_parts *pt)
++{
++    int k;
++    blendParts(tp, ax, prev, sg, b, pt);
++    for (k = 0; k < TPN_NSUB && !open; k++) {
++        pt->caps[k].V3max = pt->caps[k].V3;
++    }
++}
++
++/* limits of the chain blend b between prev and sg, open or not as
++ * chainParts(), and those with the curvature caps opened up to the feed at
++ * the highest override; zero if it cannot be run */
+ static int chainLimits(TP_STRUCT const *tp, tpn_axlim const *ax, tpn_seg const *prev,
+-        tpn_seg const *sg, tpn_blend const *b, tpn_lim *lim, tpn_lim *sub, tpn_lim *hi,
+-        tpn_lim *sub_hi)
++        tpn_seg const *sg, tpn_blend const *b, int open, tpn_lim *lim, tpn_lim *sub,
++        tpn_lim *hi, tpn_lim *sub_hi)
+ {
+     tpn_parts pt;
+     int k;
+-    blendParts(tp, ax, prev, sg, b, &pt);
++    chainParts(tp, ax, prev, sg, b, open, &pt);
+     partLimits(ax, &pt, 1.0, lim, sub);
+     if (lim->V < 1e-6 || lim->A < 1e-9) {
+         return 0;
+@@ -1870,9 +1905,54 @@ static int chainLimits(TP_STRUCT const *tp, tpn_axlim const *ax, tpn_seg const *
+     return 1;
+ }
+ 
++/* A chain blend is one piece, run at one speed cap and at the lower feed
++ * of its two lines from the middle of one to the middle of the other: next
++ * to a slower line, or where its bend is slow, that slows half of a line
++ * the corner blended on its own would leave at its feed. So the chain
++ * takes a corner only where that is sooner past it than the blend or stop
++ * joinMoves() chose, tplain by the estimate that one was chosen with.
++ *
++ * The chain blend is judged as it is inside a curve, whatever the chain
++ * has come to so far: with the curvature at the middle of either line it
++ * has when the line beyond turns as far again as this corner and is as
++ * long as the line on the other side of it. As laid out first, ending
++ * straight, the first blend of a chain is the plain blend of its corner,
++ * and judged as that no chain would begin; and a corner judged alike
++ * whatever was queued before it is taken alike each time round a curve. */
++#define TPN_CHAIN_GAIN 0.99
++static int chainFaster(TP_STRUCT const *tp, tpn_axlim const *ax, tpn_seg const *prev,
++        tpn_seg const *sg, double tplain, double vr)
++{
++    double const *ta = prev->geom.g.v, *tb = sg->geom.g.v;
++    double c = ta[0] * tb[0] + ta[1] * tb[1] + ta[2] * tb[2];
++    double H = 0.5 * (prev->geom.L + sg->geom.L);
++    double t0[3], t1[3];
++    tpn_vec P0, T0, K0, P1, T1, K1;
++    tpn_blend b;
++    tpn_parts pt;
++    tpn_lim lim;
++    int i;
++    for (i = 0; i < 3; i++) {
++        t0[i] = 2.0 * c * ta[i] - tb[i];
++        t1[i] = 2.0 * c * tb[i] - ta[i];
++    }
++    chainKnotDirs(t0, sg->geom.L, prev, tb, sg->geom.L, &P0, &T0, &K0);
++    chainKnotDirs(ta, prev->geom.L, sg, t1, prev->geom.L, &P1, &T1, &K1);
++    tpnBlendInit(&b, H, &P0, &T0, &K0, &P1, &T1, &K1);
++    chainParts(tp, ax, prev, sg, &b, 1, &pt);
++    partLimits(ax, &pt, 1.0, &lim, 0);
++    if (lim.V < 1e-6 || lim.A < 1e-9) {
++        return 0;
++    }
++    chainRoundLim(&lim, pt.vwant);
++    return H / tpnMin(lim.V, vr) < TPN_CHAIN_GAIN * tplain;
++}
++
+ /* Join sg to prev as the next line of a smoothed chain; zero if they are
+- * not, and the corner is left to joinMoves(). */
+-static int chainJoin(TP_STRUCT const *tp, tpn_axlim const *ax, tpn_seg *prev, tpn_seg *sg)
++ * not, and the corner is left to joinMoves(), which would pass it in the
++ * estimated time tplain at the feed vr. */
++static int chainJoin(TP_STRUCT const *tp, tpn_axlim const *ax, tpn_seg *prev, tpn_seg *sg,
++        double tplain, double vr)
+ {
+     double amax = tpn.emcmotConfig->chainAngle;
+     double const *tp0 = prev->geom.g.v, *tp1 = sg->geom.g.v;
+@@ -1896,6 +1976,9 @@ static int chainJoin(TP_STRUCT const *tp, tpn_axlim const *ax, tpn_seg *prev, tp
+     if (segEnd(prev) - ha <= ahead) {
+         return 0;
+     }
++    if (!chainFaster(tp, ax, prev, sg, tplain, vr)) {
++        return 0;
++    }
+     for (k = 0; k < TPN_NAX; k++) {
+         zero.v[k] = 0.0;
+     }
+@@ -1921,14 +2004,14 @@ static int chainJoin(TP_STRUCT const *tp, tpn_axlim const *ax, tpn_seg *prev, tp
+             tpnBlendInit(&rb, ob->H, &q0, &d0, &dd0, &P, &T, &K);
+             chainWeights(pp, prev, &wr);
+             if (blendDeviation(pp, prev, &rb, &wr, 1.0) > 1.0
+-                    || !chainLimits(tp, ax, pp, prev, &rb, &rlim, rsub, &rhi, rsub_hi)) {
++                    || !chainLimits(tp, ax, pp, prev, &rb, 1, &rlim, rsub, &rhi, rsub_hi)) {
+                 continue;
+             }
+         }
+         tpnBlendInit(&b, ha + hb, relay ? &P : &p0, relay ? &T : &prev->geom.g,
+                 relay ? &K : &zero, &p1, &sg->geom.g, &zero);
+         if (blendDeviation(prev, sg, &b, &w, 1.0) <= 1.0
+-                && chainLimits(tp, ax, prev, sg, &b, &lim, sub, &hi, sub_hi)
++                && chainLimits(tp, ax, prev, sg, &b, 0, &lim, sub, &hi, sub_hi)
+                 && reachable(segEnd(prev) - ha, lim.V)) {
+             break;
+         }
+@@ -2023,9 +2106,6 @@ static void joinMoves(TP_STRUCT const *tp, tpn_axlim const *ax, tpn_seg *prev, t
+         sg->stop_in = 1;
+         return;
+     }
+-    if (chainJoin(tp, ax, prev, sg)) {
+-        return;
+-    }
+ 
+     double tol = prev->tolerance * TPN_TOL_SCALE;
+     double atol = prev->ang_tolerance * TPN_TOL_SCALE;
+@@ -2072,6 +2152,9 @@ static void joinMoves(TP_STRUCT const *tp, tpn_axlim const *ax, tpn_seg *prev, t
+     /* judged at the programmed feed */
+     double vr = tpnMin(tpnMin(prev->vreq, sg->vreq),
+             tpnMin(tpnEndLim(prev, 1, 0)->V, tpnEndLim(sg, 0, 0)->V));
++    /* and for a chain of lines against it, each line beside it at its own */
++    double vin = tpnMin(prev->vreq, tpnEndLim(prev, 1, 0)->V);
++    double vout = tpnMin(sg->vreq, tpnEndLim(sg, 0, 0)->V);
+     /* The candidates are judged on the bounds of this blend scaled to
+      * their size: exact between two lines, where the blend only scales
+      * about the corner, an estimate elsewhere. The one taken gets its own
+@@ -2123,6 +2206,10 @@ static void joinMoves(TP_STRUCT const *tp, tpn_axlim const *ax, tpn_seg *prev, t
+         /* and a stop at the corner, which is also all that is left when no
+          * blend can be reached */
+         if (!found || cornerTime(prev, sg, 0.0, 0, vr) < 0.99 * best) {
++            if (chainJoin(tp, ax, prev, sg, cornerTimeSides(prev, sg, 0.0, 0, vr, vin, vout),
++                        vr)) {
++                return;
++            }
+             sg->stop_in = 1;
+             return;
+         }
+@@ -2168,9 +2255,19 @@ static void joinMoves(TP_STRUCT const *tp, tpn_axlim const *ax, tpn_seg *prev, t
+         }
+     }
+     if (lim.V < 1e-6 || lim.A < 1e-9 || !reachable(segEnd(prev) - h, lim.V)) {
++        if (vr > 1e-6 && chainJoin(tp, ax, prev, sg,
++                    cornerTimeSides(prev, sg, 0.0, 0, vr, vin, vout), vr)) {
++            return;
++        }
+         sg->stop_in = 1;
+         return;
+     }
++    /* a blend that reaches the feed at the highest override leaves a chain
++     * nothing to gain */
++    if (vr > 1e-6 && lim.V < vwant && chainJoin(tp, ax, prev, sg,
++                cornerTimeSides(prev, sg, h, sub, vr, vin, vout), vr)) {
++        return;
++    }
+     sg->h_in = sg->h_pre = h;
+     prev->h_out = h;
+     sg->bin = b;
+-- 
+2.43.0
+
