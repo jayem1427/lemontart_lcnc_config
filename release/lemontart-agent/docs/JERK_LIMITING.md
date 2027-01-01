@@ -89,6 +89,8 @@ jerk limiting on and `P0.001`, roughing takes about twice as long.
   short lines before the planner sees them. `G64 P0.01 Q0` in a program keeps
   it at 0.010. For a finish pass that needs more, put `G64 P0.002` in front of it
   and `G64 P0.01` after. A `G64` stays active until the next one or a restart.
+- **Rapids are never blended into cuts.** Simulated on both builds: a `G0` followed by a `G1` stops
+  in between, also when both run in the same line.
 - **Probing** stops a little later after the trip: 0.20 mm instead of 0.12 at
   800 mm/min, 0.07 instead of 0.035 at 400, no change at 50. The measured
   position is the same.
@@ -231,6 +233,23 @@ scripts/install-smoothing.sh       # once, LinuxCNC closed, no sudo
 SMOOTH_HZ=55 ./launch-smooth.sh    # the frequency you measured
 ```
 
+**It only works where the program asks for it**, because it makes small bores small:
+
+| Code | What it does |
+|---|---|
+| `M203 P1 Q0.003` | Filter on, corner tolerance 0.003 mm. Before roughing |
+| `M203 P0 Q0.001` | Filter off, corner tolerance 0.001 mm. Before finishing |
+
+`Q` may be left out. Each waits 0.2 to 0.4 s with the axes still, so put it above the part. The end of
+the program, a stop and an E-stop turn the filter off too, and it never comes on by itself: not
+when you start from a line after the `M203 P1` either. With the other launchers `M203` only sets `Q`.
+
+The Fusion post writes both for you with **Vibration filter in roughing (M203)** ticked (off by
+default): on for operations that leave stock, off for all others, tool changes and measuring.
+`[rough]` or `[finish]` in an operation's comment overrides it. Not tried with DJR Batch Post yet.
+
+`SMOOTH_ALWAYS=1 ./launch-smooth.sh` keeps it on all the time, for testing by hand.
+
 To go back, start with `launch-tpnext.sh`. The other launchers don't load any of it.
 `SMOOTH_HZ=55 ./launch-jerk.sh` adds the filter to jerk limiting.
 
@@ -262,7 +281,7 @@ jerk limiting and 596 s today.
   | D6 bore, F3000 | under 1 µm | under 1 µm | 25 µm, **diameter 0.044 mm small** |
   | D6 bore, F1000 | under 1 µm | under 1 µm | 6 µm, diameter 0.005 mm small |
 
-  So use it for roughing. Finish small bores and sharp corners with the filter off, or slowly.
+  That is why finishing runs without it.
 - Everything arrives half a period later (12 ms at 40 Hz). Probing runs on 0.17 mm further after the
   trip at 800 mm/min, 0.01 mm at 50. The measured position is the same.
 - The following error LinuxCNC shows includes that delay (about 2 mm at F10170). The drives' own
@@ -270,8 +289,7 @@ jerk limiting and 596 s today.
 
 **When it is off by itself:** while the machine is off, and for an axis that is homing. It switches
 on only after all axes have stood still for 0.15 s, so nothing jumps. E-stop cuts the drives as fast
-as before. Turn it off for servo tuning (`halcmd setp cmdsmooth.0.on 0`, then stand still) and back
-on with `1`. `halcmd getp cmdsmooth.0.active` shows if it is working.
+as before. For servo tuning start with another launcher. `halcmd getp cmdsmooth.0.active` shows if it is working.
 
 **Tested:** random tests of the component (`components/test_cmdsmooth.py`: 16 million cycles of enable, home, on/off and frequency
 changes, plus 20 000 drive homings with another axis still being jogged), the seven homing
@@ -282,12 +300,13 @@ mid move. Files: `cmd_smooth.tcl`, `components/cmdsmooth.comp`.
 
 | # | What to do | What must happen |
 |---|---|---|
-| 1 | `./launch-smooth.sh`, machine on, wait a second | No sound. `halcmd getp cmdsmooth.0.active` says `TRUE` |
+| 1 | `SMOOTH_ALWAYS=1 ./launch-smooth.sh`, machine on, wait a second | No sound. `halcmd getp cmdsmooth.0.active` says `TRUE` |
 | 2 | Jog each axis slowly, then REF ALL | Same as always |
 | 3 | `G91 G1 X50 F3000`, `X-50`, then F10000, same on Y, 20 mm on Z, `G90` | Softer starts and stops, same end position |
 | 4 | Trip T99 by hand in a slow probe move, then measure a known tool | Length as in the table, within 0.02 mm |
-| 5 | Square in scrap, light finish at F3000, `cmdsmooth.0.on` 0 and then 1 | Smaller ripples after the corners |
+| 5 | Square in scrap, light finish at F3000, filter off and then on (`halcmd setp smooth-latch.in-4 0`, then `1`, axes still) | Smaller ripples after the corners |
 | 6 | A D6 bore and a 20 mm square, finished at F1000 and F3000 with the filter on and off, measured | Filter on at F3000: the bore about 0.044 mm smaller than with it off. Same size: the frame hides it |
+| 7 | Restart without `SMOOTH_ALWAYS`. A program in the air with `M203 P1`, some moves, `M203 P0`, some moves | `cmdsmooth.0.active` is `TRUE` only in the first part |
 
 **Looked at and dropped** (2027-01-01):
 
@@ -295,7 +314,7 @@ mid move. Files: `cmd_smooth.tcl`, `components/cmdsmooth.comp`.
 |---|---|
 | Flex compensation (steer against the bending frame) | Best accuracy on paper, but shakes more than doing nothing when the frequency is a bit off. Needs measured frame data first |
 | Turning CAM lines into arcs | Saved 0 to 3 % with jerk limiting off. With it on only the recess gained (19 to 25 %) |
-| Rough / semi / finish presets for jerk (`M203`) | Works, but the gentle presets cost up to 37 % in roughing and a program that ends early leaves them active. A `G64 P...` line per operation does most of it |
+| Rough / semi / finish presets for jerk | Works, but the gentle presets cost up to 37 % in roughing and a program that ends early leaves them active. Corner tolerance and filter per operation do most of it, and that is what `M203` does now |
 | Feed follows spindle load | The load comes over Modbus, too slow to react to a tooth or a corner. The stall guard already covers the emergency |
 | Spindle speed variation | Our speeds are far above where it helps |
 
@@ -381,9 +400,10 @@ install the new build while the machine is idle ([Install](#install)).
 | 4 | **First start of the new build**, the ten steps [above](#first-start-on-the-machine) | Anything odd: back to `launch-tpnext.sh` |
 | 5 | **Test 1 again on the new build**, `--tag new` | Fewer jumps than in test 1: the old planner had a part in it after all. Same: fix the PC side, the build is not the reason to switch |
 | 6 | **What does the frame ring at?** Scrap, light finish pass around a square at F3000 and again at F6000. Jerk off (`halcmd setp ini.traj_planner_type 0`), then on (`1`) one step deeper. Measure the spacing of ripples after the corners | Frequency = mm/s ÷ spacing. The same Hz at both feeds is the frame; the same spacing is the toolpath or the drives. Look the frequency up [above](#choosing-acceleration-and-jerk) and set `JERK` |
-| 6b | **Vibration filter.** Start with `launch-smooth.sh` and the frequency from test 6, its [six steps](#vibration-filter), then the same square | Ripples gone and a real part is good: you may not need jerk limiting at all, and you keep the build you have |
+| 6b | **Vibration filter.** Start with `launch-smooth.sh` and the frequency from test 6, its [seven steps](#vibration-filter), then the same square | Ripples gone and a real part is good: you may not need jerk limiting at all, and you keep the build you have |
 | 7 | **Can you see the difference?** Same square with `JERK=100000` and `JERK=60000` | No difference: keep 100 000. Ripples only at 100 000: use 60 000 |
 | 8 | **A real part** on the values found, next to one cut the old way | Time, corners, walls. Expected from simulation: all 12 operations of the OP1 pocket side file move for 9 min 56 s today and 9 min 40 s with jerk limiting (tool changes not counted). So judge it by the surface |
+| 8b | **Does it cut to size?** A D6 bore and a 20 mm square, finish pass at F1000 and at F3000, three times: `launch-tpnext.sh`, `TOL=0.001 ./launch-jerk.sh`, `SMOOTH_ALWAYS=1 ./launch-smooth.sh`. Same tool and stock. Measure bore, square and corners | Expected: jerk limiting matches today. The filter makes the F3000 bore 0.044 mm smaller. If jerk limiting is off too, something else than the path is the cause |
 | 9 | **Stops.** In the air at F5000: pause, feed hold, spindle stop, program stop, E-stop, and jogging right after | Jogs work at once, no message you don't know |
 | 10 | **0.25 g, only if you have time left.** `ACC_XY=2450 ./launch-jerk.sh`, 200 mm rapids in X, then Y, with `jump_capture.py` running | Saves 1 second on that whole file, only long rapids get shorter. Highest torque should be near 35 % in X and 50 % in Y. Over 65 %, or a knock: stay at 0.15 g |
 

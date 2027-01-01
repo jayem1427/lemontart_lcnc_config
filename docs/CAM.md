@@ -23,6 +23,7 @@ new file in, and select it again.
 | **4th axis is a table** | On | Matches `trivkins coordinates=XYZA` |
 | **G93 inverse time** | On | Used only for simultaneous moves that actually turn A |
 | **Park after job** | On | Ends the program with `o<park_after_job> call` (see below). Off = Z to the top only |
+| **Vibration filter in roughing (M203)** | Off | Filter on for operations that leave stock, off for the rest. Only useful with `launch-smooth.sh`, see [JERK_LIMITING.md](JERK_LIMITING.md#vibration-filter) |
 
 ## End of the program
 

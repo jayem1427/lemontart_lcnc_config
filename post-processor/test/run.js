@@ -50,6 +50,18 @@ const scenarios = {
     need(count(r, /P\d/) === 0, 'P word');
     return r;
   },
+  'vibration filter: on only for operations that leave stock': () => {
+    const st = (v, more) => ({ params: Object.assign({ 'operation-strategy': 'adaptive', 'operation:useStockToLeave': 1, 'operation:stockToLeave': v }, more) });
+    const ops = [op(3, st(0.2)), op(3, st(0.2)), op(3, st(0)), op(7, st(0.3)), op(7, st(0.3, { 'operation:useStockToLeave': 0 })),
+      op(7, st(0.3)), op(3, st(0.3, { 'operation-comment': 'wall [finish]' })), op(3, st(0, { 'operation-comment': '[rough]' }))];
+    need(count(ok(run({}, ops)), /M203/) === 0, 'off by default');
+    const r = ok(run({ props: { roughingFilter: true } }, ops));
+    const seq = r.lines.map(noN).filter((l) => /^(M203|T\d+ M600|M30)/.test(l));
+    const want = ['T3 M600', 'M203 P1 Q0.003', 'M203 P0 Q0.001', 'T7 M600', 'M203 P1 Q0.003', 'M203 P0 Q0.001',
+      'M203 P1 Q0.003', 'M203 P0 Q0.001', 'T3 M600', 'M203 P1 Q0.003', 'M203 P0 Q0.001', 'M30'];
+    need(JSON.stringify(seq) === JSON.stringify(want), 'order: ' + seq.join(' | '));
+    return r;
+  },
   'tapping is refused': () => {
     for (const type of ['tapping', 'left-tapping', 'right-tapping', 'tapping-with-chip-breaking']) {
       const r = run({}, [{ tool: T(5), rpm: 500, init: [0, 0, 40],

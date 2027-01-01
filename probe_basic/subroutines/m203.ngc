@@ -1,0 +1,32 @@
+(Vibration filter on for roughing, off for finishing. Docs: JERK_LIMITING.md)
+(M203 P1 = on, M203 P0 = off. Optional Q = G64 corner tolerance in mm, 0.001 to 0.05)
+(Only launch-smooth.sh loads the filter. With the other launchers only Q does something)
+(The filter switches while all axes stand still, so this waits 0.2 to 0.4 s)
+(REVERT: delete this file and the REMAP=M203 line in the INI)
+o<m203> sub
+
+o100 if [[#<p> NE 0] AND [#<p> NE 1]]
+    (abort, M203 needs P1 for filter on or P0 for filter off)
+o100 endif
+o110 if [EXISTS[#<q>]]
+    o111 if [[#<q> LT 0.001] OR [#<q> GT 0.05]]
+        (abort, M203 Q is the corner tolerance in mm, 0.001 to 0.05)
+    o111 endif
+    o112 if [#<_imperial>]
+        G64 P[#<q> / 25.4]
+    o112 else
+        G64 P#<q>
+    o112 endif
+o110 endif
+
+(HAL turns the filter on at the off-to-on step of this output, never by itself)
+M65 P3
+G4 P0.2
+o120 if [#<p> EQ 1]
+    M64 P3
+    G4 P0.2
+o120 endif
+
+o<m203> endsub
+
+M2

@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Start the mill on the normal tpnext build with the VIBRATION FILTER on.
+# Start the mill on the normal tpnext build with the VIBRATION FILTER ready.
+# It works only between M203 P1 and M203 P0 in a program (roughing), because it makes small
+# bores small. SMOOTH_ALWAYS=1 keeps it on all the time, for testing by hand.
 # Once before the first start: scripts/install-smoothing.sh
 #
 #   ./launch-smooth.sh                  # 40 Hz, corner tolerance 0.003 mm
 #   SMOOTH_HZ=55 ./launch-smooth.sh     # the frequency you measured
+#   SMOOTH_ALWAYS=1 ./launch-smooth.sh  # on all the time
 #   SMOOTH_HZ=40 SMOOTH_HZ2=70 TOL=0.005 ./launch-smooth.sh
 #
 # Writes ethercat_mill_smooth.ini from ethercat_mill.ini on every start (gitignored: edit the

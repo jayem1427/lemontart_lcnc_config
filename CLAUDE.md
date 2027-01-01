@@ -113,7 +113,8 @@ their own machine: plain language, short sections, real values from the config.
   **`launch-smooth.sh`** (2027-01-01, simulation only) runs the normal tpnext build with `cmdsmooth`, a moving
   average between `joint.N.motor-pos-cmd` and `cia402.N.pos-cmd` (`cmd_smooth.tcl`, `components/cmdsmooth.comp`,
   `scripts/install-smoothing.sh`). With it `cia402.N.pos-cmd` is on `<axis>-pos-smooth-cmd`; homing, tuner and
-  recorder keep the raw `<axis>-pos-float-cmd`.
+  recorder keep the raw `<axis>-pos-float-cmd`. It filters only between `M203 P1` and `M203 P0` (`m203.ngc`,
+  `motion.digital-out-03`, `smooth-latch`), because it makes a D6 bore at F3000 0.044 mm small. Post option `roughingFilter`, default off.
   tpnext needs `initf lcec.activate servo-thread` in HAL.
 - **2.9.8 trajectory planner quirk:** with G64 blending, stop-to-stop moves only get **half** of
   `MAX_ACCELERATION` (LinuxCNC #4220), so a 100 mm move tops out around 23 m/min.

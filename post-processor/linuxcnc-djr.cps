@@ -209,6 +209,16 @@ properties = {
     value: true,
     scope: "post"
   },
+  // START vibration filter (M203) - REVERT: delete to END
+  roughingFilter: {
+    title: "Vibration filter in roughing (M203)",
+    description: "Write M203 P1 Q0.003 (filter on, corner tolerance 0.003 mm) before operations that leave stock and M203 P0 Q0.001 (off) before all others. Needs the M203 remap on the machine. The filter only exists when LinuxCNC was started with launch-smooth.sh. Put [rough] or [finish] in an operation's comment to override.",
+    group: "general",
+    type: "boolean",
+    value: false,
+    scope: "post"
+  },
+  // END vibration filter
   parkAfterJob: {
     title: "Park after job",
     description: "End the program with o<park_after_job> call: spindle and coolant off, Z to the top, then X Y to the job park position taught in LinuxCNC (Teach Points: JOB PARK). Off = Z to the top only, as before.",
@@ -921,6 +931,41 @@ function isProbeOperation() {
   return hasParameter("operation-strategy") && (getParameter("operation-strategy") == "probe");
 }
 
+// START vibration filter (M203) - REVERT: delete to END, the property and the three calls
+var roughingFilterOn = undefined; // undefined: nothing written yet
+
+// Only an operation that leaves stock gets the filter: a later pass cuts that surface again.
+function isRoughingForFilter() {
+  var note = hasParameter("operation-comment") ? String(getParameter("operation-comment")).toLowerCase() : "";
+  if (note.indexOf("[finish]") >= 0) {
+    return false;
+  }
+  if (note.indexOf("[rough]") >= 0) {
+    return true;
+  }
+  var strategy = hasParameter("operation-strategy") ? String(getParameter("operation-strategy")) : "";
+  if (/drill|chamfer|engrave|thread|probe/.test(strategy)) {
+    return false;
+  }
+  // With the box unticked Fusion still hands over a number that it does not use.
+  if (hasParameter("operation:useStockToLeave")) {
+    var use = getParameter("operation:useStockToLeave");
+    if (!use || String(use) == "false" || String(use) == "0") {
+      return false;
+    }
+  }
+  var radial = hasParameter("operation:stockToLeave") ? Number(getParameter("operation:stockToLeave")) : 0;
+  return radial > 0.0005; // walls decide: the filter shrinks arcs and corners in XY
+}
+
+function writeRoughingFilter(on) {
+  if (getProperty("roughingFilter") && on !== roughingFilterOn) {
+    writeBlock(mFormat.format(203), on ? "P1 Q0.003" : "P0 Q0.001");
+    roughingFilterOn = on;
+  }
+}
+// END vibration filter
+
 function onSection() {
   // FIX 2026-12-31: no probing support here; it would start the spindle on the probe.
   if (isProbeOperation()) {
@@ -988,6 +1033,9 @@ function onSection() {
       warning(localize("Tool number exceeds maximum value."));
     }
 
+    if (roughingFilterOn) {
+      writeRoughingFilter(false); // vibration filter: off for the tool change and the setter
+    }
     writeToolChange(tool.number);
     // FIX 2026-12-31: repeat the Z retract after the tool change line. DJR Batch Post drops
     // the one before the first tool change, and a same-tool M600 may not move.
@@ -1100,6 +1148,7 @@ function onSection() {
     setRotation(remaining);
   }
 
+  writeRoughingFilter(isRoughingForFilter()); // vibration filter: above the part, before any G41
   // set coolant after we have positioned at Z (MQL whole job: always on, whatever the tool says)
   setCoolant(getProperty("mqlWholeJob") ? COOLANT_FLOOD : tool.coolant);
 
@@ -1958,6 +2007,9 @@ function writeRetract() {
 }
 
 function onClose() {
+  if (roughingFilterOn !== undefined) {
+    writeRoughingFilter(false); // vibration filter: leave it off
+  }
   writeRetract(Z);
 
   setWorkPlane(new Vector(0, 0, 0)); // reset working plane

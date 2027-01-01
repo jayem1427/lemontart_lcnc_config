@@ -340,7 +340,7 @@ machine-specific fixes. Re-apply them if you merge in a newer Probe Basic:
 ## Upgrading Probe Basic
 
 1. Compare your INI with the new `pb_required_ini_settings.ini`.
-2. Keep: `SUBROUTINE_PATH`, `REMAP=M600/M201/M202`, `TOOL_CHANGE_*`,
+2. Keep: `SUBROUTINE_PATH`, `REMAP=M600/M201/M202/M203`, `TOOL_CHANGE_*`,
    `ON_ABORT_COMMAND`, `USER_DROS_PATH`, `USER_TABS_PATH`, `CONFIG_FILE`.
 3. Merge `probe_basic_postgui.hal` by hand. Keep the spindle and probe
    differences above.

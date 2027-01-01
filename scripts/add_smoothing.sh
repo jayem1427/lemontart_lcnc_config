@@ -10,4 +10,5 @@ num "$HZ2" && awk "BEGIN{exit !($HZ2 == 0 || ($HZ2 >= 16 && $HZ2 <= 200))}" || d
 [[ -f "$RIP/rtlib/cmdsmooth.so" ]] || die "not installed in $RIP. Run scripts/install-smoothing.sh first."
 grep -q '^HALFILE = ethercat_mill\.hal$' "$INI" || die "HALFILE = ethercat_mill.hal not found in $INI"
 sed -i 's/^HALFILE = ethercat_mill\.hal$/&\nHALFILE = cmd_smooth.tcl/' "$INI"
-printf '\n[SMOOTH]\nFREQUENCY = %s\nFREQUENCY_2 = %s\n' "$HZ" "$HZ2" >> "$INI"
+ALWAYS="${SMOOTH_ALWAYS:-0}"; [[ "$ALWAYS" =~ ^[01]$ ]] || die "SMOOTH_ALWAYS=$ALWAYS: use 0 or 1"
+printf '\n[SMOOTH]\nFREQUENCY = %s\nFREQUENCY_2 = %s\nALWAYS = %s\n' "$HZ" "$HZ2" "$ALWAYS" >> "$INI"
