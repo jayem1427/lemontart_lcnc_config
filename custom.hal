@@ -250,7 +250,9 @@ net a-drive-ferr div2.7.out => tune-drive-ferr.3.in
 # enable stays FALSE at rest so the FIFO is empty until a capture starts.
 # Only adds readers to existing signals (no new writers). To remove: delete
 # this block; the tuner then refuses to run (or use --allow-python-sampler).
-loadrt sampler depth=16384 cfg=sssfsssfsssfsssf
+# The second channel is for the CYCLE TIMING CAPTURE block below. To remove that one,
+# take ",16384" and ",ssfffsssssssu" out again.
+loadrt sampler depth=16384,16384 cfg=sssfsssfsssfsssf,ssfffsssssssu
 setp sampler.0.enable 0
 addf sampler.0 servo-thread
 net x-ferr-s32       => sampler.0.pin.0
@@ -270,6 +272,33 @@ net a-torque-s32     => sampler.0.pin.13
 net a-vel-s32        => sampler.0.pin.14
 net a-pos-float-cmd  => sampler.0.pin.15
 # ---- END REVERT: REALTIME CAPTURE ----
+
+
+# ---- START REVERT: CYCLE TIMING CAPTURE (2027-01-01) ----
+# For scripts/jump_capture.py: was a jump in the following error a late servo cycle,
+# a step in the command, or neither? See docs/JERK_LIMITING.md, "Command jumps".
+# cap-wake runs first in the servo thread, cap-send after lcec.write-all has sent the
+# frame. Each gives the ns since its own last run. Only adds readers; recording is off
+# until the script sets sampler.1.enable.
+loadrt timedelta names=cap-wake,cap-send
+addf cap-wake servo-thread 1
+addf cap-send servo-thread
+setp sampler.1.enable 0
+addf sampler.1 servo-thread
+net cap-wake-ns      cap-wake.out         => sampler.1.pin.0
+net cap-send-ns      cap-send.out         => sampler.1.pin.1
+net x-pos-float-cmd  => sampler.1.pin.2
+net y-pos-float-cmd  => sampler.1.pin.3
+net z-pos-float-cmd  => sampler.1.pin.4
+net x-ferr-s32       => sampler.1.pin.5
+net y-ferr-s32       => sampler.1.pin.6
+net z-ferr-s32       => sampler.1.pin.7
+net x-torque-s32     => sampler.1.pin.8
+net y-torque-s32     => sampler.1.pin.9
+net cap-line         motion.program-line  => sampler.1.pin.10
+net cap-dc-err       lcec.0.pll-err       => sampler.1.pin.11
+net cap-dc-resets    lcec.0.pll-reset-count => sampler.1.pin.12
+# ---- END REVERT: CYCLE TIMING CAPTURE ----
 
 
 # ---- START REVERT: JOG UNSTICK (2026-11-28) ----

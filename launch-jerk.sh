@@ -27,6 +27,15 @@ die() { echo "launch-jerk.sh: $*" >&2; exit 1; }
 [[ "$TOL" =~ ^0?\.[0-9]+$ ]] && awk "BEGIN{exit !($TOL >= 0.001 && $TOL <= 0.05)}" || die "TOL=$TOL: use 0.001 to 0.05"
 [[ -f "$LINUXCNC_TPNEXT_RIP/MILL_READY" ]] \
   || die "$LINUXCNC_TPNEXT_RIP is missing or did not pass its tests. Run scripts/install-tpnext-jerk.sh first."
+# Without these rights LinuxCNC starts anyway, but without realtime: the drives would get their
+# positions late and unevenly. launch-tpnext.sh only warns, which nobody sees without a terminal.
+APP="$LINUXCNC_TPNEXT_RIP/bin/rtapi_app"
+[[ -u "$APP" ]] || PATH="$PATH:/usr/sbin:/sbin" getcap "$APP" 2>/dev/null | grep -q cap_sys_rawio \
+  || die "$APP may not run in realtime yet. Run once: cd $LINUXCNC_TPNEXT_RIP/src && sudo make setuid"
+# LinuxCNC would offer to close the running one, in the middle of whatever it is doing.
+if pgrep -x rtapi_app >/dev/null || pgrep -x milltask >/dev/null; then
+  die "LinuxCNC is already running. Close it first."
+fi
 
 INI="$HERE/ethercat_mill_jerk.ini"
 sed -E \

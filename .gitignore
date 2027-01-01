@@ -100,3 +100,5 @@ probe_basic/remote_load/.load_*
 !logs/jobs/**/*.csv
 # Job logs scripts/sync_logs.sh held back from a push (left on this PC, never deleted)
 /logs/.held_back/
+# Full per-cycle recordings of scripts/jump_capture.py (the .txt and events next to them are kept)
+/logs/clunk/*.npz

@@ -27,6 +27,10 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 if pgrep -x rtapi_app >/dev/null || pgrep -x milltask >/dev/null; then die "LinuxCNC is running. Close it first."; fi
 [[ "$(readlink -m "$NEW")" != "$(readlink -m "$OLD")" ]] || die "the new build would overwrite $OLD"
 
+mkdir -p "$(dirname "$NEW")"
+FREE="$(df -Pk "$(dirname "$NEW")" | awk 'NR==2{print int($4/1024)}')"
+(( FREE >= 1500 )) || [[ -e "$NEW/rtlib/tpnextmod.so" ]] || die "only $FREE MB free, the build needs about 1500"
+
 echo "=== 1/5 source ==="
 if [[ ! -d "$NEW/.git" ]]; then
   [[ ! -e "$NEW" ]] || die "$NEW exists and is not a git checkout"

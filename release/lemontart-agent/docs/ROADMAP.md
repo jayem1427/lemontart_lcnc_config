@@ -20,7 +20,8 @@ then air moves, then cutting. Keep a hand on the E-stop from section B on. In th
 air means the tool is well above the table and part.
 
 Jerk limiting (`launch-jerk.sh`) has its own list in
-[JERK_LIMITING.md](JERK_LIMITING.md#first-start-on-the-machine). Do it after this one.
+[JERK_LIMITING.md](JERK_LIMITING.md#next-mill-session). Its tests 1 to 3 need nothing
+installed and can come first. Do the rest after this one.
 
 ### A. No motion
 

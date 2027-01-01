@@ -37,6 +37,18 @@ _spec = importlib.util.spec_from_file_location("shop_hub_loader", os.path.join(H
 hub_loader = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(hub_loader)
 
+# START REVERT: PREVIEW TOOLS (2027-01-01). 3D preview on the newer planner build.
+try:
+    _spec = importlib.util.spec_from_file_location("shop_hub_preview_tools",
+                                                   os.path.join(HERE, "preview_tools.py"))
+    _preview_tools = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_preview_tools)
+    if _preview_tools.install():
+        LOG.info("shop_hub: 3D preview tool lookup adapted to this LinuxCNC build")
+except Exception as exc:            # the preview must never stop Probe Basic from starting
+    LOG.warning("shop_hub: preview tool patch failed: %s", exc)
+# END REVERT: PREVIEW TOOLS
+
 
 class UserTab(QWidget):
     def __init__(self, parent=None):

@@ -446,6 +446,7 @@ On the machine: the tab's Current column should fill in (not "READ FAIL"), and
 | `probe_basic/python/rt_capture.py` | Realtime capture via `sampler.0` + `halsampler` |
 | `scripts/test_live_gain_write.py` | Checks whether gains can be written with the drive enabled |
 | `scripts/plot_tune_before_after.py` | Before/after FERR plot of one-click runs |
+| `scripts/jump_test_gcode.py`, `jump_capture.py` | What causes following-error jumps in dense programs: late cycle, command step, or the bus. Only records ([JERK_LIMITING.md](JERK_LIMITING.md#command-jumps)) |
 | `scripts/clunk_test_gcode.py`, `clunk_capture.py`, `clunk_analyze.py` | Reversal / clunk test: program, realtime capture, analysis |
 | `probe_basic/python/tune_trial.py` | Clipboard text and images |
 | `custom.hal` (end) | Drive telemetry → `tune-*` pins; `sampler.0` realtime capture |

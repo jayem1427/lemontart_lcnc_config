@@ -17,6 +17,9 @@ limits (0.15 g) and its real posted files.
 To go back, close LinuxCNC and start with `launch-tpnext.sh`. Nothing else has
 to be undone. Both use the same tool table, offsets and macros.
 
+Going to the machine? Start at [Next mill session](#next-mill-session): the tests
+in order, and what each answer decides.
+
 ## Install
 
 With LinuxCNC closed, in a terminal:
@@ -29,7 +32,13 @@ cd ~/src/linuxcnc-tpnext-jerk/src && sudo make setuid
 
 The script builds into its own folder, installs the drive homing modules there
 and runs the seven homing simulations. `launch-jerk.sh` refuses to start until
-all of them have passed. The build adds two fixes over the old one:
+all of them have passed, until `sudo make setuid` is done (without it there is no
+realtime), and while another LinuxCNC is running. Start it from a terminal: that
+is where it says why. The build needs about 1.5 GB of disk. Do not put
+`LINUXCNC_TPNEXT_RIP` in your shell profile, or `launch-tpnext.sh` would start the
+new build too.
+
+The build adds two fixes over the old one:
 
 - a `G1` move followed by one straight back along the same line no longer turns
   short of its end point;
@@ -53,7 +62,7 @@ Hand on the E-stop. Stop at the first line that does not match, and go back to
 | 6 | MDI in the air: `G91 G1 X50 F3000`, `X-50`, then `F10000`. Same on Y, 20 mm on Z. End with `G90` | Smooth, returns to the same position |
 | 7 | T99 trip by hand during a slow probe move in the air, then one toolsetter measurement of a known tool | Stops on the trip. Length within 0.02 mm of the table |
 | 8 | A roughing program in the air. Press pause, resume and stop on the way | Stops and carries on along the path |
-| 9 | Look at `halcmd getp motion-command-handler.tmax` after it. Do the same once on the old build | Well under 1 000 000 ns. The old build may be over it, see [Command jumps](#command-jumps-on-the-old-build) |
+| 9 | `python3 scripts/jump_capture.py` in the second terminal during that program, Ctrl+C at the end | No late cycles to speak of, see [Command jumps](#command-jumps) |
 | 10 | Then a cut in scrap | |
 
 ## What to expect
@@ -85,6 +94,13 @@ jerk limiting on and `P0.001`, roughing takes about twice as long.
 - **Feed hold, pause and stall guard** stop in about the same distance in dense
   roughing (2 to 3 mm at F4572). On a long straight line at F10170 it is 11.4 mm
   instead of 10.3.
+- **After `M5` the next feed or probe move waits** until the spindle reads stopped
+  (at-speed at 0 rpm, plus 0.5 s). Rapids don't wait. LinuxCNC does this since
+  June 2026, so the old build may do it too. If the VFD link is down it waits for
+  ever, without a message: nobody knows then if the spindle has stopped.
+- **The 3D preview** needed a fix for this build (`shop_hub/preview_tools.py`).
+  Without it, programs with `M600` or `G43` show no path. It is on by itself and
+  leaves the old build alone.
 - Tapping the feed hold on and off within hundredths of a second can exceed the
   jerk limit for a moment. The motion is then no harder than with jerk
   limiting off.
@@ -113,7 +129,7 @@ Lower jerk is softer and slower. Changing it live, with LinuxCNC idle:
 | | X and Y | Z |
 |---|---|---|
 | First start | 1471 mm/s² (0.15 g), 100 000 mm/s³ | same |
-| Then, if that runs clean | **2450 mm/s² (0.25 g)**, 100 000 mm/s³ | stays at 1471, 100 000 |
+| Optional, for shorter rapids | 2450 mm/s² (0.25 g), 100 000 mm/s³ | stays at 1471, 100 000 |
 | If it knocks or leaves ripples | same acceleration, 60 000 mm/s³ | 60 000 |
 
 ```bash
@@ -131,7 +147,7 @@ torque against speed and acceleration during fast moves):
 | Per 0.1 g | about 4 % | about 7 % | 2 to 4 %, poor fit |
 | Friction at full rapid | 20 to 25 % | about 35 % | 42 % going up, 18 % going down |
 | Full rapid at 0.25 g | about 35 % | about 50 % | not planned |
-| Highest seen at 0.15 g | 81 % (see [command jumps](#command-jumps-on-the-old-build)) | 67 % (same) | 64 and 81 %, in rapids |
+| Highest seen at 0.15 g | 81 % (see [command jumps](#command-jumps)) | 67 % (same) | 64 and 81 %, in rapids |
 
 Z already touches its limit in rapids, so it has no room for more.
 X and Y do.
@@ -148,10 +164,42 @@ recess and counterbores, together; jerk limiting off takes 95 s):
 | 0.30 g / 150 000 | 92 s |
 | 0.30 g / 200 000 | 90 s |
 
+Those are parts of the file with the densest lines. **The whole file** (all 12
+operations, every line, without tool changes, 2027-01-01) is closer together:
+
+| Settings | Time |
+|---|---|
+| Today: off, 0.15 g, P0.001 | 596 s |
+| On, 0.15 g / 100 000, P0.01 | 580 s |
+| On, 0.25 g / 100 000, P0.01 | 579 s |
+
+No limit was broken and nothing stalled in any of the 36 runs.
+
 Acceleration hardly changes cutting time, because the short moves never reach
 it. It does shorten rapids (200 mm: 0.63 s instead of 0.76) and the stop from
 F10170 (about 8 mm instead of 11). Going from 100 000 to 200 000 jerk saves
 about 7 %, so there is little reason to run harsher than the frame likes.
+
+**How much the frame would shake** (simulated, 2027-01-01): the tool tip on a
+spring that rings at one frequency, driven by the real toolpaths. Shake in µm,
+only exceeded 0.1 % of the time. OP1-1 top adaptive / OP1-4 recess:
+
+| Frame rings at | Off, P0.001 (today) | Off, P0.01 | On, 60 000, 0.25 g | On, 100 000, 0.15 g | On, 100 000, 0.25 g | On, 200 000, 0.30 g |
+|---|---|---|---|---|---|---|
+| 30 Hz | 392 / 98 | 104 / 122 | 49 / 30 | 63 / 58 | 73 / 56 | 116 / 86 |
+| 40 Hz | 124 / 71 | 79 / 80 | 26 / 16 | 37 / 23 | 35 / 23 | 65 / 45 |
+| 50 Hz | 49 / 49 | 60 / 39 | 12 / 13 | 25 / 17 | 25 / 17 | 35 / 25 |
+| 63 Hz | 26 / 89 | 39 / 27 | 4 / 8 | 8 / 10 | 8 / 10 | 24 / 16 |
+| 80 Hz | 16 / 33 | 18 / 18 | 2 / 3 | 4 / 5 | 4 / 5 | 9 / 10 |
+
+- Jerk limiting pays for itself here: 2 to 10 times less shake than today.
+- 0.25 g shakes no more than 0.15 g at the same jerk. Jerk is the knob for
+  shake, acceleration is the knob for rapids.
+- If the frame rings below about 40 Hz, 60 000 is the better value and costs a few
+  percent of roughing time.
+
+One spring per axis with 3 % damping is a guess at the real frame. Trust the
+comparison between columns, not the µm.
 
 **What the frame likes is not known yet.** The encoders sit on the motors and do
 not show the frame shaking. To find out, cut the walls of a square in scrap with
@@ -182,15 +230,86 @@ it saved little and cost more:
 - a feed hold in a fast curve took 14 to 16 mm to stop instead of 2 to 4;
 - the path could be 0.016 mm off with `P0.01`.
 
-## Command jumps on the old build
+## Command jumps
 
-The Dec 28 log (OP2) has 67 moments where the drives' following error jumps 14 to
-55 µm for one or two samples, X and Y together, along the direction of travel in
-almost every case. X torque hits 60 to 81 % there and is back to normal 10 ms later.
-55 of them fall in six minutes of dense adaptive roughing at F5068, none in rapids.
+The signal logs show moments where the drives' following error jumps 14 to 55 µm
+for one or two samples, along the direction of travel. The Dec 28 log (OP2) has 67.
+X torque hits 60 to 81 % there and is back to normal 10 ms later.
 
-That is what one late servo cycle looks like, and the old planner is known to
-overrun its cycle on dense adaptive code (fixed upstream 2026-12-09, included in
-the new build). It fits, but it is not proven: a `motion-command-handler.tmax`
-near or over 1 000 000 ns on the old build after such a job would show it. The
-same job on the new build should then have no jumps.
+What is known (all logs, checked 2027-01-01):
+
+- The size is about 0.3 to 1.2 ms of travel at the speed of that moment, in X and Y
+  together. They do not sit at corners. So the drives get a position late or
+  early; the path itself is fine.
+- They follow the number of program lines per second, in the Nov 25 logs (jerk
+  limiting on) as well as in December (off):
+
+| Program lines per second | Jumps per minute of motion |
+|---|---|
+| under 30 | 0.6 |
+| 30 to 60 | 4 |
+| 60 to 100 | 7 |
+| 100 to 150 | 13 |
+| 150 to 250 | 5 |
+
+- The logger takes one sample per 10 ms, so the real number is higher.
+
+What is **not** known is the cause. This page used to blame the old planner for
+running over its cycle. That did not hold up: rebuilt from October sources, it
+never took longer than 0.54 ms of its 1 ms cycle in simulation (0.27 with jerk
+limiting off, as on Dec 28), its commands had no steps, and the new build was no
+faster. That was on another PC, without drives and screen, so it is a strong hint
+and not proof. So **do not count on the new build to
+remove the jumps.** What is left: the servo thread waking late, the EtherCAT frame
+or clock, or the load of Probe Basic and the program reader on the PC.
+
+One case was caught at full rate in November (a late frame on the old network
+driver, see [SETUP.md](SETUP.md#ethercat-driver-and-timing)) and looked the same.
+
+`scripts/jump_capture.py` records every servo cycle and sorts each jump:
+
+| It says | Cause | Then |
+|---|---|---|
+| late cycle | The servo thread woke up late or ran long | Realtime tuning of the PC ([SETUP.md](SETUP.md)). The planner build does not matter unless the new build shows fewer |
+| command step | The planner's command has a step | A planner bug. Keep the files, use the other build |
+| on time, after a repeated reading | The frame was sent on time and reached the drive late | Network card, driver, cable |
+| dc resync | The EtherCAT clock correction jumped a whole cycle | lcec clock settings |
+| on time, no repeated reading | The drive or the load | Look at torque and gains |
+
+It only reads. Two more signals per cycle are needed for it (`custom.hal`,
+`CYCLE TIMING CAPTURE`), on both builds and on stock. `jump_test.ngc` is the same
+circle in the air, cut into ever shorter lines. LinuxCNC joins very short lines
+before it plans them, so the report shows fewer lines per second than the program
+has; the program reader still has to get through all of them.
+
+## Next mill session
+
+In this order. Each test says what its answer decides, so stop where an answer
+changes the plan. Hand on the E-stop for everything that moves. Tests 1 to 3 run
+on the setup you use today and need nothing installed.
+
+**Before you start:** pull, run `python3 scripts/jump_test_gcode.py`, then
+install the new build while the machine is idle ([Install](#install)).
+
+| # | Test | What it decides |
+|---|------|-----------------|
+| 1 | **Where do the jumps come from?** `launch-tpnext.sh`, home, Z up, 60 mm free in X and 30 each way in Y. Terminal: source the rip-environment, `python3 scripts/jump_capture.py --blocks --tag old`. Run `jump_test.ngc` (about 3.5 minutes, XY only, no spindle), then Ctrl+C. | More jumps in the blocks with more lines: it is the PC or the program load, and the box name says which part. None at all: test 2 |
+| 2 | **Same, with the signal logger off, then on.** And record five minutes of a real dense roughing program in the air | Jumps only with the logger on: the logger causes them. Only in the real program: compare its lines per second with the blocks |
+| 3 | **Wider corners without jerk limiting.** Same roughing program in the air twice: as it is, then after MDI `G64 P0.01` (the posted files set no `G64`, so it stays). Time both, listen | This is the rival of jerk limiting: fastest of all, nothing to install, but it still kicks the frame. If it sounds fine, jerk limiting has to win on finish, not on time |
+| 4 | **First start of the new build**, the ten steps [above](#first-start-on-the-machine) | Anything odd: back to `launch-tpnext.sh` |
+| 5 | **Test 1 again on the new build**, `--tag new` | Fewer jumps than in test 1: the old planner had a part in it after all. Same: fix the PC side, the build is not the reason to switch |
+| 6 | **What does the frame ring at?** Scrap, light finish pass around a square at F3000 and again at F6000. Jerk off (`halcmd setp ini.traj_planner_type 0`), then on (`1`) one step deeper. Measure the spacing of ripples after the corners | Frequency = mm/s ÷ spacing. The same Hz at both feeds is the frame; the same spacing is the toolpath or the drives. Look the frequency up [above](#choosing-acceleration-and-jerk) and set `JERK` |
+| 7 | **Can you see the difference?** Same square with `JERK=100000` and `JERK=60000` | No difference: keep 100 000. Ripples only at 100 000: use 60 000 |
+| 8 | **A real part** on the values found, next to one cut the old way | Time, corners, walls. Expected from simulation: all 12 operations of the OP1 pocket side file move for 9 min 56 s today and 9 min 40 s with jerk limiting (tool changes not counted). So judge it by the surface |
+| 9 | **Stops.** In the air at F5000: pause, feed hold, spindle stop, program stop, E-stop, and jogging right after | Jogs work at once, no message you don't know |
+| 10 | **0.25 g, only if you have time left.** `ACC_XY=2450 ./launch-jerk.sh`, 200 mm rapids in X, then Y, with `jump_capture.py` running | Saves 1 second on that whole file, only long rapids get shorter. Highest torque should be near 35 % in X and 50 % in Y. Over 65 %, or a knock: stay at 0.15 g |
+
+**Write down for each:** the launcher, `JERK`, `ACC_XY`, the program, and the name
+of the capture file. Push `logs/clunk/*_jumps.txt` and `*_events.csv.gz`
+afterwards (`scripts/push.sh`); they are small.
+
+**My bets, so you can prove them wrong:** jumps grow with lines per second in test
+1 and are "late cycle" or "after a repeated reading"; the new build does not change
+them; the frame rings between 30 and 80 Hz; 0.25 g is harmless and not worth much; the ripples get
+visibly smaller with jerk limiting on, and you can't tell 60 000 from 100 000
+unless the frame rings below 50 Hz.
