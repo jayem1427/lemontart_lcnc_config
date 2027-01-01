@@ -33,6 +33,14 @@ git -C "$HC_DIR" archive "$HOMECOMP_COMMIT" | tar -x -C "$WORK"
 chmod +x "$WORK"/tests/sim/*.py
 export LD_LIBRARY_PATH="${DEPS}/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 set +u; source "$RIP/scripts/rip-environment" >/dev/null; set -u
+# A fresh build is not setuid yet ("sudo make setuid" comes after this test). With an rtprio limit
+# for the user (this PC: 90, /etc/security/limits.d/99-djr_a6_autotune.conf) newer rtapi_app finds
+# that SCHED_FIFO works, chooses realtime, and the servo thread is then refused:
+# "rtapi_task_start(): Operation not permitted". Without the limit it falls back to non-realtime,
+# which is all the simulation needs.
+if [[ ! -u "$RIP/bin/rtapi_app" ]] && ! PATH="$PATH:/usr/sbin:/sbin" getcap "$RIP/bin/rtapi_app" 2>/dev/null | grep -q cap_sys; then
+  ulimit -r 0
+fi
 echo "installed modules under test:"; ( cd "$RIP/rtlib" && md5sum cia402_homecomp.so cia402.so )
 mkdir -p "$WORK/drv" && cp "$WORK/tests/sim/cia402_drive.comp" "$WORK/drv/"
 halcompile --install "$WORK/drv/cia402_drive.comp" >"$WORK/drv.log" 2>&1 || { cat "$WORK/drv.log"; exit 2; }
