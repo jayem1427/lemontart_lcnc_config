@@ -48,6 +48,11 @@ The build adds two fixes over the old one:
 
 To remove it: `rm -rf ~/src/linuxcnc-tpnext-jerk`.
 
+The source comes from our fork, [jayem1427/linuxcnc](https://github.com/jayem1427/linuxcnc), at one
+exact commit. Its branch `lemontart-tpnext` holds the same source with our changes as commits, and
+`lemontart-next` has them on newer planner code. How to sync with others:
+[FORK.md](https://github.com/jayem1427/linuxcnc/blob/lemontart-next/FORK.md).
+
 ## First start on the machine
 
 Hand on the E-stop. Stop at the first line that does not match, and go back to

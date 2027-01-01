@@ -7,7 +7,8 @@
 #   rm -rf ~/src/linuxcnc-tpnext-jerk
 #
 # What it builds:
-#   - tpnext at a fixed commit (grandixximo/linuxcnc 945d3c12b, 2026-12-11). It has the fix for
+#   - tpnext at a fixed commit (945d3c12b by grandixximo, 2026-12-11), from our own fork
+#     github.com/jayem1427/linuxcnc, so it stays available if their branches change. It has the fix for
 #     straight-back moves turning short (7239fe60e) and the faster planning.
 #   - patches/tpnext-scurve-jog.patch: LinuxCNC's own fix for jogs that never end with jerk
 #     limiting on (1c3b3949d).
@@ -18,7 +19,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMMIT=945d3c12b8770dc5429c3f3f2fd582dfb7e3d6af
-URL="${LINUXCNC_JERK_URL:-https://github.com/grandixximo/linuxcnc}"
+URL="${LINUXCNC_JERK_URL:-https://github.com/jayem1427/linuxcnc}"
 NEW="${LINUXCNC_JERK_RIP:-$HOME/src/linuxcnc-tpnext-jerk}"
 OLD="${LINUXCNC_TPNEXT_RIP:-$HOME/src/linuxcnc-tpnext}"
 DEPS="${LINUXCNC_TPNEXT_DEPS:-$HOME/src/deps-prefix}"
@@ -39,7 +40,7 @@ fi
 rm -f "$NEW/MILL_READY"
 [[ -z "$(git -C "$NEW" status --porcelain --untracked-files=no 2>/dev/null)" || ! -e "$NEW/src" ]] \
   || die "$NEW has local changes. Look at them (git -C $NEW status), then remove the folder and rerun."
-git -C "$NEW" cat-file -e "$COMMIT^{commit}" 2>/dev/null || git -C "$NEW" fetch origin "$COMMIT"
+git -C "$NEW" cat-file -e "$COMMIT^{commit}" 2>/dev/null || git -C "$NEW" fetch "$URL" "$COMMIT"
 git -C "$NEW" checkout -q --force "$COMMIT"
 git -C "$NEW" apply --index "$HERE/patches/tpnext-scurve-jog.patch"
 git -C "$NEW" -c user.name=mill -c user.email=mill@localhost commit -qm "S-curve jogs land on the target and always end (LinuxCNC 1c3b3949d)"
