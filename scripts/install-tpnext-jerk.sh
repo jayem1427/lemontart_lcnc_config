@@ -60,7 +60,9 @@ LOG="$NEW/mill-build.log"
 export PATH="$DEPS/usr/bin:$PATH"
 export LD_LIBRARY_PATH="$DEPS/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export LIBRARY_PATH="$DEPS/usr/lib/x86_64-linux-gnu${LIBRARY_PATH:+:$LIBRARY_PATH}"
-export CPATH="$DEPS/usr/include${CPATH:+:$CPATH}"
+# tcl.h in $DEPS is a link into tcl8.6/ and includes "tclDecls.h" from there. The old build has
+# -I.../tcl8.6 added by hand in its Makefile.inc (config.status does not know it), so add it here.
+export CPATH="$DEPS/usr/include:$DEPS/usr/include/tcl8.6${CPATH:+:$CPATH}"
 cd "$NEW/src"
 { ./autogen.sh && ./configure "${OPTS[@]}"; } >"$LOG" 2>&1 \
   || { tail -15 "$LOG"; die "configure failed. It usually names a missing package. Full log: $LOG"; }
