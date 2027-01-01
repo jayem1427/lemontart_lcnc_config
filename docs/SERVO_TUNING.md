@@ -407,6 +407,23 @@ ethercat upload -p 0 -t uint16 0x2001 0x02   # slave 0 speed gain
 
 ---
 
+## Drive filters (not checked yet)
+
+The manual of a sister drive (ANCTL AS760N) lists functions that could calm the machine inside
+the drive: a moving average on the position command (C01.20/21), two notches for 0 to 200 Hz
+(C01.24 to 29), model tracking (C02.00) and a disturbance observer (C02.60). The A6-EC manual does not
+describe them, and nobody has shown they work over EtherCAT (CSP).
+
+To see if the drives have them, with LinuxCNC running:
+
+```bash
+scripts/read_drive_filters.sh     # only reads
+```
+
+Numbers mean the parameter exists, `-` means it does not. Save the output and stop there. Writing
+one is a separate test, because every write stays in the drive. Until then use the
+[vibration filter](JERK_LIMITING.md#vibration-filter) in LinuxCNC, which does the same job.
+
 ## Copying the tabs to another machine
 
 1. **Copy** `probe_basic/user_tabs/servo_tuner/` (and `signal_monitor/` for

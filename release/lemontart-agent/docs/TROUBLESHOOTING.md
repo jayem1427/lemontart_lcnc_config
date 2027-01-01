@@ -32,6 +32,8 @@ errors.
 | `ethercat master`: 0 slaves, Tx errors climbing, Tx frames 0 (after changing `DEVICE_MODULES`) | The old driver module is still loaded: `systemctl restart` reads the new config for its stop step. Stop the service, `sudo rmmod ec_generic ec_e1000e ec_master`, then start. See [SETUP.md](SETUP.md#ethercat-driver-and-timing) |
 | `halcmd` says `HAL: ERROR: version code mismatch`, or `linuxcnc.stat()` reads all zeros, from a terminal script | LinuxCNC is the tpnext build. `source ~/src/linuxcnc-tpnext/scripts/rip-environment` first (`linuxcnc-tpnext-jerk` if you started with `launch-jerk.sh`) |
 | `launch-jerk.sh` says the build is missing or did not pass its tests | Run `scripts/install-tpnext-jerk.sh` (LinuxCNC closed). See [JERK_LIMITING.md](JERK_LIMITING.md) |
+| `vibration filter: not installed in ...` from `launch-smooth.sh` | Close LinuxCNC, run `scripts/install-smoothing.sh`. Needed again after every rebuild of tpnext |
+| Circles or arcs come out a few µm small after `launch-smooth.sh` | Expected from the vibration filter at higher feeds. Finish slower, or `halcmd setp cmdsmooth.0.on 0`. See [JERK_LIMITING.md](JERK_LIMITING.md#vibration-filter) |
 | `launch-jerk.sh` says "may not run in realtime yet" | `cd ~/src/linuxcnc-tpnext-jerk/src && sudo make setuid`, once after every build |
 | The 3D preview is empty and the log says `get_tool: expected a tool table entry with named fields` | The newer LinuxCNC build asks the preview for tools in another way. `shop_hub/preview_tools.py` handles it; look for "preview tool patch failed" in `~/qtpyvcp.log`. Only the picture is affected |
 | HAL components "fail to load" (lowpass, limit1, …) | Usually stale LinuxCNC processes from a crash, not the component. Reboot, or `halrun -U` |

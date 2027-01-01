@@ -110,6 +110,10 @@ their own machine: plain language, short sections, real values from the config.
   ("Next mill session" is the ordered test list). That build's interpreter asks previews for tools by number:
   `shop_hub/preview_tools.py` adapts QtPyVCP. `sampler.1` + `cap-wake`/`cap-send` (`custom.hal`) belong to
   `scripts/jump_capture.py`; `sampler.0` stays the tuner's. Both are on the one `loadrt sampler` line.
+  **`launch-smooth.sh`** (2027-01-01, simulation only) runs the normal tpnext build with `cmdsmooth`, a moving
+  average between `joint.N.motor-pos-cmd` and `cia402.N.pos-cmd` (`cmd_smooth.tcl`, `components/cmdsmooth.comp`,
+  `scripts/install-smoothing.sh`). With it `cia402.N.pos-cmd` is on `<axis>-pos-smooth-cmd`; homing, tuner and
+  recorder keep the raw `<axis>-pos-float-cmd`.
   tpnext needs `initf lcec.activate servo-thread` in HAL.
 - **2.9.8 trajectory planner quirk:** with G64 blending, stop-to-stop moves only get **half** of
   `MAX_ACCELERATION` (LinuxCNC #4220), so a 100 mm move tops out around 23 m/min.

@@ -23,6 +23,10 @@ Jerk limiting (`launch-jerk.sh`) has its own list in
 [JERK_LIMITING.md](JERK_LIMITING.md#next-mill-session). Its tests 1 to 3 need nothing
 installed and can come first. Do the rest after this one.
 
+The vibration filter (`launch-smooth.sh`) has [six steps](JERK_LIMITING.md#vibration-filter). It
+needs no new LinuxCNC build, so it can go before the jerk limiting build. While LinuxCNC runs, also
+save the output of `scripts/read_drive_filters.sh` (it only reads).
+
 ### A. No motion
 
 | What to do | What must happen | Issue |

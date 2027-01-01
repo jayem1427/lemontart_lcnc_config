@@ -13,6 +13,7 @@ limits (0.15 g) and its real posted files.
 |------------|-------|---------------|------------------|
 | `launch-tpnext.sh` | `~/src/linuxcnc-tpnext` | Off | `G64 P0.001` |
 | `launch-jerk.sh` | `~/src/linuxcnc-tpnext-jerk` | On, 100 000 mm/s³ | `G64 P0.01` |
+| `launch-smooth.sh` | `~/src/linuxcnc-tpnext` | Off, [vibration filter](#vibration-filter) on | `G64 P0.003` |
 
 To go back, close LinuxCNC and start with `launch-tpnext.sh`. Nothing else has
 to be undone. Both use the same tool table, offsets and macros.
@@ -217,6 +218,78 @@ planner, for about 10 µm of shake):
 
 No visible ripples at 100 000: leave it there.
 
+## Vibration filter
+
+Simulation only so far. This is what industrial controls do after the path planner (Fanuc
+"acceleration after interpolation", Siemens and Heidenhain axis jerk filters): every position
+sent to the drives is the average of the last few milliseconds. If that time is one period of the
+frame's vibration, the motion no longer excites it.
+
+```bash
+scripts/install-smoothing.sh       # once, LinuxCNC closed, no sudo
+./launch-smooth.sh                 # the build you use today + filter at 40 Hz + G64 P0.003
+SMOOTH_HZ=55 ./launch-smooth.sh    # the frequency you measured
+```
+
+To go back, start with `launch-tpnext.sh`. The other launchers don't load any of it.
+`SMOOTH_HZ=55 ./launch-jerk.sh` adds the filter to jerk limiting.
+
+**Why try it first:** it needs no new planner build, and in simulation it shakes less than jerk
+limiting in less time. Same model as the table above (shake in µm, OP1-1 / OP1-4; the filter
+column is the worst case with the frequency guessed up to 25 % wrong):
+
+| | Time of these parts | Frame at 35 Hz | Frame at 55 Hz |
+|---|---|---|---|
+| Today (off, P0.001) | 25.5 / 18.9 s | 213 / 83 | 39 / 52 |
+| Jerk 100 000, P0.01 | 24.2 / 20.7 s | 47 / 34 | 19 / 17 |
+| **Filter, P0.003** | **23.1 / 13.9 s** | **55 / 16** | **10 / 5** |
+| Filter + jerk 100 000, P0.01 | 24.2 / 20.7 s | 12 / 8 | 5 / 4 |
+
+The whole OP1 pocket side file moves for 532 s with the filter at P0.003 (514 s at P0.005), 580 s with
+jerk limiting and 596 s today.
+
+**What it costs**
+
+- Arcs and corners are cut a little. Only 0.1 % of the path was off by more than 25 µm at 35 Hz or
+  11 µm at 55 Hz (OP1-1, P0.003). An arc of radius R at speed v shrinks by v²T²/(24 R): with R = 10 mm
+  at 40 Hz that is 6.5 µm at F3000 and under 1 µm at F1000. So finish small
+  bores slowly, or finish without the filter.
+- Everything arrives half a period later (12 ms at 40 Hz). Probing runs on 0.17 mm further after the
+  trip at 800 mm/min, 0.01 mm at 50. The measured position is the same.
+- The following error LinuxCNC shows includes that delay (about 2 mm at F10170). The drives' own
+  0.5 mm window does not see it.
+
+**When it is off by itself:** while the machine is off, and for an axis that is homing. It switches
+on only after all axes have stood still for 0.15 s, so nothing jumps. E-stop cuts the drives as fast
+as before. Turn it off for servo tuning (`halcmd setp cmdsmooth.0.on 0`, then stand still) and back
+on with `1`. `halcmd getp cmdsmooth.0.active` shows if it is working.
+
+**Tested:** random tests of the component (`components/test_cmdsmooth.py`: 16 million cycles of enable, home, on/off and frequency
+changes, plus 20 000 drive homings with another axis still being jogged), the seven homing
+simulations with the filter in place, and this whole config with simulated drives, with an E-stop in
+mid move. Files: `cmd_smooth.tcl`, `components/cmdsmooth.comp`.
+
+**First start on the machine**, hand on the E-stop:
+
+| # | What to do | What must happen |
+|---|---|---|
+| 1 | `./launch-smooth.sh`, machine on, wait a second | No sound. `halcmd getp cmdsmooth.0.active` says `TRUE` |
+| 2 | Jog each axis slowly, then REF ALL | Same as always |
+| 3 | `G91 G1 X50 F3000`, `X-50`, then F10000, same on Y, 20 mm on Z, `G90` | Softer starts and stops, same end position |
+| 4 | Trip T99 by hand in a slow probe move, then measure a known tool | Length as in the table, within 0.02 mm |
+| 5 | Square in scrap, light finish at F3000, `cmdsmooth.0.on` 0 and then 1 | Smaller ripples after the corners |
+| 6 | A circle pocket, finished with filter on and off, measured | Shows if the shrink above is real |
+
+**Looked at and dropped** (2027-01-01):
+
+| Idea | Why not |
+|---|---|
+| Flex compensation (steer against the bending frame) | Best accuracy on paper, but shakes more than doing nothing when the frequency is a bit off. Needs measured frame data first |
+| Turning CAM lines into arcs | Saved 0 to 3 % with jerk limiting off. With it on only the recess gained (19 to 25 %) |
+| Rough / semi / finish presets for jerk (`M203`) | Works, but the gentle presets cost up to 37 % in roughing and a program that ends early leaves them active. A `G64 P...` line per operation does most of it |
+| Feed follows spindle load | The load comes over Modbus, too slow to react to a tooth or a corner. The stall guard already covers the emergency |
+| Spindle speed variation | Our speeds are far above where it helps |
+
 ## Line smoothing: built in, left off
 
 This build can also join short CAM lines into one curve
@@ -299,6 +372,7 @@ install the new build while the machine is idle ([Install](#install)).
 | 4 | **First start of the new build**, the ten steps [above](#first-start-on-the-machine) | Anything odd: back to `launch-tpnext.sh` |
 | 5 | **Test 1 again on the new build**, `--tag new` | Fewer jumps than in test 1: the old planner had a part in it after all. Same: fix the PC side, the build is not the reason to switch |
 | 6 | **What does the frame ring at?** Scrap, light finish pass around a square at F3000 and again at F6000. Jerk off (`halcmd setp ini.traj_planner_type 0`), then on (`1`) one step deeper. Measure the spacing of ripples after the corners | Frequency = mm/s ÷ spacing. The same Hz at both feeds is the frame; the same spacing is the toolpath or the drives. Look the frequency up [above](#choosing-acceleration-and-jerk) and set `JERK` |
+| 6b | **Vibration filter.** Start with `launch-smooth.sh` and the frequency from test 6, its [six steps](#vibration-filter), then the same square | Ripples gone and a real part is good: you may not need jerk limiting at all, and you keep the build you have |
 | 7 | **Can you see the difference?** Same square with `JERK=100000` and `JERK=60000` | No difference: keep 100 000. Ripples only at 100 000: use 60 000 |
 | 8 | **A real part** on the values found, next to one cut the old way | Time, corners, walls. Expected from simulation: all 12 operations of the OP1 pocket side file move for 9 min 56 s today and 9 min 40 s with jerk limiting (tool changes not counted). So judge it by the surface |
 | 9 | **Stops.** In the air at F5000: pause, feed hold, spindle stop, program stop, E-stop, and jogging right after | Jogs work at once, no message you don't know |

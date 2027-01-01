@@ -12,6 +12,7 @@
 #   X and Y MAX_ACCELERATION  = $ACC_XY  mm/s^2, only when ACC_XY is given (Z and A keep theirs)
 #   RS274NGC_STARTUP_CODE     G64 P$TOL  corner tolerance in mm for programs without a G64
 # Try other values without editing anything:  JERK=60000 ACC_XY=2450 TOL=0.005 ./launch-jerk.sh
+# Add the vibration filter:  SMOOTH_HZ=40 ./launch-jerk.sh   (see launch-smooth.sh)
 # How it was tested and what to check on the machine: docs/JERK_LIMITING.md
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -57,5 +58,6 @@ if [[ -n "$ACC_XY" ]]; then
     END { exit n==6 ? 0 : 1 }' "$INI" > "$INI.tmp" || die "could not set ACC_XY in $INI"
   mv "$INI.tmp" "$INI"
 fi
+[[ -z "${SMOOTH_HZ:-}" ]] || "$HERE/scripts/add_smoothing.sh" "$INI" "$LINUXCNC_TPNEXT_RIP" "$SMOOTH_HZ" "${SMOOTH_HZ2:-0}"
 export MILL_INI="$INI"
 exec "$HERE/launch-tpnext.sh"
