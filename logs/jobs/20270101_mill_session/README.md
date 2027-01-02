@@ -93,7 +93,8 @@ Graphs of all of this: https://claude.ai/artifact/CpFAFd8qNYgSh7GQm88j7G (privat
 |---|---|---|---|---|---|---|---|
 | 1 | old tpnext, `PLANNER_TYPE = 0` | 300000 | 28 | 81 % / 81 % | 74 | 422 µs | `logs/clunk/20270101_214016_old_jumps*` |
 | 2 | same, no status polling | 300000 | 31 | 81 % / 81 % | 68 | 419 µs | `logs/clunk/20270101_215244_old_logger_off_jumps*` |
-| 3 | same | **600000** | none seen | 24 % / 38 % | not recorded | not recorded | only `logs/signals/20270101_221234_jump_test.ngc.*` (100 Hz) |
+| 3 (first try) | same | **600000** | none seen | 24 % / 38 % | not recorded | not recorded | only `logs/signals/20270101_221234_jump_test.ngc.*` (100 Hz) |
+| 3 (repeat, after run 4) | same | 600000 | **0** | 25 % / 36 % | 54 | 398 µs | `logs/clunk/20270101_224308_old_shift600_jumps*` |
 | 4 | **new jerk build**, `launch-jerk.sh` defaults (JERK 100000, TOL 0.01) | 600000 | **0** | 23 % / 32 % | 24 | 345 µs | `logs/clunk/20270101_222723_jerk100k_jumps*` |
 
 "Late" here is not the report's "off time". It is how much later than usual the frame left inside
@@ -118,7 +119,11 @@ jog and home normal.
 - Run 3: Jon heard no clunk ("sounds clean"). LinuxCNC was closed before the 7-minute recorder
   finished, so there is no per-cycle recording. The 100 Hz signal log has no sample of drive
   following error over 8 µm (run 2's log has 101) and torque never passed 38 %.
-- Run 4 is the per-cycle proof: 24 frames left more than 300 µs late while moving, the latest
+- The repeat of run 3 is the proof with only the deadline changed: same build, same planner,
+  same speeds per block as runs 1 and 2. 54 frames left more than 300 µs late while moving, the
+  latest 398 µs, and none was followed by a jump (worst following-error step 1.8 µm). Servo
+  thread worst 495 µs (motion-command-handler 216, motion-controller 180).
+- Run 4 agrees: 24 frames left more than 300 µs late while moving, the latest
   345 µs, and none was followed by a jump (worst following-error step 1.4 µm).
 - What this costs: every position takes effect 0.3 ms later, the same on all axes.
 - What it does not fix: the long cycles themselves. A frame more than about 600 µs late would
@@ -140,11 +145,10 @@ this build moved the machine. Started with `launch-jerk.sh` (4th axis bypass pic
   | Jerk limited (mm/s) | 83 | 74 | 69 | 79 | 79 | 42 | 42 | 69 | 83 |
 
   Block 8 took 49.1 s instead of 25.3 s. Arcs (1, 9) and the slow blocks (6, 7) are unchanged.
-- Runs 1 and 4 differ in two things (deadline and planner), so run 4's zero jumps belong to the
-  deadline, and its lower jerk to the planner.
+- Runs 3 and 4 differ only in build and planner: the zero jumps belong to the deadline (run 3),
+  the lower jerk and lower speed to the planner (run 4).
 
 **Not done yet.**
-- A per-cycle recording of the old planner with 600000 (run 3 again, LinuxCNC left open).
 - A run with LOG NEXT PROGRAM really off.
 - Why some cycles take ten times the usual time.
 - Jon has not yet pressed the software E-stop switch since the A cable went back in.
