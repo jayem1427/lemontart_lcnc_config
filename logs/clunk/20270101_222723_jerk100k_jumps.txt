@@ -1,0 +1,31 @@
+420.4 s recorded, 217.0 s moving, cycle 1000.8 us
+off time (us)     p99   p99.9     max   cycles over 100
+  wake           14.1    30.3    57.1   0
+  send           95.1   220.4   338.7   3876
+  EtherCAT clock error: max 305.8 us, resyncs 0
+largest step in the command: 1.47 um in one cycle (0.15 g is 1.47, 0.25 g is 2.45)
+highest torque: X 23 %, Y 32 %   (the drives stop at 80 %)
+
+JUMPS over 8 um: 0, 0.0 per minute of motion
+  dc resync        0
+  late cycle       0
+  command step     0
+  on time          0
+  late cycles while moving with no jump near them: 3861
+
+program lines/s   moving s   jumps   per minute
+     0 to 10           42       0         0.0
+    10 to 30           36       0         0.0
+    30 to 60           66       0         0.0
+    60 to 100          73       0         0.0
+
+block   start s   moving s   mm/s   lines/s   jumps   per minute
+    1       9.5       20.5     83         0       0          0.0
+    2      31.0       23.0     74        37       0          0.0
+    3      55.0       24.6     69        69       0          0.0
+    4      80.7       21.5     79        53       0          0.0
+    5     103.2       21.5     79        53       0          0.0
+    6     125.7       18.1     42        28       0          0.0
+    7     144.9       18.1     42        28       0          0.0
+    8     164.0       49.1     69        69       0          0.0
+    9     214.2       20.5     83         0       0          0.0

@@ -84,6 +84,71 @@ Questions for the cloud agent:
 Not done: tests 2 and 3, section A and B of the ROADMAP machine tests, and pressing the
 software E-stop switch (its input reads closed, nobody has seen it trip since the cable went back in).
 
+## 1b. Runs 2 to 4: the jumps are late frames, fixed by `sync0Shift`; first jerk-limited run
+
+Same program, same start point (G53 X136.12 Y129.92 Z0), recorder `scripts/jump_capture.py --blocks`.
+Graphs of all of this: https://claude.ai/artifact/CpFAFd8qNYgSh7GQm88j7G (private to Jon).
+
+| Run | Build, planner | `sync0Shift` | Jumps | Highest torque X / Y | Frames over 300 µs late (moving) | Latest frame | Recording |
+|---|---|---|---|---|---|---|---|
+| 1 | old tpnext, `PLANNER_TYPE = 0` | 300000 | 28 | 81 % / 81 % | 74 | 422 µs | `logs/clunk/20270101_214016_old_jumps*` |
+| 2 | same, no status polling | 300000 | 31 | 81 % / 81 % | 68 | 419 µs | `logs/clunk/20270101_215244_old_logger_off_jumps*` |
+| 3 | same | **600000** | none seen | 24 % / 38 % | not recorded | not recorded | only `logs/signals/20270101_221234_jump_test.ngc.*` (100 Hz) |
+| 4 | **new jerk build**, `launch-jerk.sh` defaults (JERK 100000, TOL 0.01) | 600000 | **0** | 23 % / 32 % | 24 | 345 µs | `logs/clunk/20270101_222723_jerk100k_jumps*` |
+
+"Late" here is not the report's "off time". It is how much later than usual the frame left inside
+its cycle: the running sum of `send_ns - wake_ns`, minus its 2 s running median.
+
+**Cause of the jumps (runs 1 and 2).**
+- Every jump follows, by 3 cycles, a frame that left 314 to 422 µs late. The jump is speed × 1 ms:
+  the drive took no new position that cycle and repeated the old one.
+- Frames under about 300 µs late had no effect (several hundred of 200 to 300 µs in each run).
+- 300 µs is `sync0Shift`: the drives take their target that long after the cycle starts.
+- Run 2 was meant to have the signal logger off. It was still on (it re-arms after each program),
+  so "does the logger cause the long cycles" is **still open**. Run 2 did remove my 2 Hz status
+  polling, and that made no difference.
+- In the worst cycle of run 2 the servo thread took 552 µs: motion-command-handler 205,
+  motion-controller 205, lcec.read-all 84, lcec.write-all 81 (each its own maximum, not
+  necessarily the same cycle). Usual total is about 40 µs.
+
+**Fix (`ca9eed9`): `sync0Shift` 300000 → 600000 on all four drives**, marked
+`REVERT: SYNC0 SHIFT` in `ethercat-conf.xml`. `refClockSyncCycles="-1"` (M2R) is untouched.
+`ethercat config -v` shows SYNC0 shift 600000 on all four. First enable was staged by Jon: no hum,
+jog and home normal.
+- Run 3: Jon heard no clunk ("sounds clean"). LinuxCNC was closed before the 7-minute recorder
+  finished, so there is no per-cycle recording. The 100 Hz signal log has no sample of drive
+  following error over 8 µm (run 2's log has 101) and torque never passed 38 %.
+- Run 4 is the per-cycle proof: 24 frames left more than 300 µs late while moving, the latest
+  345 µs, and none was followed by a jump (worst following-error step 1.4 µm).
+- What this costs: every position takes effect 0.3 ms later, the same on all axes.
+- What it does not fix: the long cycles themselves. A frame more than about 600 µs late would
+  still be missed. Run 4 worst: servo thread 457 µs, motion-command-handler 154,
+  motion-controller 129.
+
+**Run 4, jerk limiting.** Jon ran `sudo make setuid` on `~/src/linuxcnc-tpnext-jerk`; first time
+this build moved the machine. Started with `launch-jerk.sh` (4th axis bypass picked up:
+`ethercat_mill_jerk_no4th.ini`).
+- Commanded jerk, per axis, third difference of the 1 ms position command: peak 526,780 mm/s³
+  on the old planner (99.9th percentile 370,143), peak 100,760 on the new one (99.9th 95,929).
+  The limit was 100,000.
+- Peak commanded acceleration is the same (1456 and 1469 mm/s², 0.15 g).
+- Cost, average speed per block:
+
+  | Block | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+  |---|---|---|---|---|---|---|---|---|---|
+  | Old planner (mm/s) | 83 | 83 | 83 | 83 | 83 | 42 | 42 | 134 | 83 |
+  | Jerk limited (mm/s) | 83 | 74 | 69 | 79 | 79 | 42 | 42 | 69 | 83 |
+
+  Block 8 took 49.1 s instead of 25.3 s. Arcs (1, 9) and the slow blocks (6, 7) are unchanged.
+- Runs 1 and 4 differ in two things (deadline and planner), so run 4's zero jumps belong to the
+  deadline, and its lower jerk to the planner.
+
+**Not done yet.**
+- A per-cycle recording of the old planner with 600000 (run 3 again, LinuxCNC left open).
+- A run with LOG NEXT PROGRAM really off.
+- Why some cycles take ten times the usual time.
+- Jon has not yet pressed the software E-stop switch since the A cable went back in.
+
 ## 2. Pull and merge
 
 - `86c85be` -> merge `93eb1e9` (brings `4876020`, and the 2026-12-31 safety fixes from `d50067e`
@@ -119,7 +184,7 @@ and never recorded; the fixes are in the scripts now.
   library without `LD_LIBRARY_PATH`. `02544a4` makes the script stop if rtapi_app would miss one.
 - Worth adding: a preflight that test-compiles `<tcl.h>` and test-links `-ltirpc -lXmu` before
   the long build. `~/src/linuxcnc-tpnext-build-env.sh` on the PC is what the old build was made with.
-- **`sudo make setuid` is not done yet** on the new build, so `launch-jerk.sh` refuses to start.
+- `sudo make setuid` was done on the new build later the same day (section 1b, run 4).
 - `scripts/install-smoothing.sh`: `cmdsmooth.so` installed in both builds. Nothing loads it yet.
 - Old build `~/src/linuxcnc-tpnext`: `grandixximo/linuxcnc` at `491ecb4e7b`, no tracked changes.
   Untracked: `ENABLE_HARDWARE_ACCESS.sh`, `include/`, `share/linuxcnc-ethercat/`, `src/include`
