@@ -1,0 +1,49 @@
+215.9 s recorded, 184.3 s moving, cycle 1000.8 us
+off time (us)     p99   p99.9     max   cycles over 100
+  wake           19.3    33.3    59.7   0
+  send          150.3   250.0   419.2   3653
+  EtherCAT clock error: max 391.3 us, resyncs 0
+largest step in the command: 1.46 um in one cycle (0.15 g is 1.47, 0.25 g is 2.45)
+highest torque: X 81 %, Y 81 %   (the drives stop at 80 %)
+
+JUMPS over 8 um: 28, 9.1 per minute of motion
+  dc resync        0
+  late cycle      28   median 114 um, 0.9 ms of travel, 17 after a repeated reading
+  command step     0
+  on time          0
+  late cycles while moving with no jump near them: 3557
+
+program lines/s   moving s   jumps   per minute
+     0 to 10           42       1         1.4
+    10 to 30           37       2         3.2
+    30 to 60           61       2         2.0
+    60 to 100          20       4        12.1
+   100 to 150          25      19        45.6
+
+block   start s   moving s   mm/s   lines/s   jumps   per minute
+    1      20.3       20.5     83         0       0          0.0
+    2      41.8       20.4     83        41       0          0.0
+    3      63.2       20.4     83        83       4         11.7
+    4      84.6       20.4     83        55       1          2.9
+    5     106.1       20.4     83        55       1          2.9
+    6     127.5       18.1     42        28       2          6.6
+    7     146.7       18.1     42        28       1          3.3
+    8     165.8       25.3    134       133      19         45.0
+    9     192.1       20.5     83         0       0          0.0
+
+largest jumps:   time s    axis   um   mm/s   off time us   step um   line   box
+               172.521      X   129    130         295       0.82   18175   late cycle
+               166.216      X   128    131         387       0.82   17330   late cycle
+               173.871      X   128    131         401       0.78   18356   late cycle
+               166.591      Y   127    131         355       0.83   17380   late cycle
+               167.192      Y   127    131         365       0.81   17461   late cycle
+               175.974      X   127    131         419       0.81   18638   late cycle
+               169.068      X   126    132         373       0.84   17712   late cycle
+               166.966      X   125    132         346       0.84   17430   late cycle
+               172.071      Y   124    133         397       0.83   18115   late cycle
+               170.645      Y   119    135         361       0.84   17924   late cycle
+               166.666      Y   118    137         394       0.88   17390   late cycle
+               167.717      X   117    137         344       0.89   17531   late cycle
+               166.068      X   115    137         193       0.83   17311   late cycle
+               176.499      Y   115    139         399       0.98   18708   late cycle
+               167.117      Y   114    137         359       0.97   17451   late cycle
