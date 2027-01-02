@@ -386,3 +386,40 @@ machine-specific fixes. Re-apply them if you merge in a newer Probe Basic:
 4. If you take new macros, re-apply the local fixes.
 5. If `linuxcnc.var` got reset, re-teach the setter position (`#5181–#5183`)
    and spindle zero (`#3010`).
+
+## Screen load
+
+**Why:** while the machine moves, Probe Basic reads the status every 75 ms and redraws positions,
+backplot and G-code view. In the recordings of 2027-01-01 the EtherCAT frame leaves 0.1 to 0.4 ms
+late at exactly those moments (`logs/jobs/20270101_mill_session`, section 1c). `sync0Shift` 600000
+keeps that harmless; this makes it rarer and shorter.
+
+`probe_basic/screen_load/`, started by `user_tabs/shop_hub` (`REVERT: SCREEN LOAD`). Settings in
+`[DISPLAY]`, read when Probe Basic starts. As shipped nothing changes.
+
+| Setting | As shipped | Lighter | What you notice |
+|---|---|---|---|
+| `BACKPLOT_SMOOTHING` | 1 | 0 | Jagged lines in the 3D view |
+| `FPS` (Probe Basic's own) | not set, 30 | 2 | The tool in the 3D view moves in steps |
+| `GCODE_FOLLOW_MS` | 0 | 500 | The highlighted line jumps twice a second |
+| `SCREEN_REFRESH_MS` | 75 | 200 | Everything updates 5 times a second, positions too |
+
+**The test** (about 10 minutes, air only, no spindle), on the launcher the jump tests used:
+
+1. `python3 scripts/jump_test_gcode.py` if `jump_test.ngc` is not in `nc_files` yet.
+2. In `ethercat_mill.ini` set `SCREEN_TEST = 1`. Never edit `ethercat_mill_no4th.ini` or another copy:
+   every launcher writes them again from `ethercat_mill.ini`, with these settings in them.
+3. Close LinuxCNC if it started by itself, then `./launch-tpnext.sh`. Home, Z up, 60 mm free in X and 30 each way in Y. Hand on the E-stop.
+4. Second terminal: `source ~/src/linuxcnc-tpnext/scripts/rip-environment`, then
+   `python3 scripts/jump_capture.py --blocks --tag screen`. Start it before the program.
+5. Run `jump_test.ngc` to the end (3.5 minutes), wait 5 seconds, then Ctrl+C. Every 4 seconds
+   another part of the screen freezes. That is the test. Positions, E-stop and buttons stay live.
+6. `python3 scripts/screen_report.py` says if it is the screen and which settings to use.
+7. Put those in `ethercat_mill.ini`, `SCREEN_TEST = 0`, restart with `./launch-tpnext.sh`, and record
+   `jump_test.ngc` once more with `--tag screenfix`. Fewer and smaller late sends in its report: keep them.
+
+For jerk limiting use `./launch-jerk.sh` and `~/src/linuxcnc-tpnext-jerk` in the same steps. The settings
+work with every launcher.
+
+It only acts while a program named `jump_test*` runs. **Undo:** the values as shipped, or delete the
+`REVERT: SCREEN LOAD` blocks.

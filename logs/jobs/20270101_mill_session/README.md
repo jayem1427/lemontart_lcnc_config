@@ -153,7 +153,14 @@ this build moved the machine. Started with `launch-jerk.sh` (4th axis bypass pic
 - Why some cycles take ten times the usual time.
 - Jon has not yet pressed the software E-stop switch since the A cable went back in.
 
-## 1c. The long cycles: one every 75 servo cycles, only while moving (cause not found)
+## 1c. The long cycles: one every 75 servo cycles, only while moving (cause: Probe Basic's redraw)
+
+> **Added later by the cloud agent.** It is Probe Basic's 75 ms screen refresh. The step below that
+> ruled out a user-space timer is wrong: 1000.8 us is the *median* wake time, and the clock correction
+> flips each cycle between about 999.2 and 1001.0 us. Matched against the signal log's clock the
+> cycle is 999.991 us, so 75 ms is 75.001 cycles. The signal logger runs on the screen thread, and its
+> samples show that thread stuck for about 7 to 17 ms at each late frame (run 1: 83 % of 970 stalls have a
+> late frame within 6 ms, 0 % half a period away). Test and settings: docs/PROBE_BASIC_UI.md, "Screen load".
 
 Worked out from the four per-cycle recordings after the runs. Nothing was changed for this.
 Every cycle more than 100 µs late, all four runs: `logs/clunk/20270101_long_cycles.csv.gz`

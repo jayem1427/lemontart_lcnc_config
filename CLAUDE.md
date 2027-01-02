@@ -354,6 +354,9 @@ their own machine: plain language, short sections, real values from the config.
     `scripts/fast_boot/test_fast_boot.py` (dry runs only).
   - **Home prompt** (`probe_basic/home_prompt/`, `[DISPLAY] HOME_PROMPT`, `REVERT: HOME PROMPT` in
     `shop_hub.py`): YES/NO dialog when the machine is switched on unhomed; YES = Probe Basic's REF ALL.
+- **Screen load** (`probe_basic/screen_load/`, `REVERT: SCREEN LOAD`, 2027-01-01): Probe Basic's 75 ms
+  redraw is what makes every 75th servo cycle long while moving. Settings in `[DISPLAY]`, as shipped they
+  change nothing. Not yet run on the machine: steps in `docs/PROBE_BASIC_UI.md`, "Screen load".
 - **Session 2026-12-17 (state left on the machine):**
   - **A part is still clamped in the H67 vise.** `OP1 pocket side.ngc` was stopped at line 6187
     (OP1-2 Outside rough, T3, tip at G54 Z0.5) after chip welding: not enough MQL at

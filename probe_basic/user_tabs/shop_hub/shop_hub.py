@@ -111,6 +111,22 @@ class UserTab(QWidget):
         # START REVERT: PARK AFTER HOME (issue #83) - probe_basic/park_after_home/
         QTimer.singleShot(0, self._start_park_after_home)
         # END REVERT: PARK AFTER HOME
+        # START REVERT: SCREEN LOAD (2027-01-01) - lighter redraw and its test, probe_basic/screen_load/
+        QTimer.singleShot(3000, self._start_screen_load)
+        # END REVERT: SCREEN LOAD
+
+    # START REVERT: SCREEN LOAD (2027-01-01)
+    def _start_screen_load(self):
+        """Load probe_basic/screen_load/screen_load.py. Does nothing with the settings as shipped."""
+        try:
+            path = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir, "screen_load", "screen_load.py"))
+            spec = importlib.util.spec_from_file_location("screen_load", path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            self._screen_load = mod.install(self)
+        except Exception as exc:
+            LOG.warning("SCREEN LOAD: not started: %s", exc)
+    # END REVERT: SCREEN LOAD
 
     # START REVERT: HOME PROMPT (2026-12-27)
     def _start_home_prompt(self):
