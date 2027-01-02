@@ -5,9 +5,11 @@ switching it on and off. The motion is softer on the frame. It is **off** when
 you start with `launch-tpnext.sh`. `launch-jerk.sh` starts the mill with it
 **on**, on a newer build of the same planner (tpnext).
 
-**State (2027-01-01): simulation only. Nothing on this page has run on the
-machine yet.** The numbers below come from a simulated machine with this mill's
-limits (0.15 g) and its real posted files.
+**State (2027-01-01): it runs on the machine, in the air, and does what the
+simulation said. That it shakes the frame less is not shown yet.** See
+[What the mill has shown](#what-the-mill-has-shown). Not run yet: `CHAIN`, the vibration filter,
+`ACC_XY`, a cut with the new build. Numbers below come from a simulated machine with this mill's
+limits (0.15 g) and its real posted files unless they say otherwise.
 
 | Start with | Build | Jerk limiting | Corner tolerance |
 |------------|-------|---------------|------------------|
@@ -22,6 +24,22 @@ to be undone. Both use the same tool table, offsets and macros.
 Going to the machine? Start at [Next mill session](#next-mill-session): the tests
 in order, and what each answer decides.
 
+## What the mill has shown
+
+`jump_test.ngc`, 2027-01-01, in the air ([session](../logs/jobs/20270101_mill_session/README.md)):
+
+- **The simulation can be trusted for time, speed and jerk of the command.** All 18 block times of the two
+  builds agree with the mill to 0.1 s, the speed swings inside block 8 to 0.1 mm/s, the highest jerk to 1 %.
+- **Jerk is held:** 100 760 mm/s³ at most, against 526 780 on the old planner. An older recording shows the
+  old planner's own jerk limiting held too: 32 000 with the limit at 30 000 (2026-11-28, and the Nov 25 cuts ran on it).
+- **The motors do not notice a difference on round paths.** Same speed, old planner or jerk limited: torque
+  ripple 3.3 to 3.7 % in X and 2.1 to 2.6 % in Y either way. That program never asked for hard corners, so it cannot show
+  the benefit. Only the starts of the line blocks changed: highest Y following error 5.8 µm instead of 6.9.
+  `scripts/jerk_starts_ab.py` compares all starts and stops of two `*_jumps.npz` recordings at 1 kHz.
+- **Short lines cost speed, by a rule:** on a curve of radius R cut into lines of length L,
+  the planner without `CHAIN` reaches `(jerk x L x R / 9.1)^(1/3)` mm/s. 1 mm lines on R30: 69 mm/s, whatever
+  F says. The speed also swings by about 12 % along every line. Arcs (G2/G3) cost nothing.
+
 ## The gaps to an industrial control
 
 Jerk control is there for two things in a part: no ripples after corners, and no time lost on the
@@ -33,8 +51,8 @@ way. The gaps, by what they would do for a part (2027-01-01):
 | 2 | **A filter after the planner** that keeps the frame from ringing (Heidenhain, Siemens, Fanuc, [Beckhoff](https://infosys.beckhoff.com/content/1033/tf5200_axis_filter/224262539.html)) | Built, roughing and finishing versions: [Vibration filter](#vibration-filter) | Mill tests 6b and 8b |
 | 3 | **Short CAM lines run as one curve** ([Cycle 32](https://www.heidenhain.us/addl-materials/enews-pro/pdf/KLARTEXT_61_Cycle_32.pdf), CYCLE832) | Built: [Short-line smoothing](#short-line-smoothing). The OP1-4 recess goes from 109 to 84 s | Mill test 7b |
 | 4 | **Tolerance per operation** | Built: `M203` and `G64 P… Q0` from the post | Mill test 8 |
-| 5 | **Friction and reversal correction** in the drive, for round circles | Not looked at on the machine. Our drives may have it | `scripts/read_drive_filters.sh`, then a cut D20 circle. Lumps at the four axis reversals mean it is worth doing |
-| 6 | **Positions arrive on time, every millisecond** | Jumps of 14 to 55 µm in dense code, cause unknown | Mill tests 1, 2 and 5 |
+| 5 | **Friction and reversal correction** in the drive, for round circles | Measured at the motors on the 60 mm circle at F5000: 1.8 µm in X and 4.5 µm in Y at the reversals, gone in about 40 ms. Play in screws or nuts does not show there. Our drives may have it | `scripts/read_drive_filters.sh`, then a cut D20 circle. Lumps at the four axis reversals mean it is worth doing |
+| 6 | **Positions arrive on time, every millisecond** | Solved 2027-01-01: frames more than 0.3 ms late were missed by the drives. `sync0Shift` 600000, 0 jumps since | Keep an eye on frames over 0.6 ms late |
 | 7 | **Correction of frame flex** ([Heidenhain CTC](https://www.heidenhain.us/wp-content/uploads/2022/08/DynamicPrecision.pdf), they claim up to 80 % less error) | Tried in simulation, dropped | Only with an accelerometer and a measured frame |
 | 8 | **Screw and squareness maps** | LinuxCNC can correct screws (`COMP_FILE`), not used | Only if a 100 mm part measures wrong the same way each time |
 
@@ -176,10 +194,9 @@ torque against speed and acceleration during fast moves):
 | Per 0.1 g | about 4 % | about 7 % | 2 to 4 %, poor fit |
 | Friction at full rapid | 20 to 25 % | about 35 % | 42 % going up, 18 % going down |
 | Full rapid at 0.25 g | about 35 % | about 50 % | not planned |
-| Highest seen at 0.15 g | 81 % (see [command jumps](#command-jumps)) | 67 % (same) | 64 and 81 %, in rapids |
+| Highest seen at 0.15 g | 81 % (see [command jumps](#command-jumps)) | 67 % (same) | 64 %. The 81 % was a command jump |
 
-Z already touches its limit in rapids, so it has no room for more.
-X and Y do.
+Z peaks at 64 % in rapids, 16 points under its limit. X and Y have more room.
 
 **What it does to cutting time** (simulated: parts of the top adaptive, face finish,
 recess and counterbores, together; jerk limiting off takes 95 s):
@@ -411,7 +428,11 @@ What is known (all logs, checked 2027-01-01):
 
 - The logger takes one sample per 10 ms, so the real number is higher.
 
-What is **not** known is the cause. This page used to blame the old planner for
+**Cause found on 2027-01-01:** the PC sent a frame more than 0.3 ms late, the drives missed it and repeated the
+last position for 1 ms. The size is the speed times 1 ms. With `sync0Shift` 600000 there were none in two recorded
+runs ([session](../logs/jobs/20270101_mill_session/README.md)). What was thought before that:
+
+The cause was not known then. This page used to blame the old planner for
 running over its cycle. That did not hold up: rebuilt from October sources, it
 never took longer than 0.54 ms of its 1 ms cycle in simulation (0.27 with jerk
 limiting off, as on Dec 28), its commands had no steps, and the new build was no

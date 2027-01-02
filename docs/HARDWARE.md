@@ -68,7 +68,7 @@ The config that goes with it is [`ethercat-conf.xml`](../ethercat-conf.xml).
 | Following error | The drive enforces `0x6065` (counts) and `0x6066` (ms): Er47.0, EtherCAT error code `0x8611`. Read the last error with `ethercat upload -p N -t uint16 0x603F 0` |
 | SDO writes persist | C13.10 (`0x2013:11`) = 1 on all four: **every SDO write is stored in EEPROM**. A "temporary" write is permanent unless you write the old value back |
 | Start-up SDOs | lcec writes them on every start, so loop gains (C00/C01) there overwrite your tuning each launch. Only mode, fault windows, input functions and the speed observer (`0x2001:11 = 3`) belong there |
-| Feedback PDOs | `0x6064` position and `0x60F4` following error update every cycle. `0x606C` velocity and `0x6077` torque **stair-step** (held 17–36 ms at a 1 ms cycle): fine for display, not for per-cycle analysis |
+| Feedback PDOs | `0x6064` position, `0x60F4` following error and `0x6077` torque update every cycle (torque: new value in 98 to 99 % of cycles, 1 kHz recordings of 2027-01-01). `0x606C` velocity comes in steps of 10 mm/min; it changes in over 90 % of 10 ms samples in every log since 2026-11-25. Older notes said both are held for 17 to 36 ms |
 | SDO types | The drive doesn't describe its object types, so `ethercat upload/download` needs `-t` |
 | Bus health counters | C13.04 `0x2013:05` sync loss, C13.09 `0x2013:0A` invalid frames, C13.12 `0x2013:13` IRQ loss (all read only) |
 | Not reachable | Drive-internal inertia identification (C07 / F30) isn't available over EtherCAT on this firmware |
