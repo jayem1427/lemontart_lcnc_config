@@ -153,6 +153,50 @@ this build moved the machine. Started with `launch-jerk.sh` (4th axis bypass pic
 - Why some cycles take ten times the usual time.
 - Jon has not yet pressed the software E-stop switch since the A cable went back in.
 
+## 1c. The long cycles: one every 75 servo cycles, only while moving (cause not found)
+
+Worked out from the four per-cycle recordings after the runs. Nothing was changed for this.
+Every cycle more than 100 µs late, all four runs: `logs/clunk/20270101_long_cycles.csv.gz`
+(columns: run, cycle, t_s, late_us, wake_off_us, speed_mm_s, line, line_changed_within_3_cycles,
+moving). The full recordings (`*_jumps.npz`) stay on the mill PC (git-ignored, 7 MB each).
+
+**What the data says.**
+- **It is not the operating system.** The thread wakes on time (worst 52 to 60 µs off in every
+  run). The frame is sent late because the servo cycle itself ran long.
+- **Only while moving.** Late frames over 200 µs: run 1 734 moving / 1 idle, run 2 740 / 0,
+  run 3 513 / 0, run 4 580 / 0. Runs 2 to 4 each include more than 200 s of idle, machine on.
+- **Exactly periodic: every 75th servo cycle.** Every late frame over 200 µs sits at the same
+  cycle count modulo 75 (peak at 35 in run 1, 71 in run 3, 22 in run 4, plus or minus 2; the
+  offset differs per LinuxCNC start). Gaps between events are 75, 150, 225, 300 ms.
+- **At that phase, a long cycle is the normal case.** While moving, the cycle at that phase is
+  more than 100 µs late 61 to 78 % of the time (median 117 to 165 µs late). All other phases:
+  1.5 %. While idle the same phase has median 0.
+- Because it is locked to the servo cycle count for 7 minutes, it is counted in the realtime
+  thread (a user-space timer would drift against the 1000.8 µs cycle).
+- **Both builds have it** (old tpnext runs 1 to 3, new jerk build run 4), planner type 0 and 1.
+- It grows with program lines per second, but arcs have it too. Run 3, events over 200 µs per
+  second: arcs 0.7 and 1.4; 28 lines/s 2.0 and 3.1; 41 to 83 lines/s 2.2 to 3.3; 133 lines/s 6.2.
+- Per-function worst times (`.tmax`, not per cycle): motion-command-handler about 200 µs and
+  motion-controller about 200 µs in the old build, lcec.read-all and write-all about 80 and 70.
+  Usual whole thread: 40 µs.
+
+**Not known.** Which function takes the time in that cycle. The recorder has only the wake and
+send times, not a time per function. Nothing in this config is set to 75 ms or 75 cycles
+(searched the INI, HAL files and scripts).
+
+**What would find it** (all motion-only, no cutting; block 8 of `jump_test.ngc` alone is enough):
+1. Record each function's `.time` pin per cycle (`motion-command-handler.time`,
+   `motion-controller.time`, `lcec.read-all.time`, `lcec.write-all.time`, and the rest of the
+   servo thread) on the `sampler.1` channel of CYCLE TIMING CAPTURE. That names the function.
+2. Then look in that function's source for a divider of 75, or for work that runs once per N
+   cycles while a move is active (both source trees are on the PC: `~/src/linuxcnc-tpnext`,
+   `~/src/linuxcnc-tpnext-jerk`).
+3. Cheap checks on the way: the same run with LOG NEXT PROGRAM really off; with Probe Basic's
+   status polling as the only client; on stock 2.9.8 (`launch.sh`) to see if tpnext brings it.
+
+PC, for reference: i5-6500T, 4 cores, no hyperthreading, `isolcpus=3 intel_idle.max_cstate=0
+processor.max_cstate=0`, governor performance, servo thread FIFO 98 on CPU 3, `ec_e1000e`.
+
 ## 2. Pull and merge
 
 - `86c85be` -> merge `93eb1e9` (brings `4876020`, and the 2026-12-31 safety fixes from `d50067e`
