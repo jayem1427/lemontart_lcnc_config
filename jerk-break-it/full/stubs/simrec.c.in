@@ -1,0 +1,52 @@
+/* Recorder, one row per servo cycle, and a log of every motion command exactly as task wrote it. Simulation only.
+   file=  rows of COLS doubles (mmap), cmds= raw emcmot_command_t log: {cycle, flags(before/after handler), struct} */
+#include <rtapi.h>
+#include <rtapi_app.h>
+#include <hal.h>
+#include <sys/mman.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <string.h>
+#include "@@T@@/src/emc/motion/motion.h"
+#include "@@T@@/src/emc/motion/motion_struct.h"
+MODULE_LICENSE("GPL");
+#define COLS 36
+#define NB 16
+static char *file; RTAPI_MP_STRING(file,"out file");
+static char *cmds; RTAPI_MP_STRING(cmds,"commands file");
+static int rows=1200000; RTAPI_MP_INT(rows,"max rows");
+static int maxcmds=300000; RTAPI_MP_INT(maxcmds,"max commands");
+typedef struct { hal_real_t o[4], m[3], spd, spdin; hal_bool_t b[NB]; hal_sint_t line,n,lost; hal_real_t tol; hal_sint_t depth; } d_t;
+typedef struct { rtapi_s64 cyc; rtapi_s64 post; emcmot_command_t c; } log_t;
+static d_t*D; static int id,shm; static double*M; static char*L; static rtapi_s64 n,nc,cyc; static emcmot_struct_t*S; static int last;
+static void cap(int post){ int num=S->command.commandNum; if(num==last)return;
+  if(num!=last+1 && last) hal_set_sint(D->lost,hal_get_sint(D->lost)+1);
+  last=num; if(nc>=maxcmds)return; log_t*l=(log_t*)(L+64)+nc; l->cyc=cyc; l->post=post; memcpy(&l->c,&S->command,sizeof(emcmot_command_t)); nc++; ((rtapi_s64*)L)[0]=nc; }
+static void pre(void*a,long p){(void)a;(void)p;cyc++;cap(0);} static void post(void*a,long p){(void)a;(void)p;cap(1);}
+static void f(void*a,long p){(void)a;(void)p; if(n>=rows)return;
+  double*w=M+8+n*COLS; emcmot_status_t*T=&S->status; TP_STRUCT*tp=&S->internal.coord_tp;
+  w[0]=(double)rtapi_get_time();
+  for(int i=0;i<4;i++)w[1+i]=T->joint_status[i].pos_cmd;
+  for(int i=0;i<4;i++)w[5+i]=hal_get_real(D->o[i]);          /* what the drive gets, before scaling */
+  w[9]=T->carte_pos_cmd.tran.x; w[10]=T->carte_pos_cmd.tran.y; w[11]=T->carte_pos_cmd.tran.z; w[12]=T->carte_pos_cmd.a;
+  w[13]=T->current_vel; w[14]=T->requested_vel; w[15]=tp->tolerance; w[16]=tp->termCond; w[17]=T->depth; w[18]=T->id;
+  w[19]=T->planner_type; w[20]=T->distance_to_go; w[21]=hal_get_real(D->spd); w[22]=hal_get_real(D->spdin);
+  unsigned b=0; for(int i=0;i<NB;i++) b|=(hal_get_bool(D->b[i])?1u:0u)<<i; w[23]=b;
+  w[24]=hal_get_sint(D->line); w[25]=T->motionType; w[26]=T->net_feed_scale; w[27]=T->motion_state; w[28]=cyc; w[29]=T->motionFlag;
+  w[30]=T->tool_offset.tran.z; w[31]=T->paused; w[32]=nc; for(int i=0;i<3;i++)w[33+i]=hal_get_real(D->m[i]);  /* joint.N.motor-pos-cmd */
+  n++; M[0]=n; hal_set_sint(D->n,n); hal_set_real(D->tol,tp->tolerance); hal_set_sint(D->depth,T->depth);}
+#define C(x) do{int r=(x); if(r){rtapi_print_msg(RTAPI_MSG_ERR,"simrec line %d\n",__LINE__);return -1;}}while(0)
+static void*mapf(char*fn,long sz){int fd=open(fn,O_RDWR|O_CREAT|O_TRUNC,0644); if(fd<0)return 0; if(ftruncate(fd,sz))return 0; void*m=mmap(0,sz,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0); close(fd); return m==MAP_FAILED?0:m;}
+int rtapi_app_main(void){ id=hal_init("simrec"); if(id<0)return id;
+ M=mapf(file,(8+(long)rows*COLS)*8); L=mapf(cmds,64+(long)maxcmds*sizeof(log_t)); if(!M||!L){rtapi_print_msg(RTAPI_MSG_ERR,"simrec: files\n");return -1;}
+ M[1]=COLS; ((rtapi_s64*)L)[1]=sizeof(log_t);
+ shm=rtapi_shmem_new(DEFAULT_SHMEM_KEY,id,sizeof(emcmot_struct_t)); if(shm<0)return -1; C(rtapi_shmem_getptr(shm,(void**)&S)); last=S->command.commandNum;
+ D=hal_malloc(sizeof(*D));
+ for(int i=0;i<4;i++)C(hal_pin_new_real(id,HAL_IN,&D->o[i],0,"simrec.out-%d",i));
+ for(int i=0;i<3;i++)C(hal_pin_new_real(id,HAL_IN,&D->m[i],0,"simrec.motor-%d",i));
+ C(hal_pin_new_real(id,HAL_IN,&D->spd,0,"simrec.spindle-cmd")); C(hal_pin_new_real(id,HAL_IN,&D->spdin,0,"simrec.spindle-fb"));
+ for(int i=0;i<NB;i++)C(hal_pin_new_bool(id,HAL_IN,&D->b[i],0,"simrec.b-%02d",i));
+ C(hal_pin_new_sint(id,HAL_IN,&D->line,0,"simrec.line")); C(hal_pin_new_sint(id,HAL_OUT,&D->n,0,"simrec.n")); C(hal_pin_new_sint(id,HAL_OUT,&D->lost,0,"simrec.lost"));
+ C(hal_pin_new_real(id,HAL_OUT,&D->tol,0,"simrec.tolerance")); C(hal_pin_new_sint(id,HAL_OUT,&D->depth,0,"simrec.depth"));
+ C(hal_export_funct("simrec.write",f,0,1,id)); C(hal_export_funct("simrec.pre",pre,0,1,id)); C(hal_export_funct("simrec.post",post,0,1,id)); hal_ready(id); return 0;}
+void rtapi_app_exit(void){rtapi_shmem_delete(shm,id);hal_exit(id);}

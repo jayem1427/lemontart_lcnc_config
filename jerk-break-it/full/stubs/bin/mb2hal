@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+# stand-in for mb2hal: VFD that ramps to its frequency (10000 rpm in 1 s), and the injector
+import hal,time,sys
+mj='microject' in sys.argv[-1]
+if mj:
+    c=hal.component("microject")
+    for n,t in (("coolant_period.00.float",hal.HAL_FLOAT),("coolant_pulse.00.float",hal.HAL_FLOAT),("coolant_run.00.bit",hal.HAL_BIT)): c.newpin(n,t,hal.HAL_IN)
+    c.ready()
+    while 1: time.sleep(1)
+c=hal.component("mb2hal")
+c.newpin("freq_set.00.float",hal.HAL_FLOAT,hal.HAL_IN); c.newpin("vfd_ctrl.00.float",hal.HAL_FLOAT,hal.HAL_IN)
+c.newpin("freq_fb.00.float",hal.HAL_FLOAT,hal.HAL_OUT); c.newpin("freq_fb.02.float",hal.HAL_FLOAT,hal.HAL_OUT)
+c.newpin("freq_fb.num_errors",hal.HAL_U32,hal.HAL_OUT); c.newpin("vfd_fault.00.float",hal.HAL_FLOAT,hal.HAL_OUT)
+import os
+if os.environ.get("SIM_VFDFAULT"): c["vfd_fault.00.float"]=92.0   # the VFD shows a fault while LinuxCNC starts (t_vfd.py)
+c.ready(); f=0.0; t0=time.time()
+while 1:
+    time.sleep(.02)
+    if os.path.exists("/tmp/vfd_clear"): c["vfd_fault.00.float"]=0.0
+    want=c["freq_set.00.float"] if int(c["vfd_ctrl.00.float"]) in (3,5) else 0.0
+    f+=max(-33.3,min(33.3,want-f)); c["freq_fb.00.float"]=f

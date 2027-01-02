@@ -1,0 +1,7 @@
+#!/usr/bin/env python3
+# stand-in for Probe Basic ([DISPLAY]DISPLAY): makes the qtpyvcp pins, loads the real postgui HAL file,
+# starts the recorder and then runs the test script given in SIM_SCRIPT with a `linuxcnc` connection.
+import sys,os,traceback
+sys.path.insert(0,"@W@/full")
+import simlib
+simlib.display_main(sys.argv)

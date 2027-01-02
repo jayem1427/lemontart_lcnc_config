@@ -1,0 +1,234 @@
+diff --git a/src/emc/motion/axis.c b/src/emc/motion/axis.c
+index 4b4a78828..101de740a 100644
+--- a/src/emc/motion/axis.c
++++ b/src/emc/motion/axis.c
+@@ -428,6 +428,16 @@ bool axis_jog_is_active(void)
+     return 0;
+ }
+ 
++// Whether any teleop planner still moves, the ramp down after a jog stop too
++bool axis_jog_is_moving(void)
++{
++    int n;
++    for (n = 0; n < EMCMOT_MAX_AXIS; n++) {
++        if (axis_array[n].teleop_tp.active || axis_array[n].teleop_tp.curr_vel != 0.0) { return 1; }
++    }
++    return 0;
++}
++
+ void axis_handle_jogwheels(bool motion_teleop_flag, bool motion_enable_flag, bool homing_is_active)
+ {
+     int axis_num;
+diff --git a/src/emc/motion/axis.h b/src/emc/motion/axis.h
+index 7ee65a1e0..400049398 100644
+--- a/src/emc/motion/axis.h
++++ b/src/emc/motion/axis.h
+@@ -22,6 +22,7 @@ void axis_jog_incr(int axis_num, double offset, double vel, long servo_period);
+ bool axis_jog_abort_all(bool immediate);
+ bool axis_jog_abort(int axis_num, bool immediate);
+ bool axis_jog_is_active(void);
++bool axis_jog_is_moving(void);
+ 
+ void axis_output_to_hal(double *pcmd_p[]);
+ 
+diff --git a/src/emc/motion/command.c b/src/emc/motion/command.c
+index b31605586..9277e4871 100644
+--- a/src/emc/motion/command.c
++++ b/src/emc/motion/command.c
+@@ -565,6 +565,11 @@ void emcmotCommandHandler_locked(void *arg, long servo_period)
+                }
+                abort = 1;
+            }
++           if (GET_MOTION_COORD_FLAG()) {
++               /* it would move nothing and leave jog-is-active set */
++               emsg = "Mode is COORD, cannot jog";
++               abort = 1;
++           }
+            if (!GET_MOTION_TELEOP_FLAG() && joint_num < 0) {
+                emsg = "command.com !teleop: unexpected negative joint_num";
+                if (emcmotCommand->axis >= 0) {
+@@ -741,6 +746,8 @@ void emcmotCommandHandler_locked(void *arg, long servo_period)
+ 	       controller cycle */
+ 
+ 	    rtapi_print_msg(RTAPI_MSG_DBG, "COORD");
++	    /* a world jog ramps down first, the switch waits for it */
++	    axis_jog_abort_all(0);
+ 	    emcmotInternal->coordinating = 1;
+ 	    emcmotInternal->teleoperating = 0;
+ 	    if (emcmotConfig->kinType != KINEMATICS_IDENTITY) {
+@@ -935,7 +942,8 @@ void emcmotCommandHandler_locked(void *arg, long servo_period)
+ 	    rtapi_print_msg(RTAPI_MSG_DBG, "JOG_CONT %d", joint_num);
+ 	    if (!GET_MOTION_ENABLE_FLAG()) {
+ 		reportError(_("Can't jog joint when not enabled."));
+-		SET_JOINT_ERROR_FLAG(joint, 1);
++		/* a world jog has no joint */
++		if (joint != 0) { SET_JOINT_ERROR_FLAG(joint, 1); }
+ 		break;
+ 	    }
+             // cannot jog if jog-inhibit is TRUE
+@@ -945,7 +953,8 @@ void emcmotCommandHandler_locked(void *arg, long servo_period)
+             }
+ 	    if ( get_homing_is_active() ) {
+ 		reportError(_("Can't jog any joints while homing."));
+-		SET_JOINT_ERROR_FLAG(joint, 1);
++		/* a world jog has no joint */
++		if (joint != 0) { SET_JOINT_ERROR_FLAG(joint, 1); }
+ 		break;
+ 	    }
+             if (!GET_MOTION_TELEOP_FLAG()) {
+@@ -1002,7 +1011,8 @@ void emcmotCommandHandler_locked(void *arg, long servo_period)
+ 	    rtapi_print_msg(RTAPI_MSG_DBG, "JOG_INCR %d", joint_num);
+ 	    if (!GET_MOTION_ENABLE_FLAG()) {
+ 		reportError(_("Can't jog joint when not enabled."));
+-		SET_JOINT_ERROR_FLAG(joint, 1);
++		/* a world jog has no joint */
++		if (joint != 0) { SET_JOINT_ERROR_FLAG(joint, 1); }
+ 		break;
+ 	    }
+             // cannot jog if jog-inhibit is TRUE
+@@ -1012,7 +1022,8 @@ void emcmotCommandHandler_locked(void *arg, long servo_period)
+             }
+ 	    if ( get_homing_is_active() ) {
+ 		reportError(_("Can't jog any joint while homing."));
+-		SET_JOINT_ERROR_FLAG(joint, 1);
++		/* a world jog has no joint */
++		if (joint != 0) { SET_JOINT_ERROR_FLAG(joint, 1); }
+ 		break;
+ 	    }
+             if (!GET_MOTION_TELEOP_FLAG()) {
+diff --git a/src/emc/motion/control.c b/src/emc/motion/control.c
+index 02b20aed4..627f02834 100644
+--- a/src/emc/motion/control.c
++++ b/src/emc/motion/control.c
+@@ -1051,6 +1051,17 @@ void emcmotToolOffsetChanged(const EmcPose *from, const EmcPose *to,
+     }
+ }
+ 
++/* whether the joints have come to the end of what the planner gave them */
++static int joint_cubics_at_rest(void)
++{
++    int n;
++    for (n = 0; n < NO_OF_KINS_JOINTS; n++) {
++	CUBIC_STRUCT *cu = &joints[n].cubic;
++	if (cu->x0 != cu->x3 || cu->x1 != cu->x3 || cu->x2 != cu->x3) { return 0; }
++    }
++    return 1;
++}
++
+ static void set_operating_mode(void)
+ {
+     int joint_num;
+@@ -1068,6 +1079,8 @@ static void set_operating_mode(void)
+ 	    joint->free_tp.enable = 0;
+ 	    joint->free_tp.curr_vel = 0.0;
+         joint->free_tp.curr_acc = 0.0;
++	    joint->kb_jjog_active = 0;
++	    joint->wheel_jjog_active = 0;
+ 	    /* drain coord mode interpolators */
+ 	    cubicDrain(&(joint->cubic));
+ 	    if (GET_JOINT_ACTIVE_FLAG(joint)) {
+@@ -1125,6 +1138,11 @@ static void set_operating_mode(void)
+ 	    tpSetPos(&emcmotInternal->coord_tp, &emcmotStatus->carte_pos_cmd);
+ 	    /* drain the cubics so they'll synch up */
+ 	    for (joint_num = 0; joint_num < EMCMOT_MAX_JOINTS; joint_num++) {
++		/* a joint jog taken in this very cycle ends here, or it would
++		   start when joint mode comes back */
++		joints[joint_num].free_tp.enable = 0;
++		joints[joint_num].kb_jjog_active = 0;
++		joints[joint_num].wheel_jjog_active = 0;
+ 		if (joint_num < NO_OF_KINS_JOINTS) {
+ 		/* point to joint data */
+ 		    joint = &joints[joint_num];
+@@ -1180,6 +1198,9 @@ static void set_operating_mode(void)
+ 		    /* point to joint data */
+ 		    joint = &joints[joint_num];
+ 		    cubicDrain(&(joint->cubic));
++		    joint->free_tp.enable = 0;
++		    joint->kb_jjog_active = 0;
++		    joint->wheel_jjog_active = 0;
+ 		}
+ 		/* clear the override limits flags */
+ 		emcmotInternal->overriding = 0;
+@@ -1570,10 +1591,9 @@ static void get_pos_cmds(long period)
+             // extra joint is not managed herein after homing:
+             if (IS_EXTRA_JOINT(joint_num) && get_homed(joint_num)) continue;
+ 
+-	    if(joint->acc_limit > emcmotStatus->acc)
+-		joint->acc_limit = emcmotStatus->acc;
+-        if(joint->jerk_limit > emcmotStatus->jerk)
+-        joint->jerk_limit = emcmotStatus->jerk;
++	    /* the trajectory limits cap the joint's for now, they do not replace them */
++	    double acc_lim = joint->acc_limit > emcmotStatus->acc ? emcmotStatus->acc : joint->acc_limit;
++	    double jerk_lim = joint->jerk_limit > emcmotStatus->jerk ? emcmotStatus->jerk : joint->jerk_limit;
+ 	    /* compute joint velocity limit */
+             if (   (emcmotStatus->motion_state != EMCMOT_MOTION_FREE)
+                 && get_home_is_idle(joint_num) ) {
+@@ -1599,15 +1619,15 @@ static void get_pos_cmds(long period)
+                 rtapi_real jjog_accel_fraction = hal_get_real(joint_data->jjog_accel_fraction);
+                 if (    (jjog_accel_fraction > 1)
+                      || (jjog_accel_fraction < 0) ) {
+-                     jaccel_limit = joint->acc_limit;
++                     jaccel_limit = acc_lim;
+                 } else {
+-                   jaccel_limit = jjog_accel_fraction * joint->acc_limit;
++                   jaccel_limit = jjog_accel_fraction * acc_lim;
+                 }
+                 joint->free_tp.max_acc = jaccel_limit;
+             } else {
+-                joint->free_tp.max_acc = joint->acc_limit;
++                joint->free_tp.max_acc = acc_lim;
+             }
+-            joint->free_tp.max_jerk = joint->jerk_limit;
++            joint->free_tp.max_jerk = jerk_lim;
+             simple_tp_update(&(joint->free_tp), servo_period );
+             /* copy free TP output to pos_cmd and coarse_pos */
+             joint->jerk_cmd = joint->free_tp.curr_jerk;
+@@ -1900,6 +1920,10 @@ static void get_pos_cmds(long period)
+ 
+ 	/* END OF OUTPUT KINS */
+ 
++	/* in position once the planners and the cubics behind them rest: a
++	   mode change waits for that, it would stop the axes dead */
++	SET_MOTION_INPOS_FLAG(!axis_jog_is_moving() && joint_cubics_at_rest());
++
+ 	/* if overriding is true and the jog is complete, the limits should be re-enabled */
+ 	if ( ( emcmotInternal->overriding ) && ( !axis_jog_is_active() ) ) {
+ 	    emcmotStatus->overrideLimitMask = 0;
+@@ -2606,7 +2630,9 @@ static void update_status(void)
+       emcmotStatus->misc_error[misc_error] = hal_get_bool(emcmot_hal_data->misc_error[misc_error]);
+     }
+ 
+-    emcmotStatus->jogging_active = hal_get_bool(emcmot_hal_data->jog_is_active);
++    /* still moving counts: task must not change the mode in the ramp down */
++    emcmotStatus->jogging_active = hal_get_bool(emcmot_hal_data->jog_is_active)
++        || (GET_MOTION_TELEOP_FLAG() && GET_MOTION_ENABLE_FLAG() && axis_jog_is_moving());
+     if (get_homing_is_active() && !emcmotStatus->homing_active) {
+         emcmotStatus->homing_runs++;
+     }
+diff --git a/src/emc/motion/simple_tp.c b/src/emc/motion/simple_tp.c
+index f3dd21aad..477fe024a 100644
+--- a/src/emc/motion/simple_tp.c
++++ b/src/emc/motion/simple_tp.c
+@@ -84,6 +84,10 @@ void simple_tp_update_normal(simple_tp_t *tp, double period)
+     }
+     /* integrate velocity to get new position */
+     tp->curr_pos += tp->curr_vel * period;
++    /* an acceleration left from the jerk limited planner would move the
++       axis by itself when that planner takes over again at rest */
++    tp->curr_acc = 0.0;
++    tp->curr_jerk = 0.0;
+ }
+ 
+ typedef struct {
+@@ -184,6 +188,11 @@ void simple_scurve_tp_update(simple_tp_t *tp, double period)
+     }
+ 
+     left = tp->enable ? pos_err - rest_pos(now, max_acc, max_jerk) : 0.0;
++    /* A stop that ends inside tiny_dp on the other side will do: the aim changes
++       sides when the axis crosses the target, and chasing it can go on for ever */
++    if (tp->enable && fabs(tp->pos_cmd - tp->curr_pos - rest_pos(now, max_acc, max_jerk)) <= 0.51 * tiny_dp) {
++        left = 0.0;
++    }
+     if (fabs(left) <= 0.01 * tiny_dp) {
+         ramp(&next, 0.0, max_acc, max_jerk, period);
+     } else {

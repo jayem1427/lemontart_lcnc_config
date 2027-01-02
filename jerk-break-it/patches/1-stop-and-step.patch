@@ -1,0 +1,63 @@
+--- a/src/emc/tpnext/tpn_run.c
++++ b/src/emc/tpnext/tpn_run.c
+@@ -2165,11 +2165,48 @@
+     grid_S = grid_no = -TPN_BIG;
+ }
+ 
++/* A single step stops at the end of the move under way. Pressed while the
++ * motion still slows down from the pause, or runs, that end may be nearer
++ * than the brake takes: then no stop is put there, the motion runs on over
++ * it, and motion pauses it as the next move takes over. Decided once, at
++ * the press, and again at rest, from where every end can be stopped at. */
++static int step_near;   /* 0 not stepping, 1 stop at the end, 2 run over it */
++
++static int stepStops(TP_STRUCT const *tp, int stepping)
++{
++    double dt = tp->cycleTime;
++    if (!stepping || tpn.q_len == 0) {
++        step_near = 0;
++        return 0;
++    }
++    if (tpn.cur_v == 0.0 && tpn.cur_a == 0.0) {
++        step_near = 1;
++    } else if (!step_near) {
++        tpn_seg *sg = seg(0);
++        int rev = tp->reverse_run == TC_DIR_REVERSE, k;
++        double A = TPN_BIG, J = TPN_BIG, Pa, Pb, E, E_hi;
++        tpn_lim const *lim, *hi;
++        for (k = 0; k < tpnPieces(sg); k++) {
++            if (tpnPiece(sg, k, &Pa, &Pb, &lim, &hi, &E, &E_hi)) {
++                A = tpnMin(A, tpnMin(lim->A, hi->A));
++                J = tpnMin(J, tpnMin(lim->J, hi->J));
++            }
++        }
++        double d = rev ? tpn.cur_s - ownedStart(sg) : ownedEnd(sg) - tpn.cur_s;
++        double ap = tpnMax(tpn.cur_a, 0.0) + J * dt;
++        step_near = A < TPN_BIG && d > tpnBrakeDist(tpn.cur_v + ap * dt, ap, 0.0,
++                TPN_BRAKE_SCALE * A, TPN_BRAKE_SCALE * J)
++            + 4.0 * tpn.cur_v * dt + 8.0 * J * dt * dt * dt ? 1 : 2;
++    }
++    return step_near == 1;
++}
++
+ void tpnAdvance(TP_STRUCT const *tp, double scale, int stepping)
+ {
+     double dt = tp->cycleTime;
+     int rev = tp->reverse_run == TC_DIR_REVERSE;
+     g_dt = dt;
++    stepping = stepStops(tp, stepping);
+     if (scale == 0.0 && tpn.cur_v == 0.0 && tpn.cur_a == 0.0) {
+         /* paused at rest: hold still, the search would creep by the
+          * smallest jerk it leaves */
+@@ -2207,6 +2244,11 @@
+     if (!tpn.track) {
+         j = landJerk(tp, &st, j);
+     }
++    if (scale <= 0.0) {
++        /* a hold or abort takes the motion off the sequence: its steps
++         * left do not fit the state the hold leaves */
++        db_n = db_i = 0;
++    }
+     int fin = scale > 0.0 && finishStop(tp, &st, &jf);
+     if (fin) {
+         j = jf;

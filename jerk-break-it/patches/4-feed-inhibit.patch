@@ -1,0 +1,11 @@
+--- a/src/emc/motion/control.c	2027-01-02 04:21:47.931720596 +0000
++++ b/src/emc/motion/control.c	2027-01-02 04:21:47.935800683 +0000
+@@ -510,7 +510,7 @@
+ 	}
+     }
+     /*non maskable (except during spinndle synch move) feed hold inhibit pin */
+-	if ( enables & hal_get_bool(emcmot_hal_data->feed_inhibit) ) {
++	if ( hal_get_bool(emcmot_hal_data->feed_inhibit) && !emcmotStatus->spindleSync ) {
+ 	    scale = 0;
+ 	}
+     /* save the resulting combined scale factor */

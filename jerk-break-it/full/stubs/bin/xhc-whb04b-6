@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+# stand-in for the pendant: all pins, nothing pressed. Pin list is read from xhc-whb04b-6.hal
+import hal,time,re
+c=hal.component("xhc-whb04b-6","whb"); done=set()
+for l in open("xhc-whb04b-6.hal"):
+    if l.lstrip().startswith("#") or not l.split() or l.split()[0]!="net": continue
+    for w in l.split('#')[0].split()[2:]:
+        if not w.startswith("whb.") or w in done: continue
+        done.add(w); n=w[4:]
+        out=bool(re.search(r"button\.|jog-|\.select$|machine\.o(n|ff)$|program\.(resume|pause|run|stop)$|mode\.(auto|manual|mdi|joint|teleop)$|(flood|mist)\.(on|off)$|spindle\.(start|stop|forward|reverse|increase|decrease)$|override\.(scale|increase|decrease)$",n))
+        t=hal.HAL_S32 if n.endswith("jog-counts") else hal.HAL_FLOAT if re.search(r"scale$|value$|pos-|speed-cmd$",n) else hal.HAL_BIT
+        c.newpin(n,t,hal.HAL_OUT if out else hal.HAL_IN)
+c.ready()
+while 1: time.sleep(1)

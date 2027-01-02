@@ -1,0 +1,64 @@
+--- a/src/emc/tpnext/tpn.h	2027-01-02 04:51:08.967415283 +0000
++++ b/src/emc/tpnext/tpn.h	2027-01-02 04:51:08.973528789 +0000
+@@ -522,6 +522,7 @@
+ 
+ /* per cycle controller, tpn_run.c */
+ void tpnRunReset(void);
++void tpnRunQueueChanged(void);
+ /* advance cur_s, cur_v, cur_a and cur_j by one cycle, backwards along
+  * the path while tp->reverse_run is set; cur_v and cur_a are then along
+  * the direction of travel */
+--- a/src/emc/tpnext/tpn_plan.c	2027-01-02 04:51:08.967482217 +0000
++++ b/src/emc/tpnext/tpn_plan.c	2027-01-02 04:51:23.847934040 +0000
+@@ -1948,6 +1948,17 @@
+     return H / tpnMin(lim.V, vr) < TPN_CHAIN_GAIN * tplain;
+ }
+ 
++/* Can the motion still stop at the end of sg, the new end of the queue, on
++ * the limits of the blend into it? The blend may start in the stretch the
++ * brake to the old end is under way on, and where sg is short its lower
++ * limits take a longer way than sg adds. */
++static int chainStops(TP_STRUCT const *tp, tpn_seg const *sg, tpn_lim const *lim)
++{
++    return tpnBrakeDist(tpn.cur_v, tpn.cur_a, 0.0, tpnMin(tpn.A_lo, lim->A) * TPN_BRAKE_SCALE,
++            tpnMin(tpn.J_lo, lim->J) * TPN_BRAKE_SCALE)
++        <= sg->S0 + sg->geom.L - tpn.cur_s - 2.0 * tpn.cur_v * tp->cycleTime - 1e-9;
++}
++
+ /* Join sg to prev as the next line of a smoothed chain; zero if they are
+  * not, and the corner is left to joinMoves(), which would pass it in the
+  * estimated time tplain at the feed vr. */
+@@ -2012,7 +2023,7 @@
+                 relay ? &K : &zero, &p1, &sg->geom.g, &zero);
+         if (blendDeviation(prev, sg, &b, &w, 1.0) <= 1.0
+                 && chainLimits(tp, ax, prev, sg, &b, 0, &lim, sub, &hi, sub_hi)
+-                && reachable(segEnd(prev) - ha, lim.V)) {
++                && reachable(segEnd(prev) - ha, lim.V) && chainStops(tp, sg, &lim)) {
+             break;
+         }
+     }
+@@ -2526,6 +2537,7 @@
+     tp->done = 0;
+     tpn.emcmotStatus->tcqlen = tpn.q_len;
+     backwardPass();
++    tpnRunQueueChanged();
+     g_relaid = 0;
+     return TP_ERR_OK;
+ }
+--- a/src/emc/tpnext/tpn_run.c	2027-01-02 04:51:08.971534008 +0000
++++ b/src/emc/tpnext/tpn_run.c	2027-01-02 04:51:08.973597696 +0000
+@@ -2157,6 +2157,14 @@
+     return 0;
+ }
+ 
++/* the queue has changed: a ramp kept from a move passed may end beyond
++ * limits that were not there when it was worked out */
++void tpnRunQueueChanged(void)
++{
++    nact = nact_old = 0;
++    act_id = -1;
++}
++
+ void tpnRunReset(void)
+ {
+     db_n = db_i = 0;
