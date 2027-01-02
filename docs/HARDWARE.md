@@ -62,7 +62,7 @@ The config that goes with it is [`ethercat-conf.xml`](../ethercat-conf.xml).
 
 | Topic | What works here |
 |-------|-----------------|
-| Distributed clocks | `assignActivate="300"`, SYNC0 = 1 × cycle, shift 300 µs, 1 ms cycle. The master leads (**M2R**, `refClockSyncCycles="-1"`). With the reference clock leading (R2M) the machine shook violently on enable |
+| Distributed clocks | `assignActivate="300"`, SYNC0 = 1 × cycle, shift 600 µs (300 µs until 2027-01-01: frames that left more than about 0.3 ms late were missed, see `logs/jobs/20270101_mill_session`), 1 ms cycle. The master leads (**M2R**, `refClockSyncCycles="-1"`). With the reference clock leading (R2M) the machine shook violently on enable |
 | Mode | CSP, `0x6060 = 8` |
 | Digital inputs | Read raw from PDO `0x2040:05` (bits 0–4 = DI1–DI5). The drive's own input functions are cleared with `0x2004:01/05/09/0D/11 = 0`, so homes and limits are LinuxCNC's business only. The home inputs have drive function 5 (home switch) so the drives can home on them: slave 0 DI2 (X), slave 1 DI4 (Y), slave 2 DI2 (Z). LinuxCNC still reads the raw bits |
 | Following error | The drive enforces `0x6065` (counts) and `0x6066` (ms): Er47.0, EtherCAT error code `0x8611`. Read the last error with `ethercat upload -p N -t uint16 0x603F 0` |

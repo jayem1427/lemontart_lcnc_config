@@ -848,7 +848,7 @@ The pieces have all been proven separately, though:
 | F4 | Jumps when the MPG/handwheel is live during homing (andrax) | Jog input reaching the joint during the hand-back | LinuxCNC already drops wheel counts while homing is active (`control.c`, checked in 2.9 and master), so no HAL gate was added. H3.6 proves it on the machine |
 | F5 | One axis doesn't start homing and nobody notices (gantry users) | No supervision | C10.08 drive timeout (default 60 s) + `stat-homing` must rise within 0.5 s of `home` (log it in H2). `DRIVE_HOME_TIMEOUT_MS` aborts if it never finishes |
 | F6 | Values written with `sdoConfig` **stay in the drive after being removed from the XML** (fer662) | The A6 saves SDO writes | **H0c must record every original value** (`6098`, `6099`, `609A`, `607C`, `60E6`, `2010:09`, `2010:31/32`, stall time). Rollback writes them back explicitly |
-| F7 | andrax recommends `sync0Shift="0"` | Timing | Observation only. This mill runs `300000` with M2R and is stable. **Don't change it** unless H2 shows timing problems |
+| F7 | andrax recommends `sync0Shift="0"` | Timing | Observation only. This mill ran `300000` with M2R until 2027-01-01. Timing problems did show (late frames missed by the drives, `logs/jobs/20270101_mill_session`), so it is `600000` now. Not yet confirmed on the machine |
 
 ---
 
